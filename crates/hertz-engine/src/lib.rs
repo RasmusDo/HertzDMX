@@ -12,6 +12,7 @@ mod show;
 mod timeline;
 
 pub use clock::LiveBeat;
+pub use edit::NewLooks;
 pub use patch::{plan, Place, Planned};
 pub use playback::{LiveScene, Phase};
 pub use runtime::{Engine, Event, LiveFrame, OutputStatus};

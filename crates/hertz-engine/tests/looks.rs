@@ -749,3 +749,43 @@ fn lights_move_along_the_addresses_together() {
     }
     assert_eq!(addresses(&stage), [11, 14, 5]);
 }
+
+#[test]
+fn finished_looks_are_added_together_or_not_at_all() {
+    let mut stage = Stage::dimmers(2);
+    let effect = |group: u32, fixture: u32| {
+        json!({
+            "id": 1, "fixtures": [fixture], "groups": [group],
+            "kind": {
+                "type": "curve", "duration": beats(1.0), "loop": true,
+                "curves": [{ "attribute": "dimmer", "points": [{ "x": 0, "y": 1 }] }],
+            },
+        })
+    };
+    let looks = |preset: u32, effect: Value| {
+        json!({ "type": "addLooks", "looks": {
+            "groups": [{ "id": 1, "name": "All", "fixtures": [1, 2] }],
+            "presets": [{ "id": 1, "name": "Full", "kind": { "type": "values", "values": { "dimmer": 1 } } }],
+            "scenes": [{
+                "id": 1, "name": "Both", "loop": true, "fadeOut": ms(0),
+                "steps": [{
+                    "id": 1, "fade": ms(0), "wait": ms(1000),
+                    "look": { "values": {}, "presets": [{ "preset": preset, "fixtures": [1] }], "effects": [effect] },
+                }],
+            }],
+        }})
+    };
+    let before = stage.show.project().clone();
+    for (preset, effect) in [(2, effect(1, 1)), (1, effect(2, 1)), (1, effect(1, 3))] {
+        assert!(stage.try_send(looks(preset, effect)).is_err());
+        assert_eq!(*stage.show.project(), before);
+    }
+    stage.send(looks(1, effect(1, 1)));
+    stage.send(json!({ "type": "go", "scene": 1 }));
+    stage.wait(25);
+    assert_eq!(stage.dmx(), [255, 255]);
+    // The numbers are taken now.
+    assert!(stage.try_send(looks(1, effect(1, 1))).is_err());
+    stage.send(json!({ "type": "undo" }));
+    assert_eq!(*stage.show.project(), before);
+}

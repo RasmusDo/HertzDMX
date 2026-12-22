@@ -11,6 +11,8 @@ What works today:
 - Arrange lights on a stage view that draws each kind of light, with its live color and where it points.
 - Scenes with steps, linked presets, effects, masters and tap tempo.
 - Follow the beat of a DJ on CDJs or an XDJ-AZ over PRO DJ LINK.
+- Autoscripting: Hertz makes groups, presets, scenes and effect loops from what your lights can do and where they stand on
+  the stage view, for you to change. See [Make looks automatically](#make-looks-automatically).
 - Timelines that hold scenes and sound, with the lights in step with what comes out of the speakers.
 - Send up to 256 universes over Art-Net and sACN, 40 times a second, with a status for every output.
 - Save and open `.hertz` project files. Each one holds everything the show needs, so a show made on Windows opens on
@@ -31,6 +33,19 @@ npm run app
 ```
 
 The first start takes a few minutes, because Rust builds everything once. `npm run package` makes an installer.
+
+## Make looks automatically
+
+1. Add your lights and place them on the stage view as they stand in the room. The top is the back of the stage.
+2. Open **Window > Autoscript** and choose color schemes and how wild the looks may be.
+3. Press a look to see it on the small stage. Nothing reaches your lights or your show yet. Another variation gives other
+   patterns, and the same number always gives the same ones.
+4. Press **Add to the show**. One undo takes everything away again.
+
+The results are ordinary groups, presets, palettes and scenes. All looks link to the position presets **Forward**,
+**Fan out**, **Cross** and **Straight up**, so aim those at your real stage first and every look follows. The scenes in the
+folder **Loops** only move the lights or change the dimmer, to play on top of other scenes. Lasers and smoke machines are
+left out. Lights with several pixels get one color for the whole light.
 
 ## Connect an Art-Net device
 
@@ -89,6 +104,7 @@ save it.
 | `crates/hertz-model` | Shared types: fixtures, patch, presets, scenes, effects, project |
 | `crates/hertz-fixtures` | Fixture library, imports and GDTF Share |
 | `crates/hertz-engine` | Owns the show, plays scenes and effects and renders DMX on its own thread |
+| `crates/hertz-autoscript` | Makes looks from the lights and where they stand |
 | `crates/hertz-audio` | Plays the sound of timelines and draws waveforms |
 | `crates/hertz-output` | Art-Net and sACN |
 | `crates/hertz-control` | MIDI controllers and keyboard: learning, mappings, layers and controller lights |

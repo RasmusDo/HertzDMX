@@ -14,6 +14,7 @@ hertz-model = { path = "crates/hertz-model" }
 hertz-fixtures = { path = "crates/hertz-fixtures" }
 hertz-control = { path = "crates/hertz-control" }
 hertz-engine = { path = "crates/hertz-engine" }
+hertz-autoscript = { path = "crates/hertz-autoscript" }
 hertz-audio = { path = "crates/hertz-audio" }
 hertz-output = { path = "crates/hertz-output" }
 hertz-project = { path = "crates/hertz-project" }

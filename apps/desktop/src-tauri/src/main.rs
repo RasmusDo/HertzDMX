@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod autoscript;
 mod control;
 mod dj;
 mod fixtures;
@@ -163,6 +164,10 @@ fn main() {
             control::set_control_layer,
             control::control_settings,
             control::set_control_settings,
+            autoscript::autoscript_schemes,
+            autoscript::autoscript_plan,
+            autoscript::autoscript_preview,
+            autoscript::autoscript_add,
             sound::import_sound,
             sound::waveform,
             sound::sound_status,
