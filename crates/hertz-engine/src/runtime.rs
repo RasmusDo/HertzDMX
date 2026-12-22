@@ -1,3 +1,5 @@
+use crate::clock::LiveBeat;
+use crate::playback::LiveScene;
 use crate::show::{Command, LiveFixture, Show, Snapshot};
 use hertz_model::{DmxOutput, Project, UNIVERSE_SIZE};
 use serde::Serialize;
@@ -27,6 +29,8 @@ pub struct LiveFrame {
     pub fixtures: Vec<LiveFixture>,
     pub universes: BTreeMap<u16, Vec<u8>>,
     pub outputs: Vec<OutputStatus>,
+    pub scenes: Vec<LiveScene>,
+    pub beats: Vec<LiveBeat>,
 }
 
 pub enum Event {
@@ -120,13 +124,15 @@ fn run(inbox: Receiver<Message>, events: Sender<Event>, preview_waiting: Arc<Ato
     ask_for_exact_timing();
     let mut show = Show::default();
     let mut outputs: Vec<Box<dyn DmxOutput>> = Vec::new();
-    let mut next_frame = Instant::now();
+    let start = Instant::now();
+    let mut next_frame = start;
     let mut frame = 0u32;
     loop {
         let wait = next_frame.saturating_duration_since(Instant::now());
         if !wait.is_zero() {
             match inbox.recv_timeout(wait) {
                 Ok(message) => {
+                    show.advance(start.elapsed());
                     if handle(message, &mut show, &mut outputs) {
                         let _ = events.send(Event::Changed(Box::new(show.snapshot())));
                     }
@@ -137,6 +143,7 @@ fn run(inbox: Receiver<Message>, events: Sender<Event>, preview_waiting: Arc<Ato
             }
         }
 
+        show.advance(start.elapsed());
         let rendered = show.render();
         let mut statuses = Vec::with_capacity(outputs.len());
         for output in &mut outputs {
@@ -155,6 +162,8 @@ fn run(inbox: Receiver<Message>, events: Sender<Event>, preview_waiting: Arc<Ato
                 fixtures: rendered.fixtures.clone(),
                 universes: universes.map(|(u, data)| (*u, data.to_vec())).collect(),
                 outputs: statuses,
+                scenes: rendered.scenes.clone(),
+                beats: rendered.beats.clone(),
             }));
         }
         frame = frame.wrapping_add(1);

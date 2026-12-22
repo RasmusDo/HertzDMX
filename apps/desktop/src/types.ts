@@ -65,9 +65,135 @@ export interface Fixture {
   y: number;
 }
 
+export type Time = { unit: "ms" | "beats"; value: number };
+export type Wait = Time | { unit: "user" };
+
+export interface Effect {
+  /** 0 creates a new effect. */
+  id: number;
+  /** In the order the effect travels. */
+  fixtures: number[];
+  groups: number[];
+  /** Degrees. A spread of 360 divides one cycle over the fixtures. */
+  phase: { start: number; spread: number };
+  beatMaster: number | null;
+  speedMaster: number | null;
+  kind: EffectKind;
+}
+
+export type EffectKind =
+  | { type: "colour"; colours: [number, number, number][]; delay: Time; fade: Time }
+  | { type: "curve"; curves: Curve[]; duration: Time; loop: boolean; blend: "replace" | "highest" | "relative" }
+  | { type: "position"; path: Path; duration: Time; relative: boolean };
+
+export interface Curve {
+  attribute: Attribute;
+  points: { x: number; y: number; line: Line }[];
+}
+
+/** From one curve point to the next. */
+export type Line =
+  | { type: "linear" | "smooth" | "hold" }
+  | { type: "bezier"; from: [number, number]; to: [number, number] };
+
+export interface Path {
+  shape: { type: "circle" | "eight" | "square" } | { type: "points"; points: [number, number][] };
+  size: [number, number];
+  center: [number, number];
+  rotation: number;
+}
+
+export interface PresetUse {
+  preset: number;
+  fixtures: number[];
+}
+
+export interface Look {
+  values: Record<string, Values>;
+  presets: PresetUse[];
+  effects: Effect[];
+}
+
+export interface Preset {
+  /** 0 creates a new preset. */
+  id: number;
+  name: string;
+  page: number;
+  slot: number;
+  /** Empty uses the project's preset fade. */
+  fade: Time | null;
+  kind:
+    | { type: "selection"; fixtures: number[]; groups: number[] }
+    | { type: "values"; values: Values; own: Record<string, Values> }
+    | { type: "look"; look: Look };
+}
+
+export interface SceneSettings {
+  name: string;
+  loop: boolean;
+  fadeOut: Time;
+  beatMaster: number | null;
+  speedMaster: number | null;
+  restartEffects: boolean;
+}
+
+export interface StepTiming {
+  name: string;
+  fade: Time;
+  wait: Wait;
+}
+
+export interface Scene extends SceneSettings {
+  id: number;
+  steps: (StepTiming & { id: number; look: Look })[];
+}
+
+export interface Group {
+  /** 0 creates a new group. */
+  id: number;
+  name: string;
+  fixtures: number[];
+}
+
+export interface Master {
+  /** 0 creates a new master. In commands, 0 is the main speed, tempo or grand master. */
+  id: number;
+  name: string;
+  kind: { type: "group"; fixtures: number[]; groups: number[] } | { type: "speed" } | { type: "beat" };
+}
+
+/** What a running scene is doing. */
+export interface LiveScene {
+  scene: number;
+  step: number;
+  nextStep: number | null;
+  phase: "fadeIn" | "hold" | "waitForUser" | "end" | "fadeOut";
+  paused: boolean;
+  level: number;
+  progress: number;
+  remainingMs: number | null;
+}
+
 export interface Snapshot {
-  project: { version: number; profiles: FixtureProfile[]; fixtures: Fixture[]; controls: ControlMap };
+  project: {
+    version: number;
+    profiles: FixtureProfile[];
+    fixtures: Fixture[];
+    groups: Group[];
+    presets: Preset[];
+    scenes: Scene[];
+    masters: Master[];
+    presetFade: Time;
+    controls: ControlMap;
+  };
   programmer: Record<string, Values>;
+  programmerPresets: PresetUse[];
+  programmerEffects: Effect[];
+  blind: boolean;
+  groupMasters: Record<string, number>;
+  /** Masters held at a value. 0 is the grand master. */
+  heldMasters: Record<string, number>;
+  speeds: Record<string, number>;
   conflicts: number[];
   grandMaster: number;
   blackout: boolean;
@@ -130,6 +256,9 @@ export interface LiveFrame {
   fixtures: LiveFixture[];
   universes: Record<string, number[]>;
   outputs: { label: string; universe: number; error: string | null }[];
+  scenes: LiveScene[];
+  /** `beat` counts up, and its fraction is how far into the beat it is. */
+  beats: { master: number; bpm: number; beat: number }[];
 }
 
 export interface ArtNetConfig {
@@ -151,4 +280,45 @@ export type Command =
   | { type: "setHighlight"; fixtures: number[] }
   | { type: "setControls"; controls: ControlMap }
   | { type: "undo" }
-  | { type: "redo" };
+  | { type: "redo" }
+  | { type: "saveGroup"; group: Group }
+  | { type: "deleteGroup"; group: number }
+  | { type: "saveMaster"; master: Master }
+  | { type: "deleteMaster"; master: number }
+  | { type: "savePreset"; preset: Preset; gesture?: number }
+  // Fills the preset from the programmer. Empty lists mean everything.
+  | { type: "recordPreset"; preset: Preset; fixtures?: number[]; attributes?: Attribute[] }
+  | { type: "deletePreset"; preset: number }
+  | { type: "setPresetFade"; fade: Time }
+  | { type: "createScene"; name: string }
+  | { type: "deleteScene"; scene: number }
+  | { type: "setSceneSettings"; scene: number; settings: SceneSettings }
+  | { type: "addStep"; scene: number; after?: number; timing?: StepTiming }
+  | { type: "storeStep"; scene: number; step: number; merge: boolean }
+  | { type: "setStepTiming"; scene: number; step: number; timing: StepTiming }
+  | { type: "moveStep"; scene: number; step: number; to: number }
+  | { type: "deleteStep"; scene: number; step: number }
+  | { type: "loadStep"; scene: number; step: number }
+  | { type: "usePreset"; preset: number; fixtures?: number[] }
+  | { type: "releasePreset"; preset: number }
+  | { type: "saveEffect"; effect: Effect; gesture?: number }
+  | { type: "deleteEffect"; effect: number }
+  | { type: "releaseProgrammer"; fixtures?: number[]; fade?: Time }
+  // Live control, which undo leaves alone.
+  | { type: "go"; scene: number; step?: number }
+  | { type: "next" | "pause" | "stop"; scene: number }
+  | { type: "setNextStep"; scene: number; step: number }
+  | { type: "stopAll" }
+  | { type: "setSceneLevel"; scene: number; value: number }
+  | { type: "restartEffect"; effect: number }
+  // For flash buttons: on top of the programmer until released by the same key.
+  | { type: "holdValues"; key: number; fixtures: number[]; values: Values }
+  | { type: "releaseValues"; key: number }
+  | { type: "setBlind"; on: boolean }
+  | { type: "setGroupMaster"; master: number; value: number }
+  | { type: "holdMaster"; master?: number; value: number | null }
+  | { type: "setSpeed"; master?: number; value: number }
+  | { type: "setTempo"; master?: number; bpm: number }
+  | { type: "scaleTempo"; master?: number; factor: number }
+  | { type: "tapTempo"; master?: number; sync?: boolean }
+  | { type: "syncBeat"; master?: number };

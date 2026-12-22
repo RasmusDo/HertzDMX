@@ -93,6 +93,29 @@ impl Attribute {
         matches!(self, Self::Cyan | Self::Magenta | Self::Yellow)
     }
 
+    /// False when a value between two others means something else, so a fade must jump.
+    pub fn fades(self) -> bool {
+        self.is_colour()
+            || self.is_filter()
+            || matches!(
+                self,
+                Self::Dimmer
+                    | Self::ColourTemperature
+                    | Self::Pan
+                    | Self::Tilt
+                    | Self::PanRotation
+                    | Self::TiltRotation
+                    | Self::Zoom
+                    | Self::Focus
+                    | Self::Iris
+                    | Self::Frost
+                    | Self::GoboRotation
+                    | Self::GoboRotation2
+                    | Self::PrismRotation
+                    | Self::Fog
+            )
+    }
+
     /// Roughly how a colour looks on screen.
     fn rgb(self) -> Option<[f32; 3]> {
         Some(match self {
