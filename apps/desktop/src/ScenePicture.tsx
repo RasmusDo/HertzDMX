@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { pictureOf } from "./scenePicture";
+import { pictureOf } from "./sceneColours";
 import { useApp } from "./store";
 import type { Scene } from "./types";
 
