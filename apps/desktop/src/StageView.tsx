@@ -1,4 +1,5 @@
 import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { Groups } from "./Groups";
 import { select, send, useApp } from "./store";
 import type { Fixture } from "./types";
 
@@ -12,8 +13,9 @@ type Drag =
 
 /** Cuts the middle, because the number at the end tells similar lights apart. */
 function shorten(context: CanvasRenderingContext2D, name: string, width: number): string {
-  for (let keep = name.length; keep > 4; keep--) {
-    const text = keep === name.length ? name : `${name.slice(0, keep - 3).trimEnd()}\u2026${name.slice(-2).trimStart()}`;
+  if (context.measureText(name).width <= width) return name;
+  for (let keep = name.length - 1; keep > 4; keep--) {
+    const text = `${name.slice(0, keep - 3).trimEnd()}\u2026${name.slice(-2).trimStart()}`;
     if (context.measureText(text).width <= width) return text;
   }
   return name.slice(-2).trimStart();
@@ -190,6 +192,7 @@ export function StageView() {
       {empty && <p className="hint">Lights you add appear here.</p>}
       <div className="stage-tools">
         <button onClick={() => select(useApp.getState().show?.project.fixtures.map((f) => f.id) ?? [])}>All</button>
+        <Groups />
         <button onClick={() => { view.current = { ...START }; }}>Reset view</button>
       </div>
     </div>

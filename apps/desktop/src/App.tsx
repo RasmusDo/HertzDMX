@@ -1,9 +1,11 @@
-import { Cable, Eraser, Grid3x3, LayoutDashboard, Lightbulb, type LucideIcon, Moon, Redo2, Save, SlidersVertical, Undo2 } from "lucide-react";
+import { Cable, CirclePlus, Clapperboard, Eraser, Grid3x3, Keyboard, LayoutDashboard, Lightbulb, type LucideIcon, Moon, OctagonX, Redo2, Save, SlidersVertical, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { AboutDialog } from "./AboutDialog";
+import { forwardKeys, stopLearning } from "./keys";
 import { Menu } from "./Menu";
 import { OutputDialog } from "./OutputDialog";
 import { summarize } from "./outputs";
-import { newProject, openProject, saveProject, select, send, useApp } from "./store";
+import { isProgrammerEmpty, newProject, openProject, saveProject, select, send, useApp } from "./store";
 import { applyLayout, LAYOUTS, PANELS, type PanelId, showPanel, Workspace } from "./workspace";
 
 const selectAll = () => select(useApp.getState().show?.project.fixtures.map((f) => f.id) ?? []);
@@ -27,6 +29,8 @@ function useShortcuts() {
         else if (key === "a") selectAll();
         else return;
         event.preventDefault();
+      } else if (event.key === "Escape" && stopLearning()) {
+        event.preventDefault();
       } else if (!typing && event.key === "Escape") {
         select([]);
       } else if (!typing && event.key === "Delete" && selection.length) {
@@ -48,7 +52,7 @@ function Tool({ icon: Icon, label, onClick, disabled, pressed, title }: {
   );
 }
 
-function MenuBar({ onOutputs }: { onOutputs: () => void }) {
+function MenuBar({ onOutputs, onAbout }: { onOutputs: () => void; onAbout: () => void }) {
   const show = useApp((s) => s.show);
   const path = useApp((s) => s.path);
   const selection = useApp((s) => s.selection);
@@ -70,6 +74,7 @@ function MenuBar({ onOutputs }: { onOutputs: () => void }) {
       ]} />
       <Menu label="Layout" items={LAYOUTS.map((name) => ({ label: name, run: () => applyLayout(name) }))} />
       <Menu label="Window" items={(Object.keys(PANELS) as PanelId[]).map((id) => ({ label: PANELS[id], run: () => showPanel(id) }))} />
+      <Menu label="Help" items={[{ label: "About Hertz", run: onAbout }]} />
       <span className="project-name">{path?.split(/[\\/]/).at(-1) ?? "Untitled"}{show?.unsaved && " (unsaved)"}</span>
     </header>
   );
@@ -86,16 +91,21 @@ function Toolbar({ onOutputs }: { onOutputs: () => void }) {
       <Tool icon={Undo2} label="Undo" disabled={!show.canUndo} onClick={() => send({ type: "undo" })} />
       <Tool icon={Redo2} label="Redo" disabled={!show.canRedo} onClick={() => send({ type: "redo" })} />
       <hr />
-      <Tool icon={Eraser} label="Clear programmer" disabled={!Object.keys(show.programmer).length} onClick={() => send({ type: "clearProgrammer" })} />
+      <Tool icon={Eraser} label="Clear programmer" disabled={isProgrammerEmpty(show)} onClick={() => send({ type: "clearProgrammer" })} />
       <Tool icon={Lightbulb} label="Highlight" pressed={highlighting} disabled={!highlighting && !selection.length}
         title="Shows the selected lights at full white, without changing the show"
         onClick={() => send({ type: "setHighlight", fixtures: highlighting ? [] : selection })} />
+      <Tool icon={CirclePlus} label="Quick scene" title="Stores the programmer as a new scene" disabled={isProgrammerEmpty(show)}
+        onClick={() => { send({ type: "createScene", name: `Scene ${show.project.scenes.length + 1}` }); showPanel("scene"); }} />
       <hr />
       <Tool icon={Grid3x3} label="Patch" title="Layout for adding and addressing lights" onClick={() => applyLayout("Patch")} />
+      <Tool icon={Clapperboard} label="Scenes" title="Layout for building scenes and effects" onClick={() => applyLayout("Scenes")} />
       <Tool icon={LayoutDashboard} label="Stage" title="Layout with a large stage view" onClick={() => applyLayout("Stage")} />
+      <Tool icon={Keyboard} label="Controls" title="Layout for MIDI and keyboard mappings" onClick={() => applyLayout("Controls")} />
       <hr />
       <Tool icon={Cable} label="DMX output" onClick={onOutputs} />
       <span className="space" />
+      <Tempo />
       <label className="master" title="Grand master">
         <SlidersVertical size={15} />
         <input type="range" aria-label="Grand master" min={0} max={1} step={0.01} value={show.grandMaster}
@@ -103,6 +113,29 @@ function Toolbar({ onOutputs }: { onOutputs: () => void }) {
         <output>{Math.round(show.grandMaster * 100)}%</output>
       </label>
       <Tool icon={Moon} label="Blackout" pressed={show.blackout} onClick={() => send({ type: "setBlackout", on: !show.blackout })} />
+      <Tool icon={OctagonX} label="Stop all" title="Stops every running scene" onClick={() => send({ type: "stopAll" })} />
+    </div>
+  );
+}
+
+function Tempo() {
+  const bpm = useApp((s) => Math.round((s.live?.beats.find((b) => b.master === 0)?.bpm ?? 120) * 10) / 10);
+  const lit = useApp((s) => ((s.live?.beats.find((b) => b.master === 0)?.beat ?? 0) % 1) < 0.25);
+  const [typed, setTyped] = useState<string | null>(null);
+  const commit = () => {
+    const number = Number(typed?.replace(",", "."));
+    if (typed?.trim() && number >= 1 && number <= 360) send({ type: "setTempo", bpm: number });
+    setTyped(null);
+  };
+  return (
+    <div className="tempo">
+      <label title="Tempo in beats per minute">
+        <input inputMode="decimal" aria-label="Tempo" value={typed ?? bpm} onFocus={(e) => e.target.select()}
+          onChange={(e) => setTyped(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+        BPM
+      </label>
+      <button className={lit ? "lit" : ""} title="Press on each beat to set the tempo" onPointerDown={() => send({ type: "tapTempo" })}
+        onKeyDown={(e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) send({ type: "tapTempo" }); }}>Tap</button>
     </div>
   );
 }
@@ -132,12 +165,14 @@ function StatusBar({ onOutputs }: { onOutputs: () => void }) {
 
 export function App() {
   useShortcuts();
+  useEffect(forwardKeys, []);
   const [outputsOpen, setOutputsOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const openOutputs = () => setOutputsOpen(true);
   const error = useApp((s) => s.error);
   return (
     <div className="app">
-      <MenuBar onOutputs={openOutputs} />
+      <MenuBar onOutputs={openOutputs} onAbout={() => setAboutOpen(true)} />
       <Toolbar onOutputs={openOutputs} />
       {error && (
         <div className="error" role="alert">
@@ -147,6 +182,7 @@ export function App() {
       )}
       <Workspace />
       <StatusBar onOutputs={openOutputs} />
+      {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
       {outputsOpen && <OutputDialog onClose={() => setOutputsOpen(false)} />}
     </div>
   );

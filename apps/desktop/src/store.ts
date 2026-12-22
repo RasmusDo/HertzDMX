@@ -4,20 +4,23 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { createQueue } from "./queue";
-import type { FixtureProfile, LiveFrame, Snapshot } from "./types";
+import type { ControlStatus, EffectTemplate, LiveFrame, ShowUpdate, Snapshot } from "./types";
 
 interface AppState {
   show: Snapshot | null;
   live: LiveFrame | null;
-  library: FixtureProfile[];
+  templates: EffectTemplate[];
+  controls: ControlStatus | null;
   /** In the order the fixtures were picked. */
   selection: number[];
+  /** The scene open in the Scene panel. */
+  scene: number | null;
   path: string | null;
   error: string | null;
 }
 
 export const useApp = create<AppState>(() => ({
-  show: null, live: null, library: [], selection: [], path: null, error: null,
+  show: null, live: null, templates: [], controls: null, selection: [], scene: null, path: null, error: null,
 }));
 
 const set = useApp.setState;
@@ -26,20 +29,40 @@ export const showError = (error: unknown) => set({ error: String(error) });
 export const select = (selection: number[]) => set({ selection });
 export const send = createQueue((command) => invoke("apply", { command }), showError);
 
+export const isProgrammerEmpty = (show: Snapshot) =>
+  !Object.keys(show.programmer).length && !show.programmerPresets.length && !show.programmerEffects.length;
+
 let gesture = Date.now();
 /** Every change made with the same number becomes one undo step. */
 export const newGesture = () => ++gesture;
 
-function receive(show: Snapshot) {
+function receive(update: ShowUpdate) {
+  const project = update.project ?? useApp.getState().show?.project;
+  // Only before the first complete show, which is on its way.
+  if (!project) return;
+  const show = { ...update, project };
   const ids = new Set(show.project.fixtures.map((f) => f.id));
-  set(({ selection }) => ({ show, selection: selection.filter((id) => ids.has(id)) }));
+  set((old) => {
+    const { scenes } = show.project;
+    const known = new Set(old.show?.project.scenes.map((s) => s.id));
+    const added = old.show && scenes.length === known.size + 1 ? scenes.find((s) => !known.has(s.id)) : undefined;
+    // A new scene opens right away. A removed one closes.
+    const scene = added?.id ?? (scenes.some((s) => s.id === old.scene) ? old.scene : null);
+    return { show, scene, selection: old.selection.filter((id) => ids.has(id)) };
+  });
 }
 
 export async function start() {
-  await listen<Snapshot>("show-changed", (event) => receive(event.payload));
+  await listen<ShowUpdate>("show-changed", (event) => receive(event.payload));
   await listen<LiveFrame>("live-frame", (event) => set({ live: event.payload }));
-  set({ library: await invoke<FixtureProfile[]>("fixture_library") });
-  receive(await invoke<Snapshot>("snapshot"));
+  await listen<ControlStatus>("control-changed", (event) => set({ controls: event.payload }));
+  set({ controls: await invoke<ControlStatus>("control_status") });
+  set({ templates: await invoke<EffectTemplate[]>("effect_templates") });
+  const first = await invoke<ShowUpdate>("snapshot");
+  // A complete show that already arrived is newer than this one.
+  if (!useApp.getState().show) receive(first);
+  const problems = await invoke<string[]>("library_problems");
+  if (problems.length) showError(problems.join(" "));
   await getCurrentWindow().onCloseRequested(async (event) => {
     if (!(await mayDiscard())) event.preventDefault();
   });
