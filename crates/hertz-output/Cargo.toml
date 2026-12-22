@@ -7,4 +7,10 @@ repository.workspace = true
 
 [dependencies]
 hertz-model.workspace = true
+if-addrs = "0.16"
 serde.workspace = true
+socket2 = { version = "0.6", features = ["all"] }
+uuid = { version = "1", features = ["serde", "v4"] }
+
+[dev-dependencies]
+serde_json.workspace = true

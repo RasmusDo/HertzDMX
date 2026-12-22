@@ -1,7 +1,7 @@
 use crate::clock::LiveBeat;
 use crate::playback::LiveScene;
 use crate::show::{Command, LiveFixture, Show, Snapshot};
-use hertz_model::{DmxOutput, Project, UNIVERSE_SIZE};
+use hertz_model::{DmxOutput, OutputHealth, Project, UNIVERSE_SIZE};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,7 +20,8 @@ const PREVIEW_EVERY: u32 = 2;
 pub struct OutputStatus {
     pub label: String,
     pub universe: u16,
-    pub error: Option<String>,
+    #[serde(flatten)]
+    pub health: OutputHealth,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -145,23 +146,22 @@ fn run(inbox: Receiver<Message>, events: Sender<Event>, preview_waiting: Arc<Ato
 
         show.advance(start.elapsed());
         let rendered = show.render();
-        let mut statuses = Vec::with_capacity(outputs.len());
         for output in &mut outputs {
             let empty = [0; UNIVERSE_SIZE as usize];
-            let data = rendered.universes.get(&output.universe()).unwrap_or(&empty);
-            statuses.push(OutputStatus {
-                error: output.send(data).err().map(|e| e.to_string()),
-                label: output.label(),
-                universe: output.universe(),
-            });
+            output.send(rendered.universes.get(&output.universe()).unwrap_or(&empty));
         }
         // Skip the preview while the screen is still busy with the last one.
         if frame.is_multiple_of(PREVIEW_EVERY) && !preview_waiting.swap(true, Ordering::AcqRel) {
             let universes = rendered.universes.iter();
+            let statuses = outputs.iter().map(|output| OutputStatus {
+                label: output.label(),
+                universe: output.universe(),
+                health: output.status(),
+            });
             let _ = events.send(Event::Frame(LiveFrame {
                 fixtures: rendered.fixtures.clone(),
                 universes: universes.map(|(u, data)| (*u, data.to_vec())).collect(),
-                outputs: statuses,
+                outputs: statuses.collect(),
                 scenes: rendered.scenes.clone(),
                 beats: rendered.beats.clone(),
             }));
@@ -230,7 +230,7 @@ fn handle(message: Message, show: &mut Show, outputs: &mut Vec<Box<dyn DmxOutput
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hertz_model::Universe;
+    use hertz_model::{OutputState, Universe};
     use std::sync::Mutex;
 
     struct Recorder(Arc<Mutex<Vec<(Instant, u8)>>>);
@@ -242,9 +242,11 @@ mod tests {
         fn universe(&self) -> u16 {
             1
         }
-        fn send(&mut self, data: &Universe) -> std::io::Result<()> {
+        fn send(&mut self, data: &Universe) {
             self.0.lock().unwrap().push((Instant::now(), data[0]));
-            Ok(())
+        }
+        fn status(&self) -> OutputHealth {
+            OutputHealth::new(OutputState::Sending, "")
         }
     }
 
