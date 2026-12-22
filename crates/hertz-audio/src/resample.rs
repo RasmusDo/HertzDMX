@@ -123,3 +123,54 @@ fn bessel(x: f64) -> f64 {
     }
     sum
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{difference, wav};
+    use std::f64::consts::TAU;
+
+    fn tone(hz: f64, rate: u32, frames: std::ops::Range<i64>) -> Vec<Frame> {
+        let sample = |i: i64| (0.5 * (TAU * hz * i as f64 / f64::from(rate)).sin()) as f32;
+        frames.map(|i| [sample(i), -sample(i)]).collect()
+    }
+
+    #[test]
+    fn tones_keep_their_pitch_place_and_loudness() {
+        let folder = tempfile::tempdir().unwrap();
+        for (from, to) in [
+            (44_100, 48_000),
+            (48_000, 44_100),
+            (96_000, 48_000),
+            (22_050, 48_000),
+            (48_000, 48_000),
+        ] {
+            let path = folder.path().join("tone.wav");
+            for hz in [50.0, 1000.0, 9000.0] {
+                wav(&path, from, tone(hz, from, 0..i64::from(from)));
+                let mut reader = Reader::open(&path).unwrap();
+                let resampler = Resampler::new(from, to);
+                // In pieces, as the mixer reads them.
+                let mut out = vec![[0.0; 2]; 256 * 60];
+                for (i, piece) in out.chunks_mut(256).enumerate() {
+                    resampler.read(&mut reader, 5000 + i as i64 * 256, piece);
+                }
+                let wanted = tone(hz, to, 5000..5000 + out.len() as i64);
+                let difference = difference(&out, &wanted);
+                assert!(difference < -80.0, "{hz} Hz, {from} to {to}: {difference}");
+            }
+        }
+    }
+
+    #[test]
+    fn tones_that_do_not_fit_are_removed() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("tone.wav");
+        wav(&path, 96_000, tone(30_000.0, 96_000, 0..96_000));
+        let mut out = vec![[0.0; 2]; 10_000];
+        let resampler = Resampler::new(96_000, 44_100);
+        resampler.read(&mut Reader::open(&path).unwrap(), 5000, &mut out);
+        let loudest = out.iter().flatten().fold(0.0f32, |a, b| a.max(b.abs()));
+        assert!(loudest < 0.0005, "{loudest}");
+    }
+}

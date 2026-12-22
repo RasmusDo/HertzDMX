@@ -72,6 +72,8 @@ pub struct Speaker {
     rate: u32,
     session: u64,
     chunk: Option<(Chunk, usize)>,
+    /// Whether the last frame came from a chunk.
+    sounding: bool,
     last: Frame,
     /// What is left of a sound that was cut off, fading away.
     tail: Frame,
@@ -91,6 +93,7 @@ impl Speaker {
             rate,
             session: SILENCE,
             chunk: None,
+            sounding: false,
             last: [0.0; 2],
             tail: [0.0; 2],
             rise: 0.0,
@@ -122,9 +125,10 @@ impl Speaker {
             self.volume += (volume - self.volume) / SOFT_FRAMES;
             let mut out = [0.0; 2];
             if let Some((_, sound)) = next {
+                self.sounding = true;
                 self.rise = (self.rise + 1.0 / SOFT_FRAMES).min(1.0);
                 out = sound.map(|sample| sample * self.rise * self.volume);
-            } else if self.last != [0.0; 2] && self.tail == [0.0; 2] {
+            } else if self.sounding {
                 self.cut();
             }
             for (out, tail) in out.iter_mut().zip(&mut self.tail) {
@@ -162,6 +166,7 @@ impl Speaker {
     fn cut(&mut self) {
         self.tail = self.last;
         self.rise = 0.0;
+        self.sounding = false;
     }
 
     /// The next frame and its place on the timeline, if it is ready.

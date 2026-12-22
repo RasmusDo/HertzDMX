@@ -11,9 +11,9 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::{TimeBase, Timestamp};
 
-/// Frames decoded before the wanted one after a jump. Compressed formats build each block on the
-/// one before it.
-const RUN_UP: i64 = 4096;
+/// Frames decoded before the wanted one after a jump. A block of an MP3 can depend on many blocks
+/// before it.
+const RUN_UP: i64 = 12_000;
 /// Reading on is faster than jumping when the distance is shorter than this.
 const NEAR: i64 = 48_000;
 
@@ -189,5 +189,74 @@ fn sound(sample: f32) -> f32 {
         sample
     } else {
         0.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{data, difference, sweep, wav};
+
+    fn wanted(from: i64, count: i64) -> Vec<Frame> {
+        (from..from + count).map(sweep).collect()
+    }
+
+    #[test]
+    fn every_format_starts_at_the_right_frame() {
+        // Compressed files differ a little from the original, but one frame out of place would
+        // differ far more.
+        for (name, late, most) in [
+            ("sweep.flac", 0, -80.0),
+            ("sweep.mp3", 0, -25.0),
+            // The decoder leaves the short silence in that AAC encoders put first. The waveform
+            // has it too, so what is heard and what is drawn still match.
+            ("sweep.m4a", 1024, -25.0),
+            ("sweep.ogg", 0, -25.0),
+        ] {
+            let mut reader = Reader::open(&data(name)).unwrap();
+            assert_eq!(reader.rate(), 44_100, "{name}");
+            let difference = difference(reader.read(4410 + late, 88_200), &wanted(4410, 88_200));
+            assert!(difference < most, "{name} is {difference} dB off");
+        }
+    }
+
+    #[test]
+    fn jumping_gives_the_same_sound_as_reading_on() {
+        for name in ["sweep.flac", "sweep.mp3", "sweep.m4a", "sweep.ogg"] {
+            let whole = Reader::open(&data(name)).unwrap().read(0, 110_250).to_vec();
+            let mut reader = Reader::open(&data(name)).unwrap();
+            for from in [90_000, 3, 60_000, 60_500, 70_123, 20_000, 109_000, 0, 1500] {
+                let at = from as usize;
+                let part = reader.read(from, 1000).iter().flatten();
+                let pairs = part.zip(whole[at..at + 1000].iter().flatten());
+                let furthest = pairs.map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+                assert!(furthest < 0.003, "{name} from {from}: {furthest}");
+            }
+        }
+    }
+
+    #[test]
+    fn there_is_silence_around_the_sound() {
+        let mut reader = Reader::open(&data("sweep.flac")).unwrap();
+        assert!(difference(reader.read(-500, 1000), &wanted(-500, 1000)) < -80.0);
+        assert_eq!(reader.read(109_750, 1000)[600..], [[0.0; 2]; 400]);
+        assert_eq!(reader.read(110_750, 1000), [[0.0; 2]; 1000]);
+        assert_eq!(reader.read(9_000_000, 10), [[0.0; 2]; 10]);
+        assert!(difference(reader.read(50_000, 100), &wanted(50_000, 100)) < -80.0);
+    }
+
+    #[test]
+    fn broken_files_are_refused_and_broken_samples_are_silent() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("broken");
+        std::fs::write(&path, "not a sound").unwrap();
+        assert!(matches!(Reader::open(&path), Err(AudioError::Format)));
+        assert!(matches!(
+            Reader::open(&folder.path().join("missing")),
+            Err(AudioError::Io(_))
+        ));
+        wav(&path, 8000, [[0.5, f32::NAN], [f32::INFINITY, 0.25]]);
+        let mut reader = Reader::open(&path).unwrap();
+        assert_eq!(reader.read(0, 2), [[0.5, 0.0], [0.0, 0.25]]);
     }
 }

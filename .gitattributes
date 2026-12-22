@@ -2,6 +2,7 @@
 *.png binary
 *.ico binary
 *.icns binary
+*.hertz binary
 *.zip binary
 *.mp3 binary
 *.m4a binary

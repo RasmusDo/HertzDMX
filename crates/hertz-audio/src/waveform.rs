@@ -122,7 +122,7 @@ impl Waveforms {
         if let Some(waveform) = known().get(media) {
             return Ok(waveform.clone());
         }
-        let saved = self.folder.join(format!("{}.waveform", media.0));
+        let saved = self.folder.join(format!("{media}.waveform"));
         let waveform = match Waveform::load(&saved) {
             Some(waveform) => waveform,
             None => {
@@ -135,5 +135,60 @@ impl Waveforms {
         let waveform = Arc::new(waveform);
         known().insert(media.clone(), waveform.clone());
         Ok(waveform)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::wav;
+
+    /// A quarter of a second of silence, half a second at 0.5 and a quarter at -1.0.
+    fn blocks(path: &Path, rate: u32) {
+        let level = |i| match i * 4 / rate {
+            0 => 0.0,
+            1 | 2 => 0.5,
+            _ => -1.0,
+        };
+        wav(path, rate, (0..rate).map(|i| [0.0, level(i)]));
+    }
+
+    #[test]
+    fn peaks_line_up_with_the_sound() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("blocks");
+        for rate in [44_100, 48_000, 11_025] {
+            blocks(&path, rate);
+            let waveform = Waveform::of(&path).unwrap();
+            assert_eq!(waveform.duration_ms, 1000.0);
+            let peaks = waveform.peaks(200).unwrap();
+            assert_eq!(peaks.len(), 200);
+            assert_eq!((peaks[49], peaks[51]), ([0, 0], [0, 64]));
+            assert_eq!((peaks[148], peaks[151]), ([0, 64], [-127, 0]));
+            assert_eq!(waveform.peaks(40).unwrap().len(), 40);
+            let coarse = [[0, 0], [0, 64], [0, 64], [-127, 64], [-127, 0]];
+            assert_eq!(waveform.peaks(5).unwrap()[1..], coarse[1..]);
+        }
+    }
+
+    #[test]
+    fn waveforms_are_made_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("blocks");
+        blocks(&path, 8000);
+        let media = MediaId::new([7; 32]);
+        let cache = folder.path().join("cache");
+        let first = Waveforms::new(cache.clone()).get(&media, &path).unwrap();
+        fs::remove_file(&path).unwrap();
+        let again = Waveforms::new(cache.clone()).get(&media, &path).unwrap();
+        assert_eq!(first, again);
+
+        // A damaged copy is made again, which needs the sound.
+        let saved = fs::read_dir(&cache).unwrap().next().unwrap().unwrap();
+        fs::write(saved.path(), "nonsense").unwrap();
+        let other = Waveforms::new(cache);
+        assert!(other.get(&media, &path).is_err());
+        blocks(&path, 8000);
+        assert_eq!(other.get(&media, &path).unwrap(), first);
     }
 }

@@ -258,8 +258,15 @@ fn has_sound(timeline: &Timeline) -> bool {
 struct Card {
     chunks: Producer<Chunk>,
     rate: u32,
-    /// Plays until it is dropped.
-    _stream: cpal::Stream,
+    /// Plays until it is dropped. Tests have none.
+    _stream: Option<cpal::Stream>,
+}
+
+struct Running {
+    session: u64,
+    mixer: Mixer,
+    /// Whether the sound card has been given any of it.
+    filling: bool,
 }
 
 struct Worker {
@@ -270,8 +277,7 @@ struct Worker {
     on_status: Box<dyn Fn(SoundStatus) + Send>,
     status: SoundStatus,
     card: Option<Card>,
-    /// The running session and what it plays.
-    mixer: Option<(u64, Mixer)>,
+    mixer: Option<Running>,
     idle_since: Instant,
 }
 
@@ -313,14 +319,18 @@ impl Worker {
                 match &self.card {
                     Some(card) => {
                         let mixer = Mixer::new(card.rate, timeline, at_ms, self.find.clone());
-                        self.mixer = Some((session, mixer));
+                        self.mixer = Some(Running {
+                            session,
+                            mixer,
+                            filling: false,
+                        });
                     }
                     None => self.shared.failed.store(session, Ordering::Release),
                 }
             }
             Message::Edit(timeline) => {
-                if let Some((_, mixer)) = &mut self.mixer {
-                    mixer.set_timeline(timeline);
+                if let Some(running) = &mut self.mixer {
+                    running.mixer.set_timeline(timeline);
                 }
             }
             Message::Stop => {
@@ -347,16 +357,26 @@ impl Worker {
     /// Lets go of the sound card. A running session ends too, and the player soon asks again.
     fn close_card(&mut self) {
         self.card = None;
-        if let Some((session, _)) = self.mixer.take() {
-            self.shared.failed.store(session, Ordering::Release);
+        if let Some(running) = self.mixer.take() {
+            self.shared.failed.store(running.session, Ordering::Release);
         }
     }
 
     /// Mixes until the sound card has enough for a while.
     fn mix(&mut self) {
-        let (Some((session, mixer)), Some(card)) = (&mut self.mixer, &mut self.card) else {
+        let (Some(running), Some(card)) = (&mut self.mixer, &mut self.card) else {
             return;
         };
+        let Running {
+            session,
+            mixer,
+            filling,
+        } = running;
+        // The sound card throws the last session away first. Without waiting for that, only a few
+        // chunks would fit, and the new sound would start with a hiccup.
+        if !*filling && card.chunks.slots() < card.chunks.buffer().capacity() {
+            return;
+        }
         while !card.chunks.is_full() && mixer.is_ready() {
             let mut chunk = Chunk {
                 session: *session,
@@ -366,6 +386,7 @@ impl Worker {
             };
             chunk.len = mixer.render(&mut chunk.frames);
             let _ = card.chunks.push(chunk);
+            *filling = true;
         }
     }
 
@@ -412,7 +433,7 @@ impl Worker {
         let card = Card {
             chunks,
             rate: config.sample_rate,
-            _stream: stream,
+            _stream: Some(stream),
         };
         Ok((card, name))
     }
@@ -463,4 +484,223 @@ fn devices() -> Vec<SoundDevice> {
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{data, sweep};
+    use hertz_model::{Automation, Clip, Lane, MediaId, TimelineSettings};
+
+    const RATE: u32 = 44_100;
+    /// The size of one buffer of the pretend sound card, and how late it is heard.
+    const BUFFER: usize = 441;
+    const LATENCY: Duration = Duration::from_millis(40);
+
+    fn timeline() -> Part<Timeline> {
+        Part::new(Timeline {
+            id: 1,
+            settings: TimelineSettings::new(String::new()),
+            lanes: vec![Lane {
+                id: 1,
+                name: String::new(),
+                muted: false,
+            }],
+            clips: vec![Clip {
+                id: 1,
+                lane: 1,
+                start_ms: 0.0,
+                length_ms: 2500.0,
+                offset_ms: 0.0,
+                content: ClipContent::Audio {
+                    media: MediaId::new([1; 32]),
+                    volume: Automation::default(),
+                },
+            }],
+        })
+    }
+
+    /// Everything but the sound card.
+    struct Rig {
+        player: SoundPlayer,
+        inbox: Receiver<Message>,
+        worker: Worker,
+        speaker: Speaker,
+        /// What came out, and when it is heard.
+        heard: Vec<(Instant, f32)>,
+        next_buffer: Instant,
+    }
+
+    impl Rig {
+        fn new() -> Self {
+            let (messages, inbox) = channel();
+            let shared = Arc::new(Shared::default());
+            shared.set_volume(1.0);
+            let (chunks, speaker) = Speaker::new(shared.clone(), RATE);
+            let worker = Worker {
+                shared: shared.clone(),
+                messages: messages.clone(),
+                settings: SoundSettings::default(),
+                find: Arc::new(|_| Some(data("sweep.flac"))),
+                on_status: Box::new(|_| {}),
+                status: SoundStatus::default(),
+                card: Some(Card {
+                    chunks,
+                    rate: RATE,
+                    _stream: None,
+                }),
+                mixer: None,
+                idle_since: Instant::now(),
+            };
+            Self {
+                player: SoundPlayer::new(messages, shared),
+                inbox,
+                worker,
+                speaker,
+                heard: Vec::new(),
+                next_buffer: Instant::now(),
+            }
+        }
+
+        /// Runs the mixer and the card up to `now`, which may lie in the future.
+        fn run_until(&mut self, now: Instant) {
+            while self.next_buffer <= now {
+                for message in self.inbox.try_iter() {
+                    self.worker.handle(message);
+                }
+                // Real time, because files open on real threads.
+                let ready = |worker: &mut Worker| {
+                    let mixer = worker.mixer.as_mut();
+                    mixer.is_none_or(|running| running.mixer.is_ready())
+                };
+                while !ready(&mut self.worker) {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                self.worker.mix();
+                let mut buffer = [0.0f32; BUFFER * 2];
+                let heard_at = self.next_buffer + LATENCY;
+                self.speaker.fill(&mut buffer, 2, heard_at);
+                for (i, frame) in buffer.chunks(2).enumerate() {
+                    let wait = Duration::from_secs_f64(i as f64 / f64::from(RATE));
+                    self.heard.push((heard_at + wait, frame[0]));
+                }
+                self.next_buffer += Duration::from_millis(10);
+            }
+        }
+
+        fn sample_at(&self, moment: Instant) -> f32 {
+            let index = self
+                .heard
+                .partition_point(|(heard_at, _)| *heard_at < moment);
+            self.heard[index].1
+        }
+
+        fn follow(&mut self, playing: &Playing, now: Instant) -> Heard {
+            self.player.follow(Some(Playing { ..*playing }));
+            self.player.heard(now)
+        }
+    }
+
+    #[test]
+    fn the_reported_position_is_what_comes_out_of_the_speakers() {
+        let mut rig = Rig::new();
+        let timeline = timeline();
+        let start = rig.next_buffer;
+        for (start_number, from_ms) in [(1, 0.0), (2, 1200.0)] {
+            let playing = Playing {
+                timeline: &timeline,
+                start: start_number,
+                position_ms: from_ms,
+            };
+            let begin = start + Duration::from_millis((start_number - 1) * 700);
+            assert_eq!(rig.follow(&playing, begin), Heard::Soon);
+            let mut checked = 0;
+            for ms in (0..600).step_by(10) {
+                let now = begin + Duration::from_millis(ms);
+                rig.run_until(now);
+                let heard = rig.follow(&playing, now);
+                // The sample heard right now has left the card one latency ago.
+                let Heard::At(at_ms) = heard else {
+                    assert!(ms <= 60, "still {heard:?} after {ms} ms");
+                    continue;
+                };
+                assert!(at_ms >= from_ms);
+                if at_ms > from_ms + 20.0 {
+                    let frame = (at_ms * f64::from(RATE) / 1000.0).round() as i64;
+                    let sample = rig.sample_at(now);
+                    let near = (frame - 2..=frame + 2).map(|f| (sweep(f)[0] - sample).abs());
+                    assert!(near.fold(1.0, f32::min) < 0.03, "{ms} ms, frame {frame}");
+                    checked += 1;
+                }
+            }
+            assert!(checked > 40);
+        }
+    }
+
+    #[test]
+    fn stopping_and_jumping_never_clicks() {
+        let mut rig = Rig::new();
+        let timeline = timeline();
+        let start = rig.next_buffer;
+        for step in 0..40u32 {
+            let playing = Playing {
+                timeline: &timeline,
+                start: 1 + u64::from(step / 5),
+                position_ms: f64::from(step) * 30.0,
+            };
+            let playing = (step % 7 != 6).then_some(playing);
+            rig.player.follow(playing);
+            rig.run_until(start + Duration::from_millis(u64::from(step) * 25));
+        }
+        let samples = rig.heard.windows(2);
+        let steepest = samples.map(|pair| (pair[1].1 - pair[0].1).abs());
+        // The loudest tone itself moves up to 0.15 from one frame to the next.
+        assert!(steepest.fold(0.0, f32::max) < 0.2);
+        assert!(rig.heard.iter().any(|(_, sample)| sample.abs() > 0.3));
+    }
+
+    #[test]
+    fn the_timeline_runs_alone_without_sound_or_a_sound_card() {
+        let mut rig = Rig::new();
+        let timeline_with_sound = timeline();
+        let mut silent = timeline();
+        silent.edit().clips.clear();
+        let mut playing = Playing {
+            timeline: &silent,
+            start: 1,
+            position_ms: 0.0,
+        };
+        assert_eq!(
+            rig.player.follow(Some(Playing { ..playing })),
+            Heard::Nothing
+        );
+        assert!(rig.inbox.try_recv().is_err(), "the card stays closed");
+
+        playing.timeline = &timeline_with_sound;
+        assert_eq!(rig.player.follow(Some(Playing { ..playing })), Heard::Soon);
+        rig.worker.handle(Message::Lost("Unplugged".into()));
+        rig.player.shared.failed.store(1, Ordering::Release);
+        assert_eq!(
+            rig.player.follow(Some(Playing { ..playing })),
+            Heard::Nothing
+        );
+        assert_eq!(rig.worker.status.error.as_deref(), Some("Unplugged"));
+    }
+
+    #[test]
+    fn a_card_that_stops_asking_does_not_stop_the_lights() {
+        let mut rig = Rig::new();
+        let timeline = timeline();
+        let playing = Playing {
+            timeline: &timeline,
+            start: 1,
+            position_ms: 0.0,
+        };
+        let start = rig.next_buffer;
+        rig.follow(&playing, start);
+        rig.run_until(start + Duration::from_millis(300));
+        let later = |ms| start + Duration::from_millis(ms);
+        assert!(matches!(rig.follow(&playing, later(400)), Heard::At(_)));
+        assert_eq!(rig.follow(&playing, later(2000)), Heard::Nothing);
+    }
 }

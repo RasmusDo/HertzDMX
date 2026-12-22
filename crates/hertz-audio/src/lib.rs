@@ -9,6 +9,8 @@ mod mixer;
 mod player;
 mod resample;
 mod speaker;
+#[cfg(test)]
+mod testing;
 mod waveform;
 
 pub use player::{Sound, SoundDevice, SoundPlayer, SoundSettings, SoundStatus};
