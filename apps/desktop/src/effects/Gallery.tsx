@@ -1,10 +1,10 @@
 import { Wand2 } from "lucide-react";
 import { useState } from "react";
-import { send, useApp } from "../store";
-import type { EffectKind, EffectTemplate, Group, Line, Look, StepPlace } from "../types";
+import { useApp } from "../store";
+import type { EffectKind, EffectTemplate, Line } from "../types";
 import { usePalettes } from "./Palettes";
 import { canShow, KINDS, Preview } from "./parts";
-import { colourTimes, members } from "./shapes";
+import { colourTimes } from "./shapes";
 
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const beatNow = () => useApp.getState().live?.beats.find((b) => b.master === 0)?.beat ?? 0;
@@ -41,35 +41,23 @@ const SCRATCH: EffectTemplate[] = [
     duration: { unit: "beats", value: 8 }, relative: true } },
 ];
 
-/** The lights to use while none are selected. */
-const lightsOf = ({ values, effects }: Look, groups: Group[]) => [...new Set([...effects.flatMap((e) => members(e, groups)), ...Object.keys(values).map(Number)])];
-
-/** Every ready-made effect. Pressing one adds it to the step, or to the programmer without a step. */
-export function Gallery({ look, step }: { look?: Look; step?: StepPlace }) {
+/** Every ready-made effect, with a moving picture. */
+export function Gallery({ lights, onAdd }: { lights: number[]; onAdd: (kind: EffectKind) => void }) {
   const project = useApp((s) => s.show?.project);
   const templates = useApp((s) => s.templates);
-  const selected = useApp((s) => s.selection);
   const palettes = usePalettes();
   if (!project) return null;
-  const selection = selected.length || !look ? selected : lightsOf(look, project.groups);
-  const add = (kind: EffectKind) => send({
-    type: "saveEffect",
-    step,
-    effect: { id: 0, fixtures: selection, groups: [], phase: { start: 0, spread: selection.length > 1 ? 360 : 0 }, beatMaster: null, speedMaster: null, kind },
-  });
   const reasonFor = (type: EffectKind["type"]) => {
-    if (!selection.length) return "Select lights first";
-    return canShow(project, selection, type) ? null : `The selected lights have no ${type === "colour" ? "color mixing" : "pan and tilt"}`;
+    if (!lights.length) return "Select lights first";
+    return canShow(project, lights, type) ? null : `The selected lights have no ${type === "colour" ? "color mixing" : "pan and tilt"}`;
   };
-  const kindOf = selected.length ? "selected " : "";
-  const count = selection.length === 1 ? `the ${kindOf}light` : `the ${selection.length} ${kindOf}lights`;
   return (
     <div className="gallery">
-      <p className="hint">{selection.length ? `Press an effect to start it on ${count}${selected.length ? "" : " of this step"}. You can change everything about it afterwards.` : "Select lights on the stage first, then choose an effect for them."}</p>
+      <p className="hint">{lights.length ? "Press an effect to start it. You can change everything about it afterwards." : "Select lights on the stage first, then choose an effect for them."}</p>
       <section>
         <h3><Wand2 size={15} />Make your own<span className="hint">Starts simple, for you to build on</span></h3>
         <div className="tiles">
-          {SCRATCH.map((t) => <div key={t.name} className={t.kind.type}><Tile template={t} reason={reasonFor(t.kind.type)} onAdd={() => add(t.kind)} /></div>)}
+          {SCRATCH.map((t) => <div key={t.name} className={t.kind.type}><Tile template={t} reason={reasonFor(t.kind.type)} onAdd={() => onAdd(t.kind)} /></div>)}
         </div>
       </section>
       {(Object.keys(KINDS) as EffectKind["type"][]).map((type) => {
@@ -77,12 +65,12 @@ export function Gallery({ look, step }: { look?: Look; step?: StepPlace }) {
         const reason = reasonFor(type);
         return (
           <section key={type} className={type}>
-            <h3><Icon size={15} />{title}<span className="hint">{selection.length && reason ? reason : about}</span></h3>
+            <h3><Icon size={15} />{title}<span className="hint">{lights.length && reason ? reason : about}</span></h3>
             <div className="tiles">
-              {templates.filter((t) => t.kind.type === type).map((t) => <Tile key={t.name} template={{ ...t, name: t.name.replace("Colour", "Color") }} reason={reason} onAdd={() => add(t.kind)} />)}
+              {templates.filter((t) => t.kind.type === type).map((t) => <Tile key={t.name} template={{ ...t, name: t.name.replace("Colour", "Color") }} reason={reason} onAdd={() => onAdd(t.kind)} />)}
               {type === "colour" && palettes.map(({ id, name, colours }) => {
                 const kind: EffectKind = { type, colours, ...colourTimes({ unit: "beats", value: 8 }, colours.length, 0) };
-                return <Tile key={id} template={{ name, kind }} reason={reason} onAdd={() => add(kind)} />;
+                return <Tile key={id} template={{ name, kind }} reason={reason} onAdd={() => onAdd(kind)} />;
               })}
             </div>
           </section>

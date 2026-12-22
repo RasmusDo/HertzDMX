@@ -1,31 +1,33 @@
 import { useEffect, useRef, useState } from "react";
 import { newGesture, send } from "../store";
 import type { Effect, StepPlace } from "../types";
+import { textOf } from "./shapes";
 
 /** Long enough for the engine to answer. After that it must have refused the change. */
 const ANSWER_MS = 1000;
 
-// The engine keeps 32-bit numbers, so the last digits differ.
-const text = (effect: Effect) => JSON.stringify(effect, (_, value) => (typeof value === "number" ? Math.round(value * 10000) / 10000 : value));
-const same = (a: Effect, b: Effect) => text(a) === text(b);
+const same = (a: Effect, b: Effect) => textOf(a) === textOf(b);
 
 export type Change = (part: Partial<Effect>, gesture?: number) => void;
 
-/** The effect as last changed here, so that a drag follows the hand instead of waiting for the engine. */
-export function useDraft(effect: Effect, step?: StepPlace): [Effect, Change] {
-  const [draft, setDraft] = useState<Effect | null>(null);
-  const latest = useRef(effect);
-  latest.current = draft ?? effect;
+/** The effects as last changed here, so that a drag follows the hand instead of waiting for the engine. */
+export function useDrafts(effects: Effect[], step?: StepPlace): [Effect[], (id: number, part: Partial<Effect>, gesture?: number) => void] {
+  const [drafts, setDrafts] = useState<Effect[]>([]);
+  const latest = useRef(drafts);
+  latest.current = drafts;
   useEffect(() => {
-    if (!draft) return;
-    if (same(draft, effect)) return setDraft(null);
-    const timer = setTimeout(() => setDraft(null), ANSWER_MS);
+    if (!drafts.length) return;
+    const waiting = drafts.filter((d) => effects.some((e) => e.id === d.id && !same(d, e)));
+    if (waiting.length < drafts.length) return setDrafts(waiting);
+    const timer = setTimeout(() => setDrafts([]), ANSWER_MS);
     return () => clearTimeout(timer);
-  }, [draft, effect]);
-  return [latest.current, (part, gesture = newGesture()) => {
-    const next = { ...latest.current, ...part };
-    latest.current = next;
-    setDraft(next);
+  }, [drafts, effects]);
+  return [effects.map((e) => drafts.find((d) => d.id === e.id) ?? e), (id, part, gesture = newGesture()) => {
+    const old = latest.current.find((d) => d.id === id) ?? effects.find((e) => e.id === id);
+    if (!old) return;
+    const next = { ...old, ...part };
+    latest.current = [...latest.current.filter((d) => d.id !== id), next];
+    setDrafts(latest.current);
     send({ type: "saveEffect", effect: next, step, gesture });
   }];
 }

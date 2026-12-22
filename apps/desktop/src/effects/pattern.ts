@@ -1,0 +1,92 @@
+import type { Direction, Effect, Fixture, Pattern } from "../types";
+
+// The drawing side of crates/hertz-model/src/pattern.rs. Both are tested with patterns.json.
+
+export type Placed = Pick<Fixture, "id" | "x" | "y">;
+
+/** Lights this close to each other on the way take the same step. Neighbors on the stage are 1 apart. */
+const SAME_STEP = 0.35;
+/** The same for "around", in radians. */
+const SAME_ANGLE = 0.09;
+const TURN = 2 * Math.PI;
+
+export const IN_ORDER: Pattern = { direction: "picked", mirror: false, together: 1, repeat: 0 };
+
+export const DIRECTIONS: [Direction, string][] = [
+  ["together", "Together"], ["right", "To the right"], ["left", "To the left"], ["front", "To the front"], ["back", "To the back"],
+  ["out", "Middle out"], ["in", "Outside in"], ["diagonal", "Diagonal"], ["around", "Around"], ["random", "Random"], ["picked", "As picked"],
+];
+
+/** Looks random, but is the same in the engine. This is the end of MurmurHash3. */
+function mixed(id: number): number {
+  let number = Math.imul(id, 0x9e3779b1);
+  number = Math.imul(number ^ (number >>> 16), 0x85ebca6b);
+  number = Math.imul(number ^ (number >>> 13), 0xc2b2ae35);
+  return (number ^ (number >>> 16)) >>> 0;
+}
+
+/** The angle clockwise from the top. */
+function around(x: number, y: number): number {
+  const angle = (Math.atan2(x, -y) + TURN) % TURN;
+  // Rounding must not put a light at the top last.
+  return angle > TURN - SAME_ANGLE / 2 ? 0 : angle;
+}
+
+/** Where each light is along the way. */
+function keys(direction: Direction, lights: Placed[]): number[] {
+  const middle = (along: number[]) => (Math.min(...along) + Math.max(...along)) / 2;
+  const [mx, my] = [middle(lights.map((l) => l.x)), middle(lights.map((l) => l.y))];
+  return lights.map(({ id, ...light }, i) => {
+    const [x, y] = [light.x - mx, light.y - my];
+    switch (direction) {
+      case "picked": return i;
+      case "together": return 0;
+      case "right": return x;
+      case "left": return -x;
+      case "front": return y;
+      case "back": return -y;
+      case "out": return Math.hypot(x, y);
+      case "in": return -Math.hypot(x, y);
+      case "diagonal": return x + y;
+      case "around": return around(x, y);
+      case "random": return mixed(id);
+    }
+  });
+}
+
+/** The step of each light, counted from 0, and how many there are. */
+export function steps({ direction, mirror, together, repeat }: Pattern, lights: Placed[]): { at: number[]; total: number } {
+  const key = keys(direction, lights);
+  const tolerance = direction === "picked" || direction === "random" ? 0 : direction === "around" ? SAME_ANGLE : SAME_STEP;
+  const order = lights.map((_, i) => i).sort((a, b) => key[a]! - key[b]!);
+  let at = lights.map(() => 0);
+  let step = 0;
+  let first = key[order[0]!] ?? 0;
+  for (const light of order) {
+    if (key[light]! - first > tolerance) {
+      step += 1;
+      first = key[light]!;
+    }
+    at[light] = step;
+  }
+  let total = step + 1;
+  if (mirror) {
+    const last = total - 1;
+    at = at.map((s) => Math.min(s, last - s));
+    total = Math.ceil(total / 2);
+  }
+  const group = Math.max(1, together);
+  at = at.map((s) => Math.floor(s / group));
+  total = Math.ceil(total / group);
+  if (repeat > 0 && repeat < total) {
+    at = at.map((s) => s % repeat);
+    total = repeat;
+  }
+  return { at, total };
+}
+
+/** The pattern as the user sees it. A curve can pick lights at random by itself, and without a spread all lights are together. */
+export function seenPattern({ pattern, phase, kind }: Effect): Pattern {
+  if (kind.type === "curve" && kind.random) return { ...IN_ORDER, direction: "random" };
+  return phase.spread ? pattern : { ...pattern, direction: "together" };
+}

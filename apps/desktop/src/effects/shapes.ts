@@ -9,6 +9,11 @@ const clamp = (value: number, low = 0, high = 1) => Math.min(high, Math.max(low,
 /** Four decimals are finer than 16-bit DMX needs, and survive the trip to the engine and back. */
 export const round = (value: number) => Math.round(value * 10000) / 10000;
 const mix = (from: number, to: number, at: number) => from + (to - from) * at;
+/** Text that is the same for the same settings. The engine keeps 32-bit numbers and its own order of the fields. */
+export const textOf = (value: unknown) => JSON.stringify(value, (_, part: unknown) => {
+  if (typeof part === "number") return round(part);
+  return part && typeof part === "object" && !Array.isArray(part) ? Object.fromEntries(Object.entries(part).sort(([a], [b]) => (a < b ? -1 : 1))) : part;
+});
 export const wrap = (value: number) => value - Math.floor(value);
 
 /** Finds the point on a CSS `cubic-bezier` at time `x` and returns its height. */
@@ -98,15 +103,15 @@ export function gradient(colours: Rgb[], hold: number): string {
   return `linear-gradient(to right, ${stops.join(", ")})`;
 }
 
-/** The lights of an effect, in the order it travels. */
+/** The lights of an effect, in the order they were picked. */
 export function members(effect: Effect, groups: Group[]): number[] {
   const grouped = effect.groups.flatMap((id) => groups.find((g) => g.id === id)?.fixtures ?? []);
   return [...new Set([...effect.fixtures, ...grouped])];
 }
 
-/** How far light number `index` of `count` is into its round. */
-export function progress({ phase, kind }: Pick<Effect, "phase" | "kind">, cycles: number, index: number, count: number): number {
-  const at = cycles - (phase.start + (phase.spread * index) / count) / 360;
+/** How far a light on this step of the pattern is into its round. */
+export function progress({ phase, kind }: Pick<Effect, "phase" | "kind">, cycles: number, step: number, total: number): number {
+  const at = cycles - (phase.start + (phase.spread * step) / total) / 360;
   return kind.type === "curve" && !kind.loop ? clamp(at) : wrap(at);
 }
 

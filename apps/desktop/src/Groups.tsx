@@ -35,7 +35,7 @@ export function Groups({ touch = false }: { touch?: boolean }) {
   return (
     <>
       {byFolder(groups ?? [], (g) => g.folder).map(([folder, inside]) => (folder ? (
-        <Menu key={folder} up label={folder} items={inside.map((g) => ({ label: g.name, run: () => select(g.fixtures), onContextMenu: touch ? undefined : (e) => menu(e, g) }))} />
+        <Menu key={folder} up={touch} label={folder} items={inside.map((g) => ({ label: g.name, run: () => select(g.fixtures), onContextMenu: touch ? undefined : (e) => menu(e, g) }))} />
       ) : inside.map((g) => (
         <button key={g.id} title={touch ? undefined : "Right-click to rename or delete"} onClick={() => select(g.fixtures)} onContextMenu={touch ? undefined : (e) => menu(e, g)}>{g.name}</button>
       ))))}

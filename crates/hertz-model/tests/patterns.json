@@ -1,0 +1,20 @@
+{
+  "lights": [[1, [0, 0]], [2, [1, 0]], [3, [2, 0]], [4, [3, 0]], [5, [0, 1]], [6, [1, 1]], [7, [2, 1]], [8, [3, 1]], [9, [0, 2]], [10, [1, 2]], [11, [2, 2]], [12, [3, 2]]],
+  "cases": [
+    {"name": "in the order they were picked", "pattern": {"direction": "picked", "mirror": false, "together": 1, "repeat": 0}, "steps": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], "total": 12},
+    {"name": "together", "pattern": {"direction": "together", "mirror": false, "together": 1, "repeat": 0}, "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "total": 1},
+    {"name": "to the right", "pattern": {"direction": "right", "mirror": false, "together": 1, "repeat": 0}, "steps": [0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3], "total": 4},
+    {"name": "to the left", "pattern": {"direction": "left", "mirror": false, "together": 1, "repeat": 0}, "steps": [3, 2, 1, 0, 3, 2, 1, 0, 3, 2, 1, 0], "total": 4},
+    {"name": "to the front", "pattern": {"direction": "front", "mirror": false, "together": 1, "repeat": 0}, "steps": [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2], "total": 3},
+    {"name": "to the back", "pattern": {"direction": "back", "mirror": false, "together": 1, "repeat": 0}, "steps": [2, 2, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0], "total": 3},
+    {"name": "from the middle out", "pattern": {"direction": "out", "mirror": false, "together": 1, "repeat": 0}, "steps": [2, 1, 1, 2, 2, 0, 0, 2, 2, 1, 1, 2], "total": 3},
+    {"name": "from the outside in", "pattern": {"direction": "in", "mirror": false, "together": 1, "repeat": 0}, "steps": [0, 1, 1, 0, 0, 2, 2, 0, 0, 1, 1, 0], "total": 3},
+    {"name": "diagonal", "pattern": {"direction": "diagonal", "mirror": false, "together": 1, "repeat": 0}, "steps": [0, 1, 2, 3, 1, 2, 3, 4, 2, 3, 4, 5], "total": 6},
+    {"name": "around", "pattern": {"direction": "around", "mirror": false, "together": 1, "repeat": 0}, "steps": [8, 9, 0, 1, 7, 7, 2, 2, 6, 5, 4, 3], "total": 10},
+    {"name": "mixed", "pattern": {"direction": "random", "mirror": false, "together": 1, "repeat": 0}, "steps": [0, 8, 9, 10, 6, 3, 4, 11, 7, 1, 5, 2], "total": 12},
+    {"name": "two and two", "pattern": {"direction": "right", "mirror": false, "together": 2, "repeat": 0}, "steps": [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1], "total": 2},
+    {"name": "starts over after three", "pattern": {"direction": "right", "mirror": false, "together": 1, "repeat": 3}, "steps": [0, 1, 2, 0, 0, 1, 2, 0, 0, 1, 2, 0], "total": 3},
+    {"name": "mirrored", "pattern": {"direction": "right", "mirror": true, "together": 1, "repeat": 0}, "steps": [0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0], "total": 2},
+    {"name": "diagonal in pairs that start over", "pattern": {"direction": "diagonal", "mirror": false, "together": 2, "repeat": 2}, "steps": [0, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 0], "total": 2}
+  ]
+}

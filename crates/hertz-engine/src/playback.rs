@@ -3,8 +3,11 @@
 use crate::clock::{Clocks, Origin, Passed};
 use crate::effects::Masters;
 use crate::layers::{cover, crossfade, mark, render_look, Frame, Source, Sources};
-use hertz_model::{Project, Scene, SceneId, Step, StepId, Time, Wait, MAIN_MASTER};
+use hertz_model::{
+    Attribute, FixtureId, Project, Scene, SceneId, Step, StepId, Time, Wait, MAIN_MASTER,
+};
 use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 /// Interrupted fades that stay in the mix. More than this only happens when someone hammers Next.
@@ -58,7 +61,23 @@ struct Playback {
     queued: Option<StepId>,
     level: f32,
     started: u64,
+    cover: Cover,
+    /// Shows its first step in full, because the show fades from what was on stage.
+    in_full: bool,
 }
+
+/// Whether a scene ends the older ones that it covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cover {
+    /// They come back when this one stops.
+    None,
+    /// It still fades in, so they can be seen.
+    Coming,
+    Full,
+}
+
+/// Everything that a look or scene sets.
+pub type Reach = BTreeMap<FixtureId, BTreeSet<Attribute>>;
 
 /// The running scenes, the most recently started last and therefore on top.
 #[derive(Debug, Default)]
@@ -73,6 +92,74 @@ impl Player {
     pub fn next_start(&mut self) -> u64 {
         self.starts += 1;
         self.starts
+    }
+
+    pub fn is_paused(&self, id: SceneId) -> bool {
+        self.running.iter().any(|p| p.scene == id && p.paused)
+    }
+
+    pub fn is_running(&self, id: SceneId) -> bool {
+        self.running.iter().any(|p| p.scene == id)
+    }
+
+    /// Lets a scene end the ones that it covers.
+    pub fn take_over(&mut self, id: SceneId) {
+        if let Ok(playback) = self.get(id) {
+            playback.cover = Cover::Coming;
+        }
+    }
+
+    /// Shows a scene that just started without its first fade. With `origin` its effects carry on
+    /// from there.
+    pub fn show_in_full(&mut self, id: SceneId, origin: Option<Origin>) {
+        let Ok(playback) = self.get(id) else {
+            return;
+        };
+        playback.in_full = true;
+        playback.set_mix(1.0);
+        if let (Some(origin), Some(voice)) = (origin, playback.voices.last_mut()) {
+            voice.origin = origin;
+        }
+    }
+
+    /// Fades out every scene that newer ones have covered completely, as soon as those have faded
+    /// in. A step of a newer scene can leave lights to its other steps, so the older scene may
+    /// still show there.
+    pub fn end_covered(&mut self, reach: impl Fn(SceneId) -> Reach) {
+        let mut arrived = false;
+        for playback in &mut self.running {
+            if playback.cover == Cover::Coming && playback.has_faded_in() {
+                playback.cover = Cover::Full;
+                arrived = true;
+            }
+        }
+        if !arrived {
+            return;
+        }
+        let mut above = Reach::new();
+        let mut covered = Vec::new();
+        // The running scenes are in the order they were started.
+        for playback in self.running.iter().rev() {
+            let own = reach(playback.scene);
+            let mut parts = own.iter();
+            if !own.is_empty()
+                && parts.all(|(id, own)| above.get(id).is_some_and(|above| own.is_subset(above)))
+            {
+                covered.push(playback.scene);
+            } else if playback.cover == Cover::Full
+                && playback.phase != Phase::FadeOut
+                && playback.level >= 1.0
+            {
+                for (id, attributes) in own {
+                    above.entry(id).or_default().extend(attributes);
+                }
+            }
+        }
+        for playback in &mut self.running {
+            if covered.contains(&playback.scene) && playback.phase != Phase::FadeOut {
+                playback.fade_out();
+            }
+        }
     }
 
     /// Starts or restarts a scene, or resumes a paused one when no step is given.
@@ -107,6 +194,8 @@ impl Player {
                 queued: None,
                 level: 1.0,
                 started: 0,
+                cover: Cover::None,
+                in_full: false,
             },
         };
         playback.queued = None;
@@ -310,6 +399,7 @@ impl Playback {
         let extra = self.voices.len().saturating_sub(MAX_VOICES);
         self.voices.drain(..extra);
         self.paused = false;
+        self.in_full = false;
         self.phase = Phase::FadeIn;
         self.passed = passed;
         // A step without a fade is fully on in the very next frame.
@@ -317,7 +407,12 @@ impl Playback {
         self.set_mix(self.passed.of(fade));
     }
 
+    fn has_faded_in(&self) -> bool {
+        self.voices.len() == 1 && self.voices[0].mix >= 1.0
+    }
+
     fn set_mix(&mut self, mix: f32) {
+        let mix = if self.in_full { 1.0 } else { mix };
         if mix >= 1.0 {
             self.voices.drain(..self.voices.len().saturating_sub(1));
         }

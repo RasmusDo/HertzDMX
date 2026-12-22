@@ -4,7 +4,9 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { createQueue } from "./queue";
-import type { Backup, ControlStatus, EffectTemplate, LiveFrame, Planned, ShowUpdate, Snapshot, SoundStatus, StepPlace, SyncStatus } from "./types";
+import type { Category } from "./attributes";
+import { contentsOf } from "./contents";
+import type { Attribute, Backup, ControlStatus, EffectTemplate, LiveFrame, Look, Planned, Scene, ShowUpdate, Snapshot, SoundStatus, StepPlace, SyncStatus } from "./types";
 
 interface AppState {
   show: Snapshot | null;
@@ -15,8 +17,18 @@ interface AppState {
   selection: number[];
   /** The scene open in the Scene panel. */
   scene: number | null;
-  /** The scene that was just made with "+ Scene", until its message is closed. */
-  savedScene: number | null;
+  /** The functions to save as a scene, while the user gives it a name. */
+  saving: Category[] | null;
+  /** The scene that was just made or changed, until its message is closed. */
+  saved: { scene: number; changed: boolean } | null;
+  /** The step that was taken into the programmer to change it. */
+  changing: StepPlace | null;
+  /** The scene that gets the programmer as its next step. */
+  adding: number | null;
+  /** The scene under the pointer. The stage shows its lights. */
+  pointed: number | null;
+  /** When each light of the open effect has its turn, for the stage. */
+  order: Map<number, number> | null;
   /** The step whose effects the Effects panel shows, and the effect to open. Without one it shows the programmer. */
   editing: { place: StepPlace; effect: number | null } | null;
   /** The timeline open in the Timeline panel. Empty shows the first one. */
@@ -32,7 +44,7 @@ interface AppState {
 }
 
 export const useApp = create<AppState>(() => ({
-  show: null, live: null, templates: [], controls: null, selection: [], scene: null, savedScene: null, editing: null, timeline: null, sound: { device: null, error: null },
+  show: null, live: null, templates: [], controls: null, selection: [], scene: null, saving: null, saved: null, changing: null, adding: null, pointed: null, order: null, editing: null, timeline: null, sound: { device: null, error: null },
   dj: { state: "off", message: "", advice: null, following: null, decks: [] }, planned: [], path: null, recovered: null, error: null,
 }));
 
@@ -46,13 +58,51 @@ export const isProgrammerEmpty = (show: Snapshot) =>
   !Object.keys(show.programmer).length && !show.programmerPresets.length && !show.programmerEffects.length;
 
 export const SNEAK_MS = 2000;
+/** What is in the programmer, as if it were a step. */
+export const programmerLook = (show: Snapshot): Look => ({ values: show.programmer, presets: show.programmerPresets, effects: show.programmerEffects });
+
+/** Asks for the name of a new scene, with everything in the programmer. */
+export function startSaving() {
+  const { show } = useApp.getState();
+  if (show && !isProgrammerEmpty(show)) set({ saving: contentsOf(show.project, [programmerLook(show)]).categories });
+}
+
 let savingScene = false;
-/** Makes a scene of the programmer and tells the user what is in it. */
-export function saveAsScene() {
-  const show = useApp.getState().show;
-  if (!show || isProgrammerEmpty(show)) return;
+/** Makes a scene of the programmer, which goes on running as that scene. Without attributes it holds everything. */
+export function saveAsScene(name: string, folder: string, attributes: Attribute[]) {
   savingScene = true;
-  send({ type: "createScene", name: `Scene ${show.project.scenes.length + 1}` });
+  set({ saving: null });
+  send({ type: "createScene", name, folder, attributes, start: true });
+}
+
+/** Takes a step into the programmer to change it. */
+export function changeStep(place: StepPlace) {
+  const { show, live } = useApp.getState();
+  const look = show && stepAt(show, place)?.look;
+  if (!look) return;
+  // The Effects panel then shows what was loaded.
+  set({ editing: null, saved: null, saving: null, adding: null, changing: place, selection: contentsOf(show.project, [look]).lights });
+  send({ type: "loadStep", ...place });
+  // Otherwise the old look would show wherever something is taken out of it.
+  if (live?.scenes.some((s) => s.scene === place.scene)) send({ type: "stop", scene: place.scene });
+}
+
+export function saveChanges() {
+  const { changing } = useApp.getState();
+  if (!changing) return;
+  send({ type: "storeStep", ...changing, merge: false, start: true });
+  set({ changing: null, saved: { scene: changing.scene, changed: true } });
+}
+
+/** Takes the last step of a scene into the programmer, to make the next one from it. */
+export function startNextStep({ id, steps }: Scene) {
+  changeStep({ scene: id, step: steps.at(-1)!.id });
+  set({ changing: null, adding: id });
+}
+
+export function addNextStep(scene: number) {
+  send({ type: "addStep", scene, start: true });
+  set({ adding: null, saved: { scene, changed: true } });
 }
 
 /** Slowly lets go of the selected lights, or of everything when no light is selected. */
@@ -80,13 +130,18 @@ function receive(update: ShowUpdate) {
     const before = old.show?.project;
     const scene = stillOpen(old.scene, before?.scenes, show.project.scenes);
     const timeline = stillOpen(old.timeline, before?.timelines, show.project.timelines);
-    let savedScene = show.project.scenes.some((s) => s.id === old.savedScene) ? old.savedScene : null;
-    if (savingScene && scene !== old.scene && before && show.project.scenes.length > before.scenes.length) {
+    let saved = show.project.scenes.some((s) => s.id === old.saved?.scene) ? old.saved : null;
+    if (savingScene && before && show.project.scenes.length > before.scenes.length) {
       savingScene = false;
-      savedScene = scene;
+      saved = scene === null ? null : { scene, changed: false };
     }
+    const [wasEmpty, empty] = [!old.show || isProgrammerEmpty(old.show), isProgrammerEmpty(show)];
+    // New work matters more than a message about the last scene.
+    if (wasEmpty && !empty) saved = null;
+    const changing = old.changing && stepAt(show, old.changing) && (wasEmpty || !empty) ? old.changing : null;
+    const adding = show.project.scenes.some((s) => s.id === old.adding) && (wasEmpty || !empty) ? old.adding : null;
     const editing = old.editing && stepAt(show, old.editing.place) ? old.editing : null;
-    return { show, scene, savedScene, editing, timeline, selection: old.selection.filter((id) => ids.has(id)) };
+    return { show, scene, saved, saving: empty ? null : old.saving, changing, adding, editing, timeline, selection: old.selection.filter((id) => ids.has(id)) };
   });
 }
 

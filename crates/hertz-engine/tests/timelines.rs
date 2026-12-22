@@ -254,7 +254,7 @@ fn whatever_is_changed_by_hand_wins_over_the_timeline() {
     stage.send(play(None));
     stage.wait(1000);
     assert_eq!(stage.level(), 255, "above the scene that was already on");
-    stage.send(json!({ "type": "go", "scene": 3 }));
+    stage.send(json!({ "type": "go", "scene": 3, "onTop": true }));
     stage.wait(100);
     assert_eq!(stage.level(), 153, "a scene started by hand goes on top");
     stage.set(1, json!({ "dimmer": 0.1 }));

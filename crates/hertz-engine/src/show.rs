@@ -4,14 +4,14 @@ use crate::effects::{cycles, places, Masters};
 use crate::lasers::LaserSlots;
 use crate::layers::{blend, cover, mark, render_look, EffectKey, Frame, Layer, Source, Sources};
 use crate::patch::Place;
-use crate::playback::{LiveScene, Player};
+use crate::playback::{LiveScene, Player, Reach};
 use crate::timeline::{LiveTimeline, Timelines};
 use hertz_model::{
-    Attribute, Clip, ClipId, ControlMap, Effect, EffectId, Fixture, FixtureId, FixtureProfile,
-    Group, GroupId, Lane, LaneId, LaserLimits, Look, Master, MasterId, MasterKind, MediaFile, Mode,
-    Orientation, OutsideBeat, Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Project,
-    SceneId, SceneSettings, SoundOutput, StepId, StepTiming, Time, TimelineId, TimelineSettings,
-    TouchPage, TouchPageId, Universe, Values, MAIN_MASTER, UNIVERSE_SIZE,
+    next_id, Attribute, Clip, ClipId, ControlMap, Effect, EffectId, EffectKind, Fixture, FixtureId,
+    FixtureProfile, Group, GroupId, Lane, LaneId, LaserLimits, Look, Master, MasterId, MasterKind,
+    MediaFile, Mode, Orientation, OutsideBeat, Palette, PaletteId, Preset, PresetId, PresetKind,
+    PresetUse, Project, SceneId, SceneSettings, SoundOutput, StepId, StepTiming, Time, TimelineId,
+    TimelineSettings, TouchPage, TouchPageId, Universe, Values, MAIN_MASTER, UNIVERSE_SIZE,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -193,6 +193,15 @@ pub enum Command {
     /// Stores the programmer as the first step of a new scene.
     CreateScene {
         name: String,
+        #[serde(default)]
+        folder: String,
+        /// Leaves everything else in the programmer. Empty stores it all.
+        #[serde(default)]
+        attributes: BTreeSet<Attribute>,
+        /// Hands the lights over to the scene, which goes on exactly where the programmer is.
+        /// While the programmer is blind it is only emptied.
+        #[serde(default)]
+        start: bool,
     },
     DeleteScene {
         scene: SceneId,
@@ -214,6 +223,9 @@ pub enum Command {
         after: Option<StepId>,
         #[serde(default)]
         timing: StepTiming,
+        /// Hands the lights over to the scene, at the new step.
+        #[serde(default)]
+        start: bool,
     },
     /// Stores the programmer in an existing step.
     StoreStep {
@@ -221,6 +233,9 @@ pub enum Command {
         step: StepId,
         /// Keeps what the step holds and the programmer does not.
         merge: bool,
+        /// Hands the lights over to the scene, like `CreateScene` does.
+        #[serde(default)]
+        start: bool,
     },
     SetStepTiming {
         scene: SceneId,
@@ -313,6 +328,9 @@ pub enum Command {
         /// Without one, the effect goes to the programmer.
         #[serde(default)]
         step: Option<StepPlace>,
+        /// Takes its lights out of the other effects that move the same functions.
+        #[serde(default)]
+        replace: bool,
         #[serde(default)]
         gesture: Option<u64>,
     },
@@ -331,12 +349,17 @@ pub enum Command {
     },
 
     // Live control. None of these can be undone.
-    /// Starts a scene, or carries on where it was paused.
+    /// Starts a scene, or carries on where it was paused. It takes over the lights and functions
+    /// that it sets: the programmer lets go of them, which can be undone, and scenes that have
+    /// nothing left to show end.
     Go {
         scene: SceneId,
         /// Starts here instead of at the first step.
         #[serde(default)]
         step: Option<StepId>,
+        /// Leaves the programmer and the other scenes as they are, for a button that is held.
+        #[serde(default)]
+        on_top: bool,
     },
     Next {
         scene: SceneId,
@@ -534,6 +557,8 @@ pub struct Show {
     timelines: Timelines,
     /// When each effect in the programmer started.
     origins: BTreeMap<EffectKey, Origin>,
+    /// The start that repeating effects in the programmer shared last, for when undo returns them.
+    timeline: Origin,
     fades: Vec<LiveFade>,
     /// Values held by flash buttons, the latest last.
     held_values: Vec<(u64, BTreeSet<FixtureId>, Values)>,
@@ -571,6 +596,7 @@ impl Show {
             player: Player::default(),
             timelines: Timelines::default(),
             origins: BTreeMap::new(),
+            timeline: Origin::default(),
             fades: Vec::new(),
             held_values: Vec::new(),
             blind: false,
@@ -585,7 +611,7 @@ impl Show {
         show.saved = saved;
         show.saved.limit_lasers();
         show.state.programmer = programmer;
-        show.follow_state();
+        show.follow_state(Origin::default());
         show
     }
 
@@ -595,6 +621,9 @@ impl Show {
         let ms = self.clocks.advance(now);
         self.player.advance(&self.state.project, &self.clocks, ms);
         self.timelines.advance(&self.state.project, ms);
+        let (project, clocks) = (&self.state.project, &self.clocks);
+        self.player
+            .end_covered(|scene| reach_of_scene(project, clocks, scene));
         let beats_per_ms = self.clocks.pace(MAIN_MASTER);
         self.fades.retain_mut(|fade| {
             fade.passed.add(ms, beats_per_ms);
@@ -666,7 +695,7 @@ impl Show {
                 self.redo.push(std::mem::replace(&mut self.state, previous));
                 self.gesture = None;
                 self.fades.clear();
-                self.follow_state();
+                self.follow_state(self.timeline.clone());
             }
             Command::Redo => {
                 let next = self.redo.pop().ok_or("There is nothing to redo.")?;
@@ -676,11 +705,49 @@ impl Show {
                 self.undo.push(std::mem::replace(&mut self.state, next));
                 self.gesture = None;
                 self.fades.clear();
-                self.follow_state();
+                self.follow_state(self.timeline.clone());
             }
-            Command::Go { scene, step } => {
-                self.player
-                    .go(&self.state.project, &self.clocks, scene, step)?;
+            Command::Go {
+                scene,
+                step,
+                on_top,
+            } => self.go(scene, step, on_top)?,
+            Command::CreateScene { start: true, .. }
+            | Command::AddStep { start: true, .. }
+            | Command::StoreStep { start: true, .. } => {
+                let before = self.state.clone();
+                let (scene, step) = match command {
+                    Command::StoreStep { scene, step, .. } => (scene, Some(step)),
+                    Command::AddStep { scene, .. } => (
+                        scene,
+                        before
+                            .project
+                            .scene(scene)
+                            .map(|s| next_id(s.steps.iter().map(|s| s.id))),
+                    ),
+                    _ => (next_id(before.project.scenes.iter().map(|s| s.id)), None),
+                };
+                self.edit(command)?;
+                // Storing and handing over the lights is one step for undo.
+                let edited = self.state != before;
+                let history = std::mem::take(&mut self.undo);
+                let mut started = Ok(());
+                if self.blind {
+                    // Nothing changes on stage.
+                    let mut next = self.state.clone();
+                    next.let_go(&reach_of_scene(&next.project, &self.clocks, scene));
+                    self.remember(next, None);
+                } else {
+                    started = self.go(scene, step, false);
+                }
+                self.undo = history;
+                if !edited && self.state != before {
+                    self.add_to_history(before);
+                }
+                started?;
+            }
+            Command::Next { scene } if !self.player.is_running(scene) => {
+                self.go(scene, None, false)?;
             }
             Command::Next { scene } => {
                 self.player.next(&self.state.project, &self.clocks, scene)?;
@@ -750,67 +817,113 @@ impl Show {
                 }
             }
             Command::SyncBeat { master } => self.sync_beat(master)?,
-            edit => {
-                let gesture = match &edit {
-                    Command::SetValues { gesture, .. } | Command::SetEach { gesture, .. } => {
-                        Some(*gesture)
-                    }
-                    Command::SavePreset { gesture, .. }
-                    | Command::SaveEffect { gesture, .. }
-                    | Command::SaveClips { gesture, .. }
-                    | Command::SaveTouchPage { gesture, .. } => *gesture,
-                    _ => None,
-                };
-                let fade = match &edit {
-                    Command::UsePreset { preset, .. } => {
-                        let project = &self.state.project;
-                        let own = project.preset(*preset).and_then(|p| p.fade);
-                        Some(own.unwrap_or(project.preset_fade))
-                    }
-                    Command::ReleaseProgrammer { fade, .. } => Some(*fade),
-                    _ => None,
-                };
-                let before = fade.map(|fade| (fade, self.compose(true).0, self.compose(false).0));
-                if let Command::SetValues {
-                    fixtures, values, ..
-                } = &edit
-                {
-                    self.skip_fades(fixtures, values);
-                }
-                if let Command::SetEach { values, .. } = &edit {
-                    for (id, values) in values {
-                        self.skip_fades(&[*id].into(), values);
-                    }
-                }
-                let mut next = self.state.clone();
-                next.edit(edit)?;
-                if next == self.state {
-                    return Ok(());
-                }
-                if moves_a_laser(&self.state.project, &next.project) {
-                    self.lasers = false;
-                }
-                let same_gesture = gesture.is_some() && gesture == self.gesture;
-                let previous = std::mem::replace(&mut self.state, next);
-                if !same_gesture {
-                    if self.undo.len() == HISTORY_LIMIT {
-                        self.undo.remove(0);
-                    }
-                    self.undo.push(previous);
-                }
-                self.redo.clear();
-                self.gesture = gesture;
-                self.follow_state();
-                if let Some((length, on_stage, target)) = before {
-                    self.fade_from(on_stage, &target, length);
-                }
-            }
+            edit => self.edit(edit)?,
         }
         Ok(())
     }
 
+    /// Changes the project or the programmer. Undo takes it back.
+    fn edit(&mut self, edit: Command) -> Result<(), String> {
+        let gesture = match &edit {
+            Command::SetValues { gesture, .. } | Command::SetEach { gesture, .. } => Some(*gesture),
+            Command::SavePreset { gesture, .. }
+            | Command::SaveEffect { gesture, .. }
+            | Command::SaveClips { gesture, .. }
+            | Command::SaveTouchPage { gesture, .. } => *gesture,
+            _ => None,
+        };
+        let fade = match &edit {
+            Command::UsePreset { preset, .. } => {
+                let project = &self.state.project;
+                let own = project.preset(*preset).and_then(|p| p.fade);
+                Some(own.unwrap_or(project.preset_fade))
+            }
+            Command::ReleaseProgrammer { fade, .. } => Some(*fade),
+            _ => None,
+        };
+        let before = fade.map(|fade| (fade, self.compose(true).0, self.compose(false).0));
+        if let Command::SetValues {
+            fixtures, values, ..
+        } = &edit
+        {
+            self.skip_fades(fixtures, values);
+        }
+        if let Command::SetEach { values, .. } = &edit {
+            for (id, values) in values {
+                self.skip_fades(&[*id].into(), values);
+            }
+        }
+        let mut next = self.state.clone();
+        next.edit(edit)?;
+        if next == self.state {
+            return Ok(());
+        }
+        if moves_a_laser(&self.state.project, &next.project) {
+            self.lasers = false;
+        }
+        self.remember(next, gesture);
+        if let Some((length, on_stage, target)) = before {
+            self.fade_from(on_stage, &target, length);
+        }
+        Ok(())
+    }
+
+    fn go(&mut self, id: SceneId, step: Option<StepId>, on_top: bool) -> Result<(), String> {
+        let resumes = step.is_none() && self.player.is_paused(id);
+        let project = &self.state.project;
+        if on_top || resumes {
+            return self.player.go(project, &self.clocks, id, step);
+        }
+        let mut next = self.state.clone();
+        next.let_go(&reach_of_scene(project, &self.clocks, id));
+        if self.blind || next.programmer == self.state.programmer {
+            self.player.go(project, &self.clocks, id, step)?;
+            self.player.take_over(id);
+            return Ok(());
+        }
+
+        let steps = project.scene(id).map(|s| &s.steps[..]).unwrap_or_default();
+        let first = steps.iter().find(|s| step.is_none_or(|step| s.id == step));
+        let fade = first.map_or(Time::Ms(0.0), |s| s.timing.fade);
+        // A scene with the effects of the programmer goes on with them where they are.
+        let programmed = &self.state.programmer.effects;
+        let origin = first.and_then(|s| {
+            let known =
+                !s.look.effects.is_empty() && s.look.effects.iter().all(|e| programmed.contains(e));
+            let key = (None, s.look.effects.first().filter(|_| known)?.id);
+            self.origins.get(&key).cloned()
+        });
+        let (on_stage, before) = (self.compose(true).0, self.compose(false).0);
+        self.player.go(project, &self.clocks, id, step)?;
+        self.player.take_over(id);
+        self.player.show_in_full(id, origin);
+        self.remember(next, None);
+        self.fade_from(on_stage, &before, fade);
+        Ok(())
+    }
+
+    /// Puts a changed state in place, with the old one in the history.
+    fn remember(&mut self, next: State, gesture: Option<u64>) {
+        let same_gesture = gesture.is_some() && gesture == self.gesture;
+        let previous = std::mem::replace(&mut self.state, next);
+        if !same_gesture {
+            self.add_to_history(previous);
+        }
+        self.redo.clear();
+        self.gesture = gesture;
+        self.follow_state(self.clocks.start());
+    }
+
+    fn add_to_history(&mut self, state: State) {
+        if self.undo.len() == HISTORY_LIMIT {
+            self.undo.remove(0);
+        }
+        self.undo.push(state);
+    }
+
     /// Lets everything that runs keep up with a changed project or programmer.
-    fn follow_state(&mut self) {
+    /// Effects that are new in the programmer start at `start`, or join the ones that repeat.
+    fn follow_state(&mut self, start: Origin) {
         let State {
             project,
             programmer,
@@ -838,9 +951,25 @@ impl Show {
         });
         let playing: BTreeSet<EffectKey> = own.chain(presets.flatten()).collect();
         self.origins.retain(|key, _| playing.contains(key));
+        // Effects that repeat share one timeline, so that they line up and a scene can hold them all.
+        let repeats = |key: &EffectKey| {
+            let preset = key.0.and_then(|id| project.preset(id));
+            let look = preset.map_or(programmer, |p| match &p.kind {
+                PresetKind::Look { look } => look,
+                _ => programmer,
+            });
+            let effect = look.effects.iter().find(|e| e.id == key.1);
+            effect.is_some_and(|e| !matches!(e.kind, EffectKind::Curve { looped: false, .. }))
+        };
+        let mut shared = self.origins.iter().filter(|(key, _)| repeats(key));
+        let shared = shared.next().map(|(_, origin)| origin.clone());
         for key in playing {
-            let clocks = &self.clocks;
-            self.origins.entry(key).or_insert_with(|| clocks.start());
+            let origin = shared.as_ref().filter(|_| repeats(&key));
+            let origin = origin.unwrap_or(&start).clone();
+            if repeats(&key) {
+                self.timeline = origin.clone();
+            }
+            self.origins.entry(key).or_insert(origin);
         }
     }
 
@@ -956,18 +1085,8 @@ impl Show {
             project,
             programmer,
         } = &self.state;
-        let mut frame = Frame::new();
+        let mut frame = resting(project);
         let mut sources = Sources::new();
-        for fixture in &project.fixtures {
-            if let Some(mode) = project.mode_of(fixture) {
-                let mut values = mode.defaults();
-                if values.keys().any(|a| a.is_colour() || a.is_filter()) {
-                    // Lets dimmer effects work on lights that only have colours.
-                    values.entry(Attribute::Dimmer).or_insert(1.0);
-                }
-                frame.insert(fixture.id, values);
-            }
-        }
         let clocks = &self.clocks;
         let mut next = 0;
         for (started, timeline) in self.timelines.running() {
@@ -1124,6 +1243,35 @@ impl Show {
     }
 }
 
+/// Every light at its defaults, with everything that can be set on it.
+fn resting(project: &Project) -> Frame {
+    let lights = project.fixtures.iter().filter_map(|fixture| {
+        let mut values = project.mode_of(fixture)?.defaults();
+        if values.keys().any(|a| a.is_colour() || a.is_filter()) {
+            // Lets dimmer effects work on lights that only have colours.
+            values.entry(Attribute::Dimmer).or_insert(1.0);
+        }
+        Some((fixture.id, values))
+    });
+    lights.collect()
+}
+
+/// Everything that a scene sets in any of its steps.
+fn reach_of_scene(project: &Project, clocks: &Clocks, id: SceneId) -> Reach {
+    let steps = project.scene(id).map(|s| &s.steps[..]).unwrap_or_default();
+    let resting = resting(project);
+    let mut reach = Reach::new();
+    let start = Origin::default();
+    for step in steps {
+        let masters = Masters::default();
+        let look = render_look(&step.look, &resting, project, clocks, masters, |_| &start);
+        for (id, values) in look {
+            reach.entry(id).or_default().extend(values.into_keys());
+        }
+    }
+    reach
+}
+
 /// True if a laser was removed, or got another address or mode. The real laser does not know that
 /// yet, so all of them go off until someone has looked.
 fn moves_a_laser(before: &Project, after: &Project) -> bool {
@@ -1257,7 +1405,12 @@ impl State {
             } => self.record_preset(preset, &fixtures, &attributes)?,
             Command::DeletePreset { preset } => self.delete_preset(preset),
             Command::SetPresetFade { fade } => self.project.preset_fade = fade,
-            Command::CreateScene { name } => self.create_scene(name)?,
+            Command::CreateScene {
+                name,
+                folder,
+                attributes,
+                ..
+            } => self.create_scene(name, folder, &attributes)?,
             Command::DeleteScene { scene } => self.delete_scene(scene),
             Command::ArrangeScenes { scenes } => self.arrange_scenes(scenes)?,
             Command::SetSceneSettings { scene, settings } => {
@@ -1267,8 +1420,11 @@ impl State {
                 scene,
                 after,
                 timing,
+                ..
             } => self.add_step(scene, after, timing)?,
-            Command::StoreStep { scene, step, merge } => self.store_step(scene, step, merge)?,
+            Command::StoreStep {
+                scene, step, merge, ..
+            } => self.store_step(scene, step, merge)?,
             Command::SetStepTiming {
                 scene,
                 step,
@@ -1306,7 +1462,12 @@ impl State {
             Command::ReleasePreset { preset } => {
                 self.programmer.presets.retain(|u| u.preset != preset);
             }
-            Command::SaveEffect { effect, step, .. } => self.save_effect(effect, step)?,
+            Command::SaveEffect {
+                effect,
+                step,
+                replace,
+                ..
+            } => self.save_effect(effect, step, replace)?,
             Command::DeleteEffect { effect, step } => self.delete_effect(effect, step)?,
             Command::ReleaseProgrammer { fixtures, .. } => self.release_programmer(&fixtures),
             Command::SetGrandMaster { .. }

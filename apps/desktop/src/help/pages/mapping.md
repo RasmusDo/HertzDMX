@@ -17,7 +17,8 @@ If the key already does something else, Hertz asks what you want. Right-click ag
 [Control mapping](panel:controls) in Setup shows every mapping. **Add mapping** waits for a key or a control, and you choose what it
 does in the list. There you also find things that have no button on the screen, such as half and double tempo.
 
-- **On while held** makes a button work only while you hold it.
+- **On while held** makes a button work only while you hold it. A scene then lies on top, and what was running comes back when you
+  let go.
 - **Pick up** makes a fader wait until it reaches the current level, so that the lights never jump.
 - **Feedback** shows the state on the controller, with its lights or motor faders.
 
