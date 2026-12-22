@@ -1,4 +1,4 @@
-import { Cable, Eraser, LayoutDashboard, Lightbulb, type LucideIcon, Moon, Redo2, Save, SlidersVertical, Undo2 } from "lucide-react";
+import { Cable, Eraser, Grid3x3, LayoutDashboard, Lightbulb, type LucideIcon, Moon, Redo2, Save, SlidersVertical, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Menu } from "./Menu";
 import { OutputDialog } from "./OutputDialog";
@@ -77,7 +77,6 @@ function MenuBar({ onOutputs }: { onOutputs: () => void }) {
 function Toolbar({ onOutputs }: { onOutputs: () => void }) {
   const show = useApp((s) => s.show);
   const selection = useApp((s) => s.selection);
-  const [layout, setLayout] = useState(0);
   if (!show) return <div className="toolbar" />;
   const highlighting = show.highlight.length > 0;
   return (
@@ -91,12 +90,9 @@ function Toolbar({ onOutputs }: { onOutputs: () => void }) {
         title="Shows the selected lights at full white, without changing the show"
         onClick={() => send({ type: "setHighlight", fixtures: highlighting ? [] : selection })} />
       <hr />
-      <Tool icon={LayoutDashboard} label="Switch layout" title="Changes between the Patch and Stage layouts"
-        onClick={() => {
-          const next = (layout + 1) % LAYOUTS.length;
-          setLayout(next);
-          applyLayout(LAYOUTS[next]!);
-        }} />
+      <Tool icon={Grid3x3} label="Patch" title="Layout for adding and addressing lights" onClick={() => applyLayout("Patch")} />
+      <Tool icon={LayoutDashboard} label="Stage" title="Layout with a large stage view" onClick={() => applyLayout("Stage")} />
+      <hr />
       <Tool icon={Cable} label="DMX output" onClick={onOutputs} />
       <span className="space" />
       <label className="master" title="Grand master">
