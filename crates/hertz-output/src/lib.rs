@@ -4,16 +4,20 @@ mod artnet;
 mod config;
 mod network;
 mod sacn;
+mod search;
 
 pub use config::{validate, OutputConfig, Protocol, DEFAULT_PRIORITY};
 pub use network::{networks, NetworkInfo};
+pub use search::{Found, FoundDevice};
 pub use uuid::Uuid;
 
 use artnet::ArtNetOutput;
 use hertz_model::DmxOutput;
-use network::{Network, Ports};
+use network::{alive, Network, Ports};
 use sacn::{Destination, SacnOutput};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Instant;
 
 /// Opens outputs. Keep one for as long as the app runs, so that changing one output does not
 /// disturb the others.
@@ -70,8 +74,35 @@ impl Outputs {
         Ok(outputs)
     }
 
+    /// Asks every network which Art-Net devices are there. Takes a few seconds and sends no DMX.
+    pub fn find_devices(&self) -> Result<Found, String> {
+        let networks = networks().map_err(|e| format!("The networks could not be listed: {e}"))?;
+        let port = self.ports.artnet;
+        let running = self.running().upgrade();
+        let searching = |on| {
+            if let Some(network) = &running {
+                network.searching.store(on, Ordering::Relaxed);
+            }
+        };
+        searching(true);
+        let found = search::search(&networks, port, port, search::WAIT, |ip, reply| {
+            // Answers come here instead of to the outputs, which would think the device is gone.
+            for device in running.iter().flat_map(|n| alive(&n.devices)) {
+                if device.ip == ip {
+                    device.heard(reply.clone(), true, Instant::now());
+                }
+            }
+        });
+        searching(false);
+        found
+    }
+
+    fn running(&self) -> MutexGuard<'_, Weak<Network>> {
+        self.network.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn network(&self) -> Result<Arc<Network>, String> {
-        let mut current = self.network.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut current = self.running();
         if let Some(network) = current.upgrade() {
             return Ok(network);
         }

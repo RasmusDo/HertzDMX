@@ -584,6 +584,24 @@ export interface NetworkInfo {
   address: string;
 }
 
+/** An Art-Net device that answered a search. */
+export interface FoundDevice {
+  name: string;
+  ip: string;
+  /** Art-Net universes that it turns into DMX. */
+  universes: number[];
+  /** Whether its address is on one of this computer's networks. */
+  reachable: boolean;
+  /** Why DMX would not get through, and what to change. */
+  problem: string | null;
+}
+
+export interface Found {
+  devices: FoundDevice[];
+  /** What to do when a device is missing. */
+  advice: string;
+}
+
 /** Where a light would end up. */
 export interface Planned {
   id: number;

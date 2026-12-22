@@ -2,7 +2,7 @@
 
 use crate::{read_settings, settings_file, write_settings};
 use hertz_engine::Engine;
-use hertz_output::{NetworkInfo, OutputConfig, Outputs, Uuid};
+use hertz_output::{Found, NetworkInfo, OutputConfig, Outputs, Uuid};
 use tauri::{AppHandle, State};
 
 const SETTINGS: &str = "outputs.json";
@@ -61,4 +61,10 @@ pub fn set_output_settings(
 #[tauri::command(async)]
 pub fn output_networks() -> Result<Vec<NetworkInfo>, String> {
     hertz_output::networks().map_err(|e| format!("The networks could not be listed: {e}"))
+}
+
+/// Takes a few seconds and sends no DMX.
+#[tauri::command(async)]
+pub fn find_devices(outputs: State<Outputs>) -> Result<Found, String> {
+    outputs.find_devices()
 }

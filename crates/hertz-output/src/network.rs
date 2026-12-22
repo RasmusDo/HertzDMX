@@ -2,10 +2,11 @@
 
 use crate::artnet::{Device, Poller, ARTNET_PORT};
 use crate::sacn::{Stream, DISCOVERY_EVERY, SACN_PORT};
+use if_addrs::IfAddr;
 use serde::Serialize;
 use socket2::{Domain, Protocol, Socket, Type};
 use std::io::{self, ErrorKind};
-use std::net::{IpAddr, Ipv4Addr, SocketAddrV4, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
@@ -40,18 +41,35 @@ pub struct NetworkInfo {
     pub name: String,
     /// This computer's address on that network.
     pub address: Ipv4Addr,
+    #[serde(skip)]
+    pub mask: Ipv4Addr,
+    /// Reaches everyone on that network.
+    #[serde(skip)]
+    pub broadcast: Option<Ipv4Addr>,
+    /// How the system numbers it.
+    #[serde(skip)]
+    pub index: Option<u32>,
+}
+
+impl NetworkInfo {
+    pub fn contains(&self, ip: Ipv4Addr) -> bool {
+        ip & self.mask == self.address & self.mask
+    }
 }
 
 pub fn networks() -> io::Result<Vec<NetworkInfo>> {
     let mut found: Vec<_> = if_addrs::get_if_addrs()?
         .into_iter()
         .filter(|interface| interface.is_oper_up() && !interface.is_loopback())
-        .filter_map(|interface| match interface.ip() {
-            IpAddr::V4(address) => Some(NetworkInfo {
+        .filter_map(|interface| match interface.addr {
+            IfAddr::V4(addr) => Some(NetworkInfo {
                 name: interface.name,
-                address,
+                address: addr.ip,
+                mask: addr.netmask,
+                broadcast: addr.broadcast,
+                index: interface.index,
             }),
-            IpAddr::V6(_) => None,
+            IfAddr::V6(_) => None,
         })
         .collect();
     found.sort_by_key(|network| network.address);
@@ -97,6 +115,8 @@ pub struct Network {
     pub streams: Mutex<Vec<Weak<Stream>>>,
     /// False when this computer cannot listen for answers from Art-Net devices.
     pub hears_devices: AtomicBool,
+    /// True while someone looks for devices.
+    pub searching: AtomicBool,
 }
 
 impl Network {
@@ -109,6 +129,7 @@ impl Network {
             devices: Mutex::default(),
             streams: Mutex::default(),
             hears_devices: AtomicBool::new(true),
+            searching: AtomicBool::new(false),
         });
         let watched = Arc::downgrade(&network);
         thread::Builder::new()

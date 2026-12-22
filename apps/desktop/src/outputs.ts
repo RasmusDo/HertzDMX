@@ -1,4 +1,4 @@
-import type { OutputConfig, OutputStatus } from "./types";
+import type { ArtNetConfig, FoundDevice, OutputConfig, OutputStatus } from "./types";
 
 const base = { enabled: true, universe: 1 };
 
@@ -28,6 +28,15 @@ export function following(outputs: OutputConfig[], count: number): OutputConfig[
       ? { ...next, portAddress: next.portAddress + step }
       : { ...next, sacnUniverse: next.sacnUniverse + step };
   });
+}
+
+/** Sends an output to a device that was found, on a universe of the device that no other output uses. */
+export function toDevice(output: ArtNetConfig, device: FoundDevice, others: OutputConfig[]): ArtNetConfig {
+  const { ip, universes } = device;
+  const used = others.flatMap((o) => (o.protocol === "artNet" && o.ip === ip ? [o.portAddress] : []));
+  const free = universes.filter((universe) => !used.includes(universe));
+  const portAddress = free.includes(output.portAddress) ? output.portAddress : free[0] ?? universes[0] ?? output.portAddress;
+  return { ...output, ip, portAddress };
 }
 
 export interface Summary { state: OutputStatus["state"] | null; text: string }

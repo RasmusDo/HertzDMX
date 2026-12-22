@@ -9,9 +9,23 @@ not work yet. Open [DMX output](dialog:output) in the row of tools, or press the
 
 1. Connect the device and the computer to the same network.
 2. Set the device to receive Art-Net and send DMX. On a PKNIGHT CR011R that is the "Artnet -> dmx" mode in its menu.
-3. Read the IP address, subnet and universe from the device. Your computer needs an address in the same range.
-4. In DMX output, type the **Device IP address** and the **Art-Net universe**, and press **Save**. Art-Net counts universes from
-   0. If the device has a subnet setting, the number is subnet x 16 + universe.
+3. In DMX output, press **Find devices**. After a few seconds you see the devices that answer, with their address and universe.
+4. Press **Use** next to yours. This fills in the **Device IP address** and the **Art-Net universe**.
+5. Press **Save**. Hertz sends nothing to the new device before that, so make sure that a laser on the line is safe first.
+
+You can also type both numbers from the screen of the device. Art-Net counts universes from 0. If the device has a subnet setting,
+the number is subnet x 16 + universe.
+
+## When the device is not found
+
+- Every device on a network needs an address of its own that begins like the address of your computer. If the computer has
+  192.168.50.104, set the device to 192.168.50.x, where x is a number from 1 to 254 that nothing else uses, and the subnet mask to
+  255.255.255.0. On another network nothing arrives, even with the right cable.
+- If a device answers from another network, the list shows it with the address to set. Change it on the device and press
+  **Search again**.
+- Connect the device to the same router or switch as the computer, and look whether it is on.
+- Allow Hertz in the firewall, and close other lighting software.
+- Some devices never answer. They can still work when you type their address.
 
 ## sACN
 
@@ -28,7 +42,7 @@ The new ones go on from the last one in the list.
 
 ## What the status says
 
-Each output has its status below it. With Art-Net it warns when the device does not answer or is set to another universe. sACN
+Each output has its status below it. With Art-Net it warns when the device does not answer, has an address on another network or is set to another universe. sACN
 devices do not answer, so there it only says that Hertz is sending. The same status stands at the bottom left of the window.
 Green means that Hertz is sending, which does not always prove that the device receives it.
 
