@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Path } from "../types";
-import { addPoint, between, gradient, holdPart, movePoints, pathAt, type Point, progress, sample, stretch, unplace } from "./shapes";
+import { addPoint, between, colourRound, colourTimes, gradient, holdPart, movePoints, pathAt, type Point, progress, recolour, sample, unplace } from "./shapes";
 
 const point = (x: number, y: number, line: Point["line"] = { type: "linear" }): Point => ({ x, y, line });
 
@@ -43,9 +43,15 @@ test("moved points stay in order and inside the graph", () => {
   expect(between(points, 0.5, 0.95).map((p) => p.y)).toEqual([0.5, 0.75, 0.95, 0.5]);
 });
 
-test("an effect can take longer or shorter", () => {
-  const time = (value: number) => ({ unit: "beats", value }) as const;
-  expect(stretch({ type: "colour", colours: [], delay: time(1), fade: time(0) }, 0.5)).toMatchObject({ delay: time(0.5), fade: time(0) });
-  const random = { type: "curve", curves: [], duration: time(1), loop: true, blend: "replace", random: { every: time(0.5), lights: 2 } } as const;
-  expect(stretch({ ...random, curves: [] }, 2)).toMatchObject({ duration: time(2), random: { every: time(1), lights: 2 } });
+test("colors share one round, however many there are", () => {
+  const beats = (value: number) => ({ unit: "beats", value }) as const;
+  const red: [number, number, number] = [1, 0, 0];
+  const kind = { type: "colour", colours: [red, red], ...colourTimes(beats(8), 2, 0.25) } as const;
+  expect(kind).toMatchObject({ delay: beats(1), fade: beats(3) });
+  const more = { type: kind.type, ...recolour({ ...kind, colours: [red, red] }, [red, red, red]) };
+  expect(more.colours).toHaveLength(3);
+  expect(colourRound(more, 120).value).toBeCloseTo(8);
+  expect(holdPart(more, 120)).toBeCloseTo(0.25);
+  // Half a second is one beat at 120 BPM.
+  expect(colourRound({ ...kind, colours: [red, red], delay: { unit: "ms", value: 500 }, fade: beats(1) }, 120)).toEqual(beats(4));
 });

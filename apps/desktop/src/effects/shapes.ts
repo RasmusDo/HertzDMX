@@ -110,12 +110,23 @@ export function progress({ phase, kind }: Pick<Effect, "phase" | "kind">, cycles
   return kind.type === "curve" && !kind.loop ? clamp(at) : wrap(at);
 }
 
-/** The same effect, taking `factor` times as long. */
-export function stretch(kind: EffectKind, factor: number): EffectKind {
-  const longer = ({ unit, value }: Time): Time => ({ unit, value: round(value * factor) });
-  if (kind.type === "colour") return { ...kind, delay: longer(kind.delay), fade: longer(kind.fade) };
-  if (kind.type === "curve" && kind.random) return { ...kind, duration: longer(kind.duration), random: { ...kind.random, every: longer(kind.random.every) } };
-  return { ...kind, duration: longer(kind.duration) };
+type ColourKind = Extract<EffectKind, { type: "colour" }>;
+const times = ({ unit, value }: Time, factor: number): Time => ({ unit, value: value * factor });
+
+/** How long all colors take together. */
+export function colourRound({ colours, delay, fade }: ColourKind, bpm: number): Time {
+  const { unit } = fade.value ? fade : delay;
+  const inUnit = (time: Time) => (time.unit === unit ? time.value : unit === "ms" ? (time.value * 60000) / bpm : (time.value * bpm) / 60000);
+  return { unit, value: (inUnit(delay) + inUnit(fade)) * colours.length };
+}
+
+/** The hold and fade of each color, so that all of them take one `round`. Not rounded, because the round has to end on the beat. */
+export const colourTimes = (round: Time, colours: number, hold: number) => ({ delay: times(round, hold / colours), fade: times(round, (1 - hold) / colours) });
+
+/** Other colors in the same round, so that an effect stays in step with the others when a color is added. */
+export function recolour({ colours, delay, fade }: ColourKind, next: Rgb[]) {
+  const factor = next.length ? colours.length / next.length : 1;
+  return { colours: next, delay: times(delay, factor), fade: times(fade, factor) };
 }
 
 /** Moves the picked points together. They stay in order and inside the graph. */

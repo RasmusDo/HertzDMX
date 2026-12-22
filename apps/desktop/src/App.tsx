@@ -11,7 +11,8 @@ import { LaserSwitch } from "./LaserSwitch";
 import { Menu } from "./Menu";
 import { OutputDialog } from "./OutputDialog";
 import { summarize } from "./outputs";
-import { attempt, fadeOutProgrammer, fileName, isProgrammerEmpty, newProject, openProject, saveProject, select, send, SNEAK_MS, useApp } from "./store";
+import { SavedScene } from "./SavedScene";
+import { attempt, fadeOutProgrammer, fileName, isProgrammerEmpty, newProject, openProject, saveAsScene, saveProject, select, send, SNEAK_MS, useApp } from "./store";
 import { Touch } from "./Touch";
 import type { Snapshot } from "./types";
 import { LayoutsDialog } from "./LayoutsDialog";
@@ -170,7 +171,7 @@ function Toolbar({ onOutputs }: { onOutputs: () => void }) {
         title="Shows the selected lights at full white, without changing the show"
         onClick={() => send({ type: "setHighlight", fixtures: highlighting ? [] : selection })} />
       <Tool icon={CirclePlus} label="Quick scene" title="Stores the programmer as a new scene" disabled={isProgrammerEmpty(show)}
-        onClick={() => { send({ type: "createScene", name: `Scene ${show.project.scenes.length + 1}` }); showPanel("scene"); }} />
+        onClick={() => { saveAsScene(); showPanel("scene"); }} />
       <hr />
       {layoutsOf(tab).map((name) => {
         const [icon, title] = LAYOUT_TOOLS[name];
@@ -250,6 +251,7 @@ export function App() {
       {tab !== "touch" && <Toolbar onOutputs={openOutputs} />}
       <ErrorBar />
       {tab === "touch" ? <Touch /> : <Workspace key={tab} tab={tab} />}
+      <SavedScene />
       <StatusBar onOutputs={openOutputs} />
       <ContextMenu />
       <RecoveryDialog />

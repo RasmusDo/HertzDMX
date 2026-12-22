@@ -10,7 +10,7 @@ import { isProgrammerEmpty, send, useApp } from "./store";
 import type { Look, Scene, SceneSettings, StepPlace, StepTiming } from "./types";
 import { showPanel } from "./workspace";
 
-const settingsOf = ({ name, loop, fadeOut, beatMaster, speedMaster, restartEffects, folder }: Scene): SceneSettings =>
+export const settingsOf = ({ name, loop, fadeOut, beatMaster, speedMaster, restartEffects, folder }: Scene): SceneSettings =>
   ({ name, loop, fadeOut, beatMaster, speedMaster, restartEffects, folder });
 
 /** The effects that play during a step. Pressing one opens it in the Effects panel. */

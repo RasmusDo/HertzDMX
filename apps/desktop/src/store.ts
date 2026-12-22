@@ -15,6 +15,8 @@ interface AppState {
   selection: number[];
   /** The scene open in the Scene panel. */
   scene: number | null;
+  /** The scene that was just made with "+ Scene", until its message is closed. */
+  savedScene: number | null;
   /** The step whose effects the Effects panel shows, and the effect to open. Without one it shows the programmer. */
   editing: { place: StepPlace; effect: number | null } | null;
   /** The timeline open in the Timeline panel. Empty shows the first one. */
@@ -30,7 +32,7 @@ interface AppState {
 }
 
 export const useApp = create<AppState>(() => ({
-  show: null, live: null, templates: [], controls: null, selection: [], scene: null, editing: null, timeline: null, sound: { device: null, error: null },
+  show: null, live: null, templates: [], controls: null, selection: [], scene: null, savedScene: null, editing: null, timeline: null, sound: { device: null, error: null },
   dj: { state: "off", message: "", advice: null, following: null, decks: [] }, planned: [], path: null, recovered: null, error: null,
 }));
 
@@ -44,6 +46,15 @@ export const isProgrammerEmpty = (show: Snapshot) =>
   !Object.keys(show.programmer).length && !show.programmerPresets.length && !show.programmerEffects.length;
 
 export const SNEAK_MS = 2000;
+let savingScene = false;
+/** Makes a scene of the programmer and tells the user what is in it. */
+export function saveAsScene() {
+  const show = useApp.getState().show;
+  if (!show || isProgrammerEmpty(show)) return;
+  savingScene = true;
+  send({ type: "createScene", name: `Scene ${show.project.scenes.length + 1}` });
+}
+
 /** Slowly lets go of the selected lights, or of everything when no light is selected. */
 export const fadeOutProgrammer = () => send({ type: "releaseProgrammer", fixtures: useApp.getState().selection, fade: { unit: "ms", value: SNEAK_MS } });
 
@@ -69,8 +80,13 @@ function receive(update: ShowUpdate) {
     const before = old.show?.project;
     const scene = stillOpen(old.scene, before?.scenes, show.project.scenes);
     const timeline = stillOpen(old.timeline, before?.timelines, show.project.timelines);
+    let savedScene = show.project.scenes.some((s) => s.id === old.savedScene) ? old.savedScene : null;
+    if (savingScene && scene !== old.scene && before && show.project.scenes.length > before.scenes.length) {
+      savingScene = false;
+      savedScene = scene;
+    }
     const editing = old.editing && stepAt(show, old.editing.place) ? old.editing : null;
-    return { show, scene, editing, timeline, selection: old.selection.filter((id) => ids.has(id)) };
+    return { show, scene, savedScene, editing, timeline, selection: old.selection.filter((id) => ids.has(id)) };
   });
 }
 
