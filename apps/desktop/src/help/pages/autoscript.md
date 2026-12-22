@@ -5,7 +5,7 @@ Autoscript makes groups, presets, scenes and effects from your lights and where 
 1. Add your lights and place them on the stage view as they stand in the room. The top is the back of the stage.
 2. Open [Autoscript](panel:autoscript) from the row of tools.
 3. Choose **Color schemes**, or make one with **Own colors**.
-4. Choose how wild the looks may be: **Calm**, **Groove**, **Peak** or **Strobe**.
+4. Choose the kinds of **Looks**: **Calm**, **Groove**, **Build-up**, **Drop**, **Peak** or **Strobe**.
 5. Press a look in the list to see it on the small stage. Nothing reaches your lights or your show yet. **Another one** gives other
    patterns.
 6. Press **Add to the show**. One undo takes everything away again.
@@ -17,11 +17,32 @@ Forward, Fan out, Cross and Straight up. Aim those four at your real stage first
 
 Lasers and smoke machines are left out. A light with several pixels gets one color for the whole light.
 
+## Build-ups and drops
+
+A build-up gets faster and brighter for four bars and ends with one dark beat. A drop then hits for four bars. Every kind of light
+does what suits it:
+
+- Strobes flash in bursts, or one after another. Without any, the color lights flash instead.
+- Blinders and lamps on a dimmer hit once and die away slowly, because they cannot go dark quickly.
+- Moving heads jump to a new position with every hit.
+- Color lights keep the colors and pulse on the beat.
+
+To play them by hand, start the build-up on the first beat of a bar and press the drop when the music drops.
+
+## Strobe limit
+
+> Fast flashing can trigger seizures in people with photosensitive epilepsy. Four flashes per second or slower is the usual advice
+> for an audience. Warn people at the door when you use strobes.
+
+**Strobe limit** is how often the lights may flash in a second. All new looks stay below it at any tempo up to 180 beats per
+minute, although the first hit after a strobe can come a little sooner. Looks that are already in the show keep their speed. The
+[speed master](help:masters) makes strobes faster too, so do not raise it for them.
+
 ## Along a song
 
 1. Add a sound file to [a timeline](help:timeline) first. Hertz finds the tempo by itself, for music with a steady beat.
 2. In Autoscript, choose the timeline under **Along a song**. Hertz listens for the quiet and the loud parts and chooses looks for
-   each.
+   each. Before a loud part comes a build-up, and the loud part begins with a drop.
 3. Press a part of the song to change its energy, or a look below it to see it.
 4. Press **Add to the timeline**. The looks go on a new lane at the top, and nothing else changes.
 

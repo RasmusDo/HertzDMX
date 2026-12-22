@@ -5,7 +5,9 @@ use hertz_engine::{Command, Place, Show};
 use hertz_model::{
     Attribute, EffectKind, FixtureId, FixtureProfile, PresetKind, Project, SceneId, Values,
 };
+use serde_json::json;
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 const HEAD: &str = "generic/moving-head-rgbw";
 const PAR: &str = "generic/dimmer-rgbw-strobe";
@@ -55,8 +57,17 @@ fn choices(names: &[&str]) -> Choices {
         seed: 1,
         fixtures: BTreeSet::new(),
         schemes: schemes().into_iter().filter(|s| wanted(&s.name)).collect(),
-        energies: [Energy::Calm, Energy::Groove, Energy::Peak, Energy::Strobe].into(),
+        energies: [
+            Energy::Calm,
+            Energy::Groove,
+            Energy::Build,
+            Energy::Drop,
+            Energy::Peak,
+            Energy::Strobe,
+        ]
+        .into(),
         loops: true,
+        strobe_limit: 4.0,
     }
 }
 
@@ -101,9 +112,9 @@ fn everything_is_added_and_removed_in_one_step() {
     assert_eq!(project.scenes.len(), made.made.len());
     assert_eq!(project.palettes.len(), 2);
     // Ocean has every recipe, and so does Neon.
-    assert_eq!(made.made.iter().filter(|m| m.folder == "Ocean").count(), 12);
-    assert_eq!(made.made.iter().filter(|m| m.folder == "Neon").count(), 12);
-    assert_eq!(made.made.iter().filter(|m| m.folder == "Loops").count(), 9);
+    assert_eq!(made.made.iter().filter(|m| m.folder == "Ocean").count(), 17);
+    assert_eq!(made.made.iter().filter(|m| m.folder == "Neon").count(), 17);
+    assert_eq!(made.made.iter().filter(|m| m.folder == "Loops").count(), 10);
     show.apply(Command::Undo).unwrap();
     assert_eq!(*show.project(), before);
 }
@@ -414,7 +425,7 @@ fn any_rig_gets_looks_that_play() {
 }
 
 #[test]
-fn every_effect_is_timed_in_beats() {
+fn every_effect_but_a_strobe_is_timed_in_beats() {
     let made = script(club().project(), &choices(&["Ocean"])).unwrap();
     let scenes = made.looks.scenes.iter();
     for effect in scenes.flat_map(|s| &s.steps).flat_map(|s| &s.look.effects) {
@@ -423,6 +434,162 @@ fn every_effect_is_timed_in_beats() {
             EffectKind::Colour { .. } => vec![&json["delay"], &json["fade"]],
             _ => vec![&json["duration"]],
         };
-        assert!(times.iter().all(|time| time["unit"] == "beats"));
+        let strobe = json!({ "unit": "ms", "value": 250.0 });
+        assert!(times
+            .iter()
+            .all(|time| time["unit"] == "beats" || **time == strobe));
+    }
+}
+
+/// Two strobes, two blinders, four washes and two moving heads.
+fn festival() -> Show {
+    let of = |category: &str, base: &str| FixtureProfile {
+        id: category.into(),
+        categories: vec![category.into()],
+        ..builtin(base)
+    };
+    let row = |profile: FixtureProfile, count: usize, y: f32| {
+        (0..count).map(move |i| (profile.clone(), i as f32 * 2.0, y))
+    };
+    let lights = row(of("Strobe", PAR), 2, 0.0)
+        .chain(row(of("Blinder", WHITE), 2, 1.0))
+        .chain(row(builtin(PAR), 4, 2.0))
+        .chain(row(builtin(HEAD), 2, 3.0));
+    show(&lights.collect::<Vec<_>>())
+}
+
+const STROBES: [FixtureId; 2] = [1, 2];
+const BLINDERS: [FixtureId; 2] = [3, 4];
+const HEADS: [FixtureId; 2] = [9, 10];
+
+/// The brightness, pan and strobe channel of every light, 100 times a second for 16 beats.
+fn watch(show: &Show, script: &Script, scene: SceneId, bpm: f32) -> Vec<Vec<[f32; 3]>> {
+    let mut show = Show::new(show.project().clone());
+    let looks = script.looks.clone();
+    show.advance(Duration::ZERO);
+    show.apply(Command::AddLooks { looks, lane: None }).unwrap();
+    show.apply(Command::SetTempo { master: 0, bpm }).unwrap();
+    show.apply(Command::Go {
+        scene,
+        step: None,
+        on_top: true,
+    })
+    .unwrap();
+    let count = (16.0 * 60.0 / bpm * 100.0) as u32;
+    let frames = (0..count).map(|i| {
+        show.advance(Duration::from_millis(10) * i);
+        let lights = show.render().fixtures.into_iter();
+        lights
+            .map(|l| [l.intensity, l.pan.unwrap_or(0.5), l.strobe])
+            .collect()
+    });
+    frames.collect()
+}
+
+/// When the brightness jumps up by a tenth of all light or more.
+fn jumps(levels: impl Iterator<Item = f32>) -> Vec<usize> {
+    let levels: Vec<f32> = levels.collect();
+    let mut jumps: Vec<usize> = Vec::new();
+    for (i, pair) in levels.windows(2).enumerate() {
+        // One hit can go up in two frames.
+        let same = jumps.last().is_some_and(|last| i - last < 3);
+        if pair[1] - pair[0] > 0.1 && !same {
+            jumps.push(i);
+        }
+    }
+    jumps
+}
+
+/// The most jumps within any second.
+fn busiest(jumps: &[usize]) -> usize {
+    let within = |start: usize| {
+        let near = jumps.iter().filter(|j| (start..start + 99).contains(*j));
+        near.count()
+    };
+    jumps.iter().map(|start| within(*start)).max().unwrap_or(0)
+}
+
+#[test]
+fn the_stage_never_flashes_faster_than_the_limit() {
+    for show in [festival(), club()] {
+        for (limit, bpm) in [(3.0, 90.0), (4.0, 128.0), (4.0, 174.0), (8.0, 140.0)] {
+            let choices = Choices {
+                strobe_limit: limit,
+                ..choices(&["Ocean"])
+            };
+            let made = script(show.project(), &choices).unwrap();
+            for look in &made.made {
+                let fast = matches!(
+                    look.energy,
+                    Some(Energy::Build | Energy::Drop | Energy::Strobe)
+                );
+                if !fast && !look.name.starts_with("Strobe") {
+                    continue;
+                }
+                let frames = watch(&show, &made, look.scene, bpm);
+                assert!(frames.iter().flatten().all(|light| light[2] == 0.0));
+                let count = frames[0].len();
+                let whole = frames
+                    .iter()
+                    .map(|f| f.iter().map(|l| l[0]).sum::<f32>() / count as f32);
+                let mut most = busiest(&jumps(whole));
+                for light in 0..count {
+                    most = most.max(busiest(&jumps(frames.iter().map(|f| f[light][0]))));
+                }
+                // The hit on the next beat can follow the last flash a little sooner.
+                assert!(
+                    most <= limit as usize + 1,
+                    "{} at {bpm}: {most} flashes a second, not {limit}",
+                    look.name
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn every_kind_of_light_does_what_it_is_good_at_in_a_drop() {
+    let show = festival();
+    for seed in 0..6 {
+        let choices = Choices {
+            seed,
+            ..choices(&["Ocean"])
+        };
+        let made = script(show.project(), &choices).unwrap();
+        for name in ["Ocean drop", "Ocean slam"] {
+            let frames = watch(&show, &made, scene(&made, name), 120.0);
+            let hits = |id: FixtureId| {
+                let light = frames.iter().map(|f| f[id as usize - 1][0]);
+                jumps(light).len()
+            };
+            for (strobe, blinder) in STROBES.into_iter().zip(BLINDERS) {
+                assert!(hits(strobe) >= 7, "{name}: {}", hits(strobe));
+                assert!((1..=4).contains(&hits(blinder)), "{name}");
+            }
+            for head in HEADS {
+                let pans = frames.iter().map(|f| f[head as usize - 1][1]);
+                let jumped = pans.clone().zip(pans.skip(1));
+                let jumped = jumped.filter(|(a, b)| (a - b).abs() > 0.02).count();
+                assert!(jumped >= 2, "{name}: head {head} jumped {jumped} times");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_build_up_gets_faster_and_ends_in_the_dark() {
+    let show = festival();
+    let made = script(show.project(), &choices(&["Ocean"])).unwrap();
+    for name in ["Ocean build", "Ocean climb"] {
+        let frames = watch(&show, &made, scene(&made, name), 120.0);
+        // A beat is 50 frames.
+        let brightest = |beats: std::ops::Range<usize>| {
+            let frames = &frames[beats.start * 50 + 3..beats.end * 50 - 3];
+            let whole = frames.iter().map(|f| f.iter().map(|l| l[0]).sum::<f32>());
+            whole.fold(0.0, f32::max)
+        };
+        let levels = [0..4, 4..8, 8..12, 12..15].map(brightest);
+        assert!(levels.is_sorted(), "{name}: {levels:?}");
+        assert_eq!(brightest(15..16), 0.0, "{name}");
     }
 }

@@ -4,11 +4,8 @@ import type { Preview } from "./types";
 
 const PARTS = 6;
 const EDGE = 26;
-/** Fast flashing can be harmful to look at, so looks with a strobe play this much slower here. */
-export const SLOW = 0.2;
-
 /** Plays a look on a small copy of the stage view. The real lights stay as they are. */
-export function Stage({ preview, slow }: { preview: Preview | null; slow: boolean }) {
+export function Stage({ preview, speed }: { preview: Preview | null; speed: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const element = canvas.current!;
@@ -31,7 +28,7 @@ export function Stage({ preview, slow }: { preview: Preview | null; slow: boolea
       const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
       const scale = Math.min(64, (width - 2 * EDGE) / Math.max(right - left, 0.01), (height - 2 * EDGE) / Math.max(bottom - top, 0.01));
       const radius = Math.min(16, Math.max(3, scale * 0.3));
-      const seconds = Math.max(0, now - started) / 1000 * (slow ? SLOW : 1);
+      const seconds = Math.max(0, now - started) / 1000 * speed;
       const frame = preview?.frames[Math.floor(seconds * preview.framesPerSecond) % preview.frames.length];
       for (const fixture of fixtures) {
         const x = width / 2 + (fixture.x - (left + right) / 2) * scale;
@@ -59,6 +56,6 @@ export function Stage({ preview, slow }: { preview: Preview | null; slow: boolea
     };
     request = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(request);
-  }, [preview, slow]);
+  }, [preview, speed]);
   return <canvas ref={canvas} aria-label="Preview of the look" role="img" />;
 }

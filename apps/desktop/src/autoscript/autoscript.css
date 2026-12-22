@@ -12,6 +12,7 @@
 .autoscript .schemes span { overflow: hidden; text-overflow: ellipsis; }
 .autoscript .schemes i { display: flex; height: 14px; border-radius: 2px; overflow: hidden; }
 .autoscript .schemes b { flex: 1; }
+.autoscript .hint.warning { color: var(--warn); }
 .own-scheme { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px; background: var(--header); border: 1px solid var(--line); border-radius: 4px; }
 .own-scheme > input { width: 100%; }
 .own-scheme > span { display: inline-flex; }
@@ -38,6 +39,8 @@
 .music .placed button[aria-pressed="true"] { background: color-mix(in srgb, var(--energy) 75%, #0c0d0f); }
 .music .calm { --energy: #4d8fd6; }
 .music .groove { --energy: #45a869; }
+.music .build { --energy: #c9b03f; }
+.music .drop { --energy: #d9534f; }
 .music .peak { --energy: #e08a3c; }
 .music .strobe { --energy: #c9ccd1; }
-.autoscript .song-tempo input { width: 64px; }
+.autoscript .song-tempo input, .autoscript .strobe-limit input { width: 64px; }

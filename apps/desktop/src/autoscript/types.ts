@@ -4,7 +4,7 @@ import type { Rgb } from "../effects/shapes";
 
 export interface Scheme { name: string; colours: Rgb[] }
 
-export type Energy = "calm" | "groove" | "peak" | "strobe";
+export type Energy = "calm" | "groove" | "build" | "drop" | "peak" | "strobe";
 
 export interface Choices {
   /** Another number gives other variations. */
@@ -14,6 +14,8 @@ export interface Choices {
   schemes: Scheme[];
   energies: Energy[];
   loops: boolean;
+  /** Flashes per second that no strobe goes above. */
+  strobeLimit: number;
 }
 
 export interface Made {

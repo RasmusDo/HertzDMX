@@ -46,7 +46,7 @@ The first start takes a few minutes, because Rust builds everything once. `npm r
 ## Make looks automatically
 
 1. Add your lights and place them on the stage view as they stand in the room. The top is the back of the stage.
-2. Open **Window > Autoscript** and choose color schemes and how wild the looks may be.
+2. Open **Window > Autoscript** and choose color schemes and the kinds of looks.
 3. Press a look to see it on the small stage. Nothing reaches your lights or your show yet. Another variation gives other
    patterns, and the same number always gives the same ones.
 4. Press **Add to the show**. One undo takes everything away again.
@@ -56,6 +56,15 @@ The results are ordinary groups, presets, palettes and scenes. All looks link to
 folder **Loops** only move the lights or change the dimmer, to play on top of other scenes. Lasers and smoke machines are
 left out. Lights with several pixels get one color for the whole light.
 
+### Build-ups, drops and strobes
+
+A build-up gets faster and brighter for four bars and ends with one dark beat. A drop then hits for four bars, and every
+kind of light does what suits it: strobes flash in bursts, blinders hit and die away, moving heads jump to a new position
+and color lights pulse on the beat.
+
+**Strobe limit** sets how many times a second the lights may flash. It starts at 4, the usual advice for an audience,
+because faster flashing can trigger seizures in people with photosensitive epilepsy. Lasers never take part.
+
 ### Along a song
 
 1. Add a sound file to a new timeline. Hertz finds the tempo and the first bar by itself, for music with a steady beat.
@@ -63,8 +72,8 @@ left out. Lights with several pixels get one color for the whole light.
    bars one beat later. You can also type the tempo or tap along on the timeline.
 2. In **Autoscript**, choose the timeline under **Along a song**. Hertz listens for the quiet and the loud parts and
    chooses calm, groove or peak looks for each.
-3. Press a part to give it another energy, or a look below it to see it. A strobe leads into the loud parts only when you
-   chose **Strobe**.
+3. Press a part to give it another energy, or a look below it to see it. A build-up leads into the loud parts, and
+   they begin with a drop. Leave out **Build-up** or **Drop** if you do not want them.
 4. Press **Add to the timeline**. The looks go on a new lane at the top, as ordinary clips, and nothing else changes.
 
 With **Looks in the show**, Hertz places the looks you added before, with your changes. It finds them by their names.
