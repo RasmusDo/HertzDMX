@@ -1,10 +1,11 @@
 use crate::midi::{self, Message, MAX_FINE};
-use hertz_engine::{Command, Snapshot};
+use hertz_engine::{Command, LiveBeat, LiveScene, Phase, Snapshot};
 use hertz_model::{
-    Action, ActionShape, ButtonMode, Control, ControlKind, Feedback, LayerId, Mapping, MappingId,
-    MidiAddress,
+    Action, ActionShape, ButtonMode, Control, ControlKind, Feedback, FixtureId, GroupId, LayerId,
+    Mapping, MappingId, MasterId, MidiAddress, PresetKind, SceneId, MAIN_MASTER,
 };
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// How close a fader must be to the current level to take over.
@@ -16,8 +17,27 @@ const STEP: f32 = 1.0 / 128.0;
 /// A motor fader is left alone for this long after the user moved it.
 const HANDS_OFF: Duration = Duration::from_millis(300);
 const BLINK: Duration = Duration::from_millis(400);
-/// Keeps gestures apart from those of the interface, which count up from the current time.
-const FIRST_GESTURE: u64 = 1 << 63;
+/// Keeps gestures and keys apart from those of the interface, which count up from the current time.
+const FIRST_NUMBER: u64 = 1 << 63;
+
+/// The show as the engine last reported it.
+pub struct Stage {
+    pub show: Arc<Snapshot>,
+    /// Scenes and tempos change without a new snapshot.
+    pub scenes: Vec<LiveScene>,
+    pub beats: Vec<LiveBeat>,
+}
+
+impl Stage {
+    fn scene(&self, id: SceneId) -> Option<&LiveScene> {
+        self.scenes.iter().find(|s| s.scene == id)
+    }
+
+    fn members(&self, fixtures: &[FixtureId], groups: &[GroupId]) -> BTreeSet<FixtureId> {
+        let members = self.show.project.members(fixtures, groups);
+        members.into_iter().collect()
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub enum Input<'a> {
@@ -46,6 +66,8 @@ struct Held {
     mapping: Mapping,
     /// The level to return to when a held button is released.
     restore: Option<f32>,
+    /// The engine's key for values that are held on top of the show.
+    values: Option<u64>,
 }
 
 /// Level changes that follow each other closely.
@@ -67,7 +89,7 @@ pub struct Mapper {
     /// First halves of fine values, waiting for the second.
     high_bytes: HashMap<Place, u8>,
     gesture: Option<Gesture>,
-    next_gesture: u64,
+    next_number: u64,
     shown: HashMap<Place, Shown>,
     moved: HashMap<Place, Instant>,
     started: Instant,
@@ -82,7 +104,7 @@ impl Mapper {
             in_step: HashMap::new(),
             high_bytes: HashMap::new(),
             gesture: None,
-            next_gesture: FIRST_GESTURE,
+            next_number: FIRST_NUMBER,
             shown: HashMap::new(),
             moved: HashMap::new(),
             started: now,
@@ -106,10 +128,10 @@ impl Mapper {
         self.layers.retain(|id| known.iter().any(|l| l.id == *id));
     }
 
-    pub fn handle(&mut self, input: Input, now: Instant, show: &Snapshot) -> Vec<Command> {
+    pub fn handle(&mut self, input: Input, now: Instant, stage: &Stage) -> Vec<Command> {
         let high_byte = self.remember_high_byte(input);
         let mut signals = Vec::new();
-        for mapping in &show.project.controls.mappings {
+        for mapping in &stage.show.project.controls.mappings {
             if let Some(signal) = signal(&mapping.control, input, high_byte) {
                 signals.push((mapping, signal));
             }
@@ -119,7 +141,7 @@ impl Mapper {
         // A release belongs to whatever the press started, even if the mappings changed since.
         if is_release(input) || matches!(input, Input::Midi { .. }) {
             let touched = |control: &Control| is_button_signal(control, input, high_byte);
-            commands.extend(self.release_where(touched, now));
+            commands.extend(self.release_where(touched, now, stage));
         } else if self
             .held
             .iter()
@@ -136,12 +158,12 @@ impl Mapper {
         signals.retain(|(mapping, _)| top.is_some() && self.rank(mapping) == top);
         for (mapping, signal) in &signals {
             match *signal {
-                Signal::Press(true) => commands.extend(self.press(mapping, now, show)),
+                Signal::Press(true) => commands.extend(self.press(mapping, now, stage)),
                 Signal::Press(false) => {}
                 Signal::Position(position) => {
-                    commands.extend(self.slide(mapping, position, now, show));
+                    commands.extend(self.slide(mapping, position, now, stage));
                 }
-                Signal::Steps(steps) => commands.extend(self.turn(mapping, steps, now, show)),
+                Signal::Steps(steps) => commands.extend(self.turn(mapping, steps, now, stage)),
             }
         }
         for (mapping, signal) in signals {
@@ -169,17 +191,18 @@ impl Mapper {
     }
 
     /// Lets go of every held key. Needed when the window loses the keyboard while a key is down.
-    pub fn release_keys(&mut self, now: Instant) -> Vec<Command> {
-        self.release_where(|control| matches!(control, Control::Key { .. }), now)
+    pub fn release_keys(&mut self, now: Instant, stage: &Stage) -> Vec<Command> {
+        self.release_where(|control| matches!(control, Control::Key { .. }), now, stage)
     }
 
     /// Lets go of everything held on a controller and forgets what it showed.
-    pub fn release_device(&mut self, name: &str, now: Instant) -> Vec<Command> {
+    pub fn release_device(&mut self, name: &str, now: Instant, stage: &Stage) -> Vec<Command> {
         self.forget_shown(name);
         self.positions.retain(|(device, _), _| device != name);
         self.release_where(
             |control| matches!(control, Control::Midi { device, .. } if device == name),
             now,
+            stage,
         )
     }
 
@@ -189,9 +212,9 @@ impl Mapper {
     }
 
     /// Messages that bring the lights and motor faders of all controllers up to date.
-    pub fn feedback(&mut self, now: Instant, show: &Snapshot) -> Vec<(String, [u8; 3])> {
+    pub fn feedback(&mut self, now: Instant, stage: &Stage) -> Vec<(String, [u8; 3])> {
         let mut wanted: HashMap<Place, (u32, Shown)> = HashMap::new();
-        for mapping in &show.project.controls.mappings {
+        for mapping in &stage.show.project.controls.mappings {
             let (Some(rank), Some(feedback), Some(place)) = (
                 self.rank(mapping),
                 mapping.feedback,
@@ -203,7 +226,7 @@ impl Mapper {
                 continue;
             }
             let shown = Shown {
-                value: self.shown_value(mapping, feedback, now, show),
+                value: self.shown_value(mapping, feedback, now, stage),
                 is_light: !is_fader(&mapping.control),
             };
             wanted.insert(place, (rank, shown));
@@ -277,46 +300,76 @@ impl Mapper {
         }
     }
 
-    fn press(&mut self, mapping: &Mapping, now: Instant, show: &Snapshot) -> Option<Command> {
+    fn press(&mut self, mapping: &Mapping, now: Instant, stage: &Stage) -> Option<Command> {
         let action = &mapping.action;
         let hold = mapping.button == ButtonMode::Hold;
-        let current = self.current(action, now, show);
+        let current = self.current(action, now, stage);
         let mut restore = None;
+        let mut values = None;
         let command = match (action.shape(), current) {
             (ActionShape::Trigger, _) => self.fire(action),
+            _ if hold && master_of(action).is_some() => hold_master(action, Some(mapping.high)),
             (_, None) => None,
+            (ActionShape::Level, Some(_)) if hold && matches!(action, Action::Level { .. }) => {
+                self.next_number += 1;
+                values = Some(self.next_number);
+                hold_values(action, self.next_number, mapping.high, stage)
+            }
             (ActionShape::Switch, Some(level)) => {
-                self.set(action, f32::from(hold || level < 0.5), now)
+                self.set(action, f32::from(hold || level < 0.5), now, stage)
             }
             (ActionShape::Level, Some(level)) if hold => {
-                // With two buttons on the same light, the second one must not remember the
-                // level that the first one made.
+                // With two buttons on the same level, the second one must not remember what the
+                // first one made.
                 let first = self.held.iter().find(|h| is_hold(&h.mapping, action));
                 restore = Some(first.and_then(|h| h.restore).unwrap_or(level));
-                self.set(action, mapping.high, now)
+                self.set(action, mapping.high, now, stage)
             }
             (ActionShape::Level, Some(level)) => {
                 let is_on = (level - mapping.high).abs() < PICKUP;
-                self.set(action, if is_on { mapping.low } else { mapping.high }, now)
+                self.set(
+                    action,
+                    if is_on { mapping.low } else { mapping.high },
+                    now,
+                    stage,
+                )
             }
         };
         self.held.push(Held {
             mapping: mapping.clone(),
             restore,
+            values,
         });
         command
     }
 
-    fn release_where(&mut self, matches: impl Fn(&Control) -> bool, now: Instant) -> Vec<Command> {
+    fn release_where(
+        &mut self,
+        matches: impl Fn(&Control) -> bool,
+        now: Instant,
+        stage: &Stage,
+    ) -> Vec<Command> {
         let mut commands = Vec::new();
         while let Some(index) = self.held.iter().position(|h| matches(&h.mapping.control)) {
-            let Held { mapping, restore } = self.held.remove(index);
+            let Held {
+                mapping,
+                restore,
+                values,
+            } = self.held.remove(index);
             if let Some(place) = place(&mapping.control) {
                 self.shown.remove(&place);
+            }
+            if let Some(key) = values {
+                commands.push(Command::ReleaseValues { key });
+                continue;
             }
             let action = &mapping.action;
             let still_held = self.held.iter().any(|h| is_hold(&h.mapping, action));
             if !is_hold(&mapping, action) || still_held {
+                continue;
+            }
+            if master_of(action).is_some() {
+                commands.extend(hold_master(action, None));
                 continue;
             }
             let level = match action.shape() {
@@ -324,7 +377,7 @@ impl Mapper {
                 ActionShape::Switch => Some(0.0),
                 ActionShape::Level => restore,
             };
-            commands.extend(level.and_then(|level| self.set(action, level, now)));
+            commands.extend(level.and_then(|level| self.set(action, level, now, stage)));
         }
         commands
     }
@@ -334,7 +387,7 @@ impl Mapper {
         mapping: &Mapping,
         position: f32,
         now: Instant,
-        show: &Snapshot,
+        stage: &Stage,
     ) -> Option<Command> {
         let action = &mapping.action;
         let previous = self.positions.get(&place(&mapping.control)?).copied();
@@ -348,10 +401,10 @@ impl Mapper {
             return match action.shape() {
                 ActionShape::Trigger if is_on => self.fire(action),
                 ActionShape::Trigger => None,
-                _ => self.set(action, f32::from(is_on), now),
+                _ => self.set(action, f32::from(is_on), now, stage),
             };
         }
-        let current = self.current(action, now, show)?;
+        let current = self.current(action, now, stage)?;
         let level = |position: f32| mapping.low + position * (mapping.high - mapping.low);
         let next = level(position);
         let takes_over = !mapping.pickup
@@ -366,7 +419,7 @@ impl Mapper {
             return None;
         }
         self.in_step.insert(mapping.id, next);
-        self.set(action, next, now)
+        self.set(action, next, now, stage)
     }
 
     fn turn(
@@ -374,22 +427,23 @@ impl Mapper {
         mapping: &Mapping,
         steps: i32,
         now: Instant,
-        show: &Snapshot,
+        stage: &Stage,
     ) -> Option<Command> {
         if mapping.action.shape() != ActionShape::Level {
             return None;
         }
         let (low, high) = (mapping.low, mapping.high);
-        let next = self.current(&mapping.action, now, show)? + steps as f32 * STEP * (high - low);
+        let next = self.current(&mapping.action, now, stage)? + steps as f32 * STEP * (high - low);
         self.set(
             &mapping.action,
             next.clamp(low.min(high), low.max(high)),
             now,
+            stage,
         )
     }
 
     /// The level of an action, or 1.0 and 0.0 for on and off. Empty when it has nothing to act on.
-    fn current(&self, action: &Action, now: Instant, show: &Snapshot) -> Option<f32> {
+    fn current(&self, action: &Action, now: Instant, stage: &Stage) -> Option<f32> {
         let recent = self
             .gesture
             .iter()
@@ -399,73 +453,154 @@ impl Mapper {
         if let Some((_, level)) = recent {
             return Some(*level);
         }
+        let show = &stage.show;
+        let switch = |on: bool| Some(f32::from(on));
         match action {
-            Action::ClearProgrammer | Action::Undo | Action::Redo => None,
-            Action::Blackout => Some(f32::from(show.blackout)),
-            Action::Layer { layer } => Some(f32::from(self.layers.contains(layer))),
+            Action::Blackout => switch(show.blackout),
+            Action::Blind => switch(show.blind),
+            Action::Layer { layer } => switch(self.layers.contains(layer)),
+            Action::Preset {
+                preset,
+                fixtures,
+                groups,
+            } => {
+                let is_look = matches!(show.project.preset(*preset)?.kind, PresetKind::Look { .. });
+                let members = stage.members(fixtures, groups);
+                let mut used = show.programmer_presets.iter();
+                switch(
+                    used.any(|u| {
+                        u.preset == *preset && (is_look || members.is_subset(&u.fixtures))
+                    }),
+                )
+            }
+            Action::Scene { scene } => {
+                show.project.scene(*scene)?;
+                let live = stage.scene(*scene);
+                switch(live.is_some_and(|s| s.phase != Phase::FadeOut))
+            }
+            Action::PauseScene { scene } => switch(stage.scene(*scene)?.paused),
+            Action::SceneLevel { scene } => Some(stage.scene(*scene)?.level),
             Action::GrandMaster => Some(show.grand_master),
+            Action::GroupMaster { master } => show.group_masters.get(master).copied(),
+            Action::Speed { master } => show.speeds.get(master).map(|s| speed_position(*s)),
             // Fixtures can differ. The first one stands for all of them.
             Action::Level {
                 fixtures,
+                groups,
                 attribute,
-            } => fixtures.iter().find_map(|id| {
+            } => stage.members(fixtures, groups).iter().find_map(|id| {
                 let mode = show.project.mode_of(show.project.fixture(*id)?)?;
                 let resting = *mode.defaults().get(attribute)?;
                 let programmed = show.programmer.get(id).and_then(|v| v.get(attribute));
                 Some(programmed.copied().unwrap_or(resting))
             }),
+            Action::ClearProgrammer
+            | Action::Undo
+            | Action::Redo
+            | Action::NextStep { .. }
+            | Action::StopAll
+            | Action::TapTempo { .. }
+            | Action::SyncBeat { .. }
+            | Action::DoubleTempo { .. }
+            | Action::HalfTempo { .. } => None,
         }
     }
 
     fn fire(&mut self, action: &Action) -> Option<Command> {
         // Levels may be different afterwards, so they are read again.
         self.gesture = None;
-        match action {
-            Action::ClearProgrammer => Some(Command::ClearProgrammer),
-            Action::Undo => Some(Command::Undo),
-            Action::Redo => Some(Command::Redo),
-            Action::Blackout
-            | Action::GrandMaster
-            | Action::Level { .. }
-            | Action::Layer { .. } => None,
-        }
+        Some(match *action {
+            Action::ClearProgrammer => Command::ClearProgrammer,
+            Action::Undo => Command::Undo,
+            Action::Redo => Command::Redo,
+            Action::NextStep { scene } => Command::Next { scene },
+            Action::StopAll => Command::StopAll,
+            Action::TapTempo { master } => Command::TapTempo {
+                master,
+                sync: false,
+            },
+            Action::SyncBeat { master } => Command::SyncBeat { master },
+            Action::DoubleTempo { master } => Command::ScaleTempo {
+                master,
+                factor: 2.0,
+            },
+            Action::HalfTempo { master } => Command::ScaleTempo {
+                master,
+                factor: 0.5,
+            },
+            _ => return None,
+        })
     }
 
-    fn set(&mut self, action: &Action, level: f32, now: Instant) -> Option<Command> {
-        let command = match action {
-            Action::Blackout => return Some(Command::SetBlackout { on: level >= 0.5 }),
+    fn set(&mut self, action: &Action, level: f32, now: Instant, stage: &Stage) -> Option<Command> {
+        let on = level >= 0.5;
+        if action.shape() == ActionShape::Level {
+            self.remember(action, level, now);
+        }
+        Some(match action {
+            Action::Blackout => Command::SetBlackout { on },
+            Action::Blind => Command::SetBlind { on },
             Action::Layer { layer } => {
-                self.set_layer(*layer, level >= 0.5);
+                self.set_layer(*layer, on);
                 return None;
             }
-            Action::ClearProgrammer | Action::Undo | Action::Redo => return None,
-            Action::GrandMaster => {
-                self.remember(action, level, now);
-                Command::SetGrandMaster { value: level }
-            }
+            Action::Preset {
+                preset,
+                fixtures,
+                groups,
+            } if on => Command::UsePreset {
+                preset: *preset,
+                fixtures: stage.members(fixtures, groups),
+            },
+            Action::Preset { preset, .. } => Command::ReleasePreset { preset: *preset },
+            Action::Scene { scene } if on => Command::Go {
+                scene: *scene,
+                step: None,
+            },
+            Action::Scene { scene } => Command::Stop { scene: *scene },
+            Action::PauseScene { scene } if on => Command::Pause { scene: *scene },
+            // Carries on where it was paused.
+            Action::PauseScene { scene } => Command::Go {
+                scene: *scene,
+                step: None,
+            },
+            Action::SceneLevel { scene } => Command::SetSceneLevel {
+                scene: *scene,
+                value: level,
+            },
+            Action::GrandMaster => Command::SetGrandMaster { value: level },
+            Action::GroupMaster { master } => Command::SetGroupMaster {
+                master: *master,
+                value: level,
+            },
+            Action::Speed { master } => Command::SetSpeed {
+                master: *master,
+                value: speed_at(level),
+            },
             Action::Level {
                 fixtures,
+                groups,
                 attribute,
             } => Command::SetValues {
-                fixtures: fixtures.clone(),
+                fixtures: stage.members(fixtures, groups),
                 values: [(*attribute, level)].into(),
-                gesture: self.remember(action, level, now),
+                gesture: self.gesture.as_ref()?.id,
             },
-        };
-        Some(command)
+            _ => return None,
+        })
     }
 
-    /// Adds a level change to the running gesture and returns the gesture's number. Faders moved
-    /// together share one, so that undo restores them together.
-    fn remember(&mut self, action: &Action, level: f32, now: Instant) -> u64 {
+    /// Adds a level change to the running gesture. Faders moved together share one, so that undo
+    /// restores them together.
+    fn remember(&mut self, action: &Action, level: f32, now: Instant) {
         let running = self
             .gesture
             .take()
             .filter(|g| now.duration_since(g.last) < GESTURE_GAP);
         let mut gesture = running.unwrap_or_else(|| {
-            self.next_gesture += 1;
+            self.next_number += 1;
             Gesture {
-                id: self.next_gesture,
+                id: self.next_number,
                 last: now,
                 levels: Vec::new(),
             }
@@ -473,9 +608,7 @@ impl Mapper {
         gesture.last = now;
         gesture.levels.retain(|(a, _)| a != action);
         gesture.levels.push((action.clone(), level));
-        let id = gesture.id;
         self.gesture = Some(gesture);
-        id
     }
 
     fn shown_value(
@@ -483,9 +616,9 @@ impl Mapper {
         mapping: &Mapping,
         feedback: Feedback,
         now: Instant,
-        show: &Snapshot,
+        stage: &Stage,
     ) -> u16 {
-        let level = self.current(&mapping.action, now, show);
+        let level = self.current(&mapping.action, now, stage);
         let range = mapping.high - mapping.low;
         if !matches!(
             mapping.control,
@@ -502,9 +635,14 @@ impl Mapper {
             };
             return fine(position.clamp(0.0, 1.0));
         }
+        let is_pressed = || self.held.iter().any(|h| h.mapping.id == mapping.id);
         let is_on = match mapping.action.shape() {
-            ActionShape::Trigger => self.held.iter().any(|h| h.mapping.id == mapping.id),
+            ActionShape::Trigger if matches!(mapping.action, Action::TapTempo { .. }) => {
+                on_the_beat(&mapping.action, stage)
+            }
+            ActionShape::Trigger => is_pressed(),
             ActionShape::Switch => level.is_some_and(|l| l >= 0.5),
+            ActionShape::Level if mapping.button == ButtonMode::Hold => is_pressed(),
             ActionShape::Level => level.is_some_and(|l| (l - mapping.high).abs() < PICKUP),
         };
         let blinked_off = feedback.blink
@@ -515,6 +653,63 @@ impl Mapper {
             feedback.off
         };
         u16::from(value) << 7
+    }
+}
+
+/// Grand and group masters can be held at a level without losing the level they have.
+fn master_of(action: &Action) -> Option<MasterId> {
+    match action {
+        Action::GrandMaster => Some(MAIN_MASTER),
+        Action::GroupMaster { master } => Some(*master),
+        _ => None,
+    }
+}
+
+fn hold_master(action: &Action, value: Option<f32>) -> Option<Command> {
+    let master = master_of(action)?;
+    Some(Command::HoldMaster { master, value })
+}
+
+fn hold_values(action: &Action, key: u64, level: f32, stage: &Stage) -> Option<Command> {
+    let Action::Level {
+        fixtures,
+        groups,
+        attribute,
+    } = action
+    else {
+        return None;
+    };
+    Some(Command::HoldValues {
+        key,
+        fixtures: stage.members(fixtures, groups),
+        values: [(*attribute, level)].into(),
+    })
+}
+
+/// The first quarter of each beat.
+fn on_the_beat(action: &Action, stage: &Stage) -> bool {
+    let Action::TapTempo { master } = action else {
+        return false;
+    };
+    let beat = stage.beats.iter().find(|b| b.master == *master);
+    beat.is_some_and(|b| b.beat.rem_euclid(1.0) < 0.25)
+}
+
+/// Speeds go from 0 to 10 times. The lower half of a fader covers 0 to 1, where the eye sees
+/// small differences.
+fn speed_at(position: f32) -> f32 {
+    if position <= 0.5 {
+        position * 2.0
+    } else {
+        1.0 + (position - 0.5) * 18.0
+    }
+}
+
+fn speed_position(speed: f32) -> f32 {
+    if speed <= 1.0 {
+        speed / 2.0
+    } else {
+        0.5 + (speed - 1.0) / 18.0
     }
 }
 
@@ -685,8 +880,17 @@ mod tests {
             }
         }
 
+        fn stage(&self) -> Stage {
+            let rendered = self.show.render();
+            Stage {
+                show: Arc::new(self.show.snapshot()),
+                scenes: rendered.scenes,
+                beats: rendered.beats,
+            }
+        }
+
         fn input(&mut self, input: Input) {
-            let commands = self.mapper.handle(input, self.now, &self.show.snapshot());
+            let commands = self.mapper.handle(input, self.now, &self.stage());
             self.run(commands);
         }
 
@@ -705,7 +909,7 @@ mod tests {
         fn feedback(&mut self) -> Vec<[u8; 3]> {
             let mut messages: Vec<_> = self
                 .mapper
-                .feedback(self.now, &self.show.snapshot())
+                .feedback(self.now, &self.stage())
                 .into_iter()
                 .map(|(_, bytes)| bytes)
                 .collect();
@@ -765,7 +969,8 @@ mod tests {
 
     fn dimmer() -> Action {
         Action::Level {
-            fixtures: [1, 2].into(),
+            fixtures: vec![1, 2],
+            groups: Vec::new(),
             attribute: Attribute::Dimmer,
         }
     }
@@ -810,11 +1015,11 @@ mod tests {
         let mut desk = Desk::new(vec![hold(1, pad(5)), hold(2, key("KeyB"))]);
         desk.midi([0x90, 5, 100]);
         desk.key("KeyB", true);
-        let commands = desk.mapper.release_device("Pad", desk.now);
+        let commands = desk.mapper.release_device("Pad", desk.now, &desk.stage());
         desk.run(commands);
         // The key still holds it.
         assert!(desk.blackout());
-        let commands = desk.mapper.release_keys(desk.now);
+        let commands = desk.mapper.release_keys(desk.now, &desk.stage());
         desk.run(commands);
         assert!(!desk.blackout());
     }
@@ -840,6 +1045,9 @@ mod tests {
         assert_eq!(desk.dmx(), 255);
         desk.midi([0x90, 2, 0]);
         assert_eq!(desk.dmx(), 51);
+        // A flash is not a change to the show, so undo takes back the level before it.
+        desk.show.apply(Command::Undo).unwrap();
+        assert_eq!(desk.dmx(), 0);
     }
 
     #[test]
@@ -908,7 +1116,8 @@ mod tests {
                 id,
                 cc(controller, ControlKind::Fader),
                 Action::Level {
-                    fixtures: [fixture].into(),
+                    fixtures: vec![fixture],
+                    groups: Vec::new(),
                     attribute: Attribute::Dimmer,
                 },
             )
@@ -1050,5 +1259,189 @@ mod tests {
             .unwrap();
         desk.midi([0x90, 5, 127]);
         assert!(desk.show.snapshot().programmer.is_empty());
+    }
+
+    impl Desk {
+        fn apply(&mut self, command: Command) {
+            self.show.apply(command).unwrap();
+        }
+
+        /// Adds a scene, numbered 1, with both lights at full. Leaves the programmer empty.
+        fn add_scene(&mut self) {
+            self.apply(Command::SetValues {
+                fixtures: [1, 2].into(),
+                values: [(Attribute::Dimmer, 1.0)].into(),
+                gesture: 1,
+            });
+            self.apply(Command::CreateScene {
+                name: "Full".into(),
+            });
+            self.apply(Command::ClearProgrammer);
+        }
+    }
+
+    #[test]
+    fn a_scene_button_starts_and_stops_and_its_light_follows() {
+        let mut button = mapping(1, pad(5), Action::Scene { scene: 1 });
+        button.feedback = Some(Feedback {
+            off: 0,
+            on: 9,
+            blink: false,
+        });
+        let level = mapping(
+            2,
+            cc(7, ControlKind::Fader),
+            Action::SceneLevel { scene: 1 },
+        );
+        let mut desk = Desk::new(vec![button, level]);
+        desk.add_scene();
+        assert_eq!(desk.feedback(), [[0x90, 5, 0]]);
+        // The level of a scene that is not running does nothing.
+        desk.midi([0xB0, 7, 0]);
+
+        desk.midi([0x90, 5, 127]);
+        assert_eq!(desk.stage().scenes.len(), 1);
+        assert_eq!(desk.feedback(), [[0x90, 5, 9]]);
+        desk.midi([0xB0, 7, 127]);
+        desk.midi([0xB0, 7, 0]);
+        assert_eq!(desk.stage().scenes[0].level, 0.0);
+
+        desk.midi([0x90, 5, 0]);
+        desk.midi([0x90, 5, 127]);
+        // Still fading out, but the next press has to start it again.
+        assert_eq!(desk.feedback(), [[0x90, 5, 0]]);
+        desk.midi([0x90, 5, 0]);
+        desk.midi([0x90, 5, 127]);
+        assert_eq!(desk.feedback(), [[0x90, 5, 9]]);
+    }
+
+    #[test]
+    fn deleting_a_target_removes_its_mapping_and_undo_brings_it_back() {
+        let mut desk = Desk::new(Vec::new());
+        desk.add_scene();
+        let mappings = vec![
+            mapping(1, key("KeyA"), Action::Scene { scene: 1 }),
+            mapping(2, key("KeyB"), dimmer()),
+        ];
+        desk.apply(Command::SetControls {
+            controls: ControlMap {
+                layers: Vec::new(),
+                mappings: mappings.clone(),
+            },
+        });
+        desk.apply(Command::DeleteScene { scene: 1 });
+        desk.apply(Command::Unpatch {
+            fixtures: [1].into(),
+        });
+        let left = &desk.show.project().controls.mappings;
+        assert_eq!(left.len(), 1);
+        assert!(matches!(&left[0].action, Action::Level { fixtures, .. } if *fixtures == [2]));
+        desk.apply(Command::Undo);
+        desk.apply(Command::Undo);
+        assert_eq!(desk.show.project().controls.mappings, mappings);
+    }
+
+    #[test]
+    fn a_mapping_follows_its_group_and_keeps_the_lights_when_the_group_goes() {
+        let action = Action::Level {
+            fixtures: Vec::new(),
+            groups: vec![1],
+            attribute: Attribute::Dimmer,
+        };
+        let mut desk = Desk::new(vec![mapping(1, pad(5), action)]);
+        desk.apply(Command::SaveGroup {
+            group: hertz_model::Group {
+                id: 0,
+                name: "Front".into(),
+                fixtures: vec![2],
+            },
+        });
+        desk.midi([0x90, 5, 127]);
+        assert_eq!(desk.show.render().universes[&1][..2], [0, 255]);
+        desk.midi([0x90, 5, 0]);
+        desk.apply(Command::DeleteGroup { group: 1 });
+        desk.wait(1000);
+        desk.midi([0x90, 5, 127]);
+        assert_eq!(desk.show.render().universes[&1][..2], [0, 0]);
+    }
+
+    #[test]
+    fn a_held_master_returns_to_a_level_that_changed_meanwhile() {
+        let mut dip = mapping(1, pad(5), Action::GrandMaster);
+        (dip.button, dip.high) = (ButtonMode::Hold, 0.0);
+        let mut desk = Desk::new(vec![dip]);
+        desk.midi([0x90, 5, 127]);
+        assert_eq!(desk.show.snapshot().held_masters[&0], 0.0);
+        desk.apply(Command::SetGrandMaster { value: 0.6 });
+        desk.midi([0x90, 5, 0]);
+        assert!(desk.show.snapshot().held_masters.is_empty());
+        assert_eq!(desk.master(), 0.6);
+    }
+
+    #[test]
+    fn a_preset_button_puts_the_preset_in_the_programmer_and_takes_it_out() {
+        let action = Action::Preset {
+            preset: 1,
+            fixtures: vec![1],
+            groups: Vec::new(),
+        };
+        let mut desk = Desk::new(vec![mapping(1, pad(5), action)]);
+        desk.apply(Command::SavePreset {
+            preset: hertz_model::Preset {
+                id: 0,
+                name: "Full".into(),
+                page: 0,
+                slot: 0,
+                fade: None,
+                kind: PresetKind::Values {
+                    values: [(Attribute::Dimmer, 1.0)].into(),
+                    own: [].into(),
+                },
+            },
+            gesture: None,
+        });
+        desk.midi([0x90, 5, 127]);
+        assert_eq!(desk.show.render().universes[&1][..2], [255, 0]);
+        desk.midi([0x90, 5, 0]);
+        desk.midi([0x90, 5, 127]);
+        assert_eq!(desk.dmx(), 0);
+    }
+
+    #[test]
+    fn a_speed_fader_has_normal_speed_in_the_middle() {
+        for (position, speed) in [(0.0, 0.0), (0.25, 0.5), (0.5, 1.0), (1.0, 10.0)] {
+            assert_eq!(speed_at(position), speed);
+            assert_eq!(speed_position(speed), position);
+        }
+        let mut fader = mapping(1, cc(7, ControlKind::Fader), Action::Speed { master: 0 });
+        fader.pickup = false;
+        let mut desk = Desk::new(vec![fader]);
+        desk.midi([0xB0, 7, 127]);
+        assert_eq!(desk.show.snapshot().speeds[&0], 10.0);
+    }
+
+    #[test]
+    fn the_tap_button_blinks_on_the_beat() {
+        let mut tap = mapping(1, pad(5), Action::TapTempo { master: 0 });
+        tap.feedback = Some(Feedback {
+            off: 0,
+            on: 127,
+            blink: false,
+        });
+        let mut desk = Desk::new(vec![tap]);
+        // Taps every 400 ms are 150 BPM.
+        for tap in 0..4 {
+            desk.show.advance(Duration::from_millis(tap * 400));
+            desk.midi([0x90, 5, 127]);
+            desk.midi([0x90, 5, 0]);
+        }
+        assert_eq!(desk.stage().beats[0].bpm.round(), 150.0);
+        let mut changes = 0;
+        for step in 0..80 {
+            desk.show.advance(Duration::from_millis(1200 + step * 25));
+            changes += desk.feedback().len();
+        }
+        // Five beats in two seconds, each with the light going on and off.
+        assert!((9..=11).contains(&changes), "{changes} changes");
     }
 }

@@ -1,9 +1,9 @@
 use crate::learn::{LearnStep, Learner};
-use crate::mapper::{Input, Mapper};
+use crate::mapper::{Input, Mapper, Stage};
 use crate::midi::Message as Midi;
 use crate::ports::{find_port, MidiSink, MidiSystem, Port};
-use hertz_engine::{Command, Engine, Snapshot};
-use hertz_model::{Attribute, Control, FixtureId, LayerId};
+use hertz_engine::{Command, Engine, LiveBeat, LiveFrame, LiveScene, Snapshot};
+use hertz_model::{Attribute, Control, FixtureId, LayerId, MasterId, SceneId};
 use serde::{Deserialize, Serialize};
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
@@ -54,6 +54,7 @@ enum Message {
     Key { code: String, pressed: bool },
     ReleaseKeys,
     ShowChanged(Arc<Snapshot>),
+    Live(Vec<LiveScene>, Vec<LiveBeat>),
     Reset,
     SetSettings(ControlSettings),
     SetLayer { layer: LayerId, on: bool },
@@ -97,6 +98,11 @@ impl Controls {
     /// Call this for every change the engine reports. The mappings come from the snapshot.
     pub fn show_changed(&self, show: Arc<Snapshot>) {
         self.tell(Message::ShowChanged(show));
+    }
+
+    /// Call this for every frame the engine reports. Buttons and lights need the running scenes.
+    pub fn live(&self, frame: &LiveFrame) {
+        self.tell(Message::Live(frame.scenes.clone(), frame.beats.clone()));
     }
 
     /// Call this after another project is opened. Switches all layers off.
@@ -152,7 +158,7 @@ struct Worker<M, F> {
     settings: ControlSettings,
     on_status: F,
     messages: Sender<Message>,
-    show: Arc<Snapshot>,
+    stage: Stage,
     mapper: Mapper,
     learner: Option<Learner>,
     connections: Vec<Connection>,
@@ -182,7 +188,11 @@ impl<M: MidiSystem, F: Fn(&ControlStatus)> Worker<M, F> {
             settings,
             on_status,
             messages,
-            show: show.unwrap_or_else(|_| Arc::new(hertz_engine::Show::default().snapshot())),
+            stage: Stage {
+                show: show.unwrap_or_else(|_| Arc::new(hertz_engine::Show::default().snapshot())),
+                scenes: Vec::new(),
+                beats: Vec::new(),
+            },
             mapper: Mapper::new(now),
             learner: None,
             connections: Vec::new(),
@@ -251,19 +261,23 @@ impl<M: MidiSystem, F: Fn(&ControlStatus)> Worker<M, F> {
                     code: &code,
                     pressed,
                 };
-                let commands = self.mapper.handle(input, now, &self.show);
+                let commands = self.mapper.handle(input, now, &self.stage);
                 self.send(commands, now);
             }
             Message::ReleaseKeys => {
-                let commands = self.mapper.release_keys(now);
+                let commands = self.mapper.release_keys(now, &self.stage);
                 self.send(commands, now);
             }
             Message::ShowChanged(show) => {
-                if devices(&show) != devices(&self.show) {
+                if devices(&show) != devices(&self.stage.show) {
                     self.next_scan = now;
                 }
                 self.mapper.show_changed(&show);
-                self.show = show;
+                self.stage.show = show;
+            }
+            Message::Live(scenes, beats) => {
+                self.stage.scenes = scenes;
+                self.stage.beats = beats;
             }
             Message::Reset => {
                 for layer in self.mapper.layers().to_vec() {
@@ -275,7 +289,7 @@ impl<M: MidiSystem, F: Fn(&ControlStatus)> Worker<M, F> {
                 self.next_scan = now;
             }
             Message::SetLayer { layer, on } => {
-                let known = &self.show.project.controls.layers;
+                let known = &self.stage.show.project.controls.layers;
                 if known.iter().any(|l| l.id == layer) {
                     self.mapper.set_layer(layer, on);
                 }
@@ -285,9 +299,13 @@ impl<M: MidiSystem, F: Fn(&ControlStatus)> Worker<M, F> {
                 self.status.learn = on.then_some(LearnStep::Waiting);
                 self.next_scan = now;
                 // A control that is held now would send its release to the learner.
-                let mut commands = self.mapper.release_keys(now);
+                let mut commands = self.mapper.release_keys(now, &self.stage);
                 for connection in &self.connections {
-                    commands.extend(self.mapper.release_device(&connection.device, now));
+                    commands.extend(self.mapper.release_device(
+                        &connection.device,
+                        now,
+                        &self.stage,
+                    ));
                 }
                 self.send(commands, now);
             }
@@ -314,7 +332,7 @@ impl<M: MidiSystem, F: Fn(&ControlStatus)> Worker<M, F> {
             device: &from.device,
             message,
         };
-        let commands = self.mapper.handle(input, now, &self.show);
+        let commands = self.mapper.handle(input, now, &self.stage);
         self.send(commands, now);
     }
 
@@ -355,8 +373,8 @@ impl<M: MidiSystem, F: Fn(&ControlStatus)> Worker<M, F> {
     }
 
     fn apply(&self, command: Command) {
-        // The only refusals here are "nothing to undo" and "nothing to redo". A window that
-        // pops up for a button on a controller would be in the way.
+        // Refusals are things like "nothing to undo". A window that pops up for a button on a
+        // controller would be in the way.
         let _ = self.engine.apply(command);
     }
 
@@ -366,7 +384,7 @@ impl<M: MidiSystem, F: Fn(&ControlStatus)> Worker<M, F> {
         let inputs = self.midi.inputs();
         let mut wanted: Vec<(String, Port)> = Vec::new();
         let mut statuses = Vec::new();
-        for device in devices(&self.show) {
+        for device in devices(&self.stage.show) {
             let name = self.settings.ports.get(&device).unwrap_or(&device);
             let port = find_port(name, &inputs)
                 .filter(|port| !wanted.iter().any(|(_, taken)| taken.id == port.id));
@@ -388,13 +406,13 @@ impl<M: MidiSystem, F: Fn(&ControlStatus)> Worker<M, F> {
         }
 
         let mut commands = Vec::new();
-        let mapper = &mut self.mapper;
+        let (mapper, stage) = (&mut self.mapper, &self.stage);
         self.connections.retain(|connection| {
             let keep = wanted.iter().any(|(device, port)| {
                 *device == connection.device && port.id == connection.port.id
             });
             if !keep {
-                commands.extend(mapper.release_device(&connection.device, now));
+                commands.extend(mapper.release_device(&connection.device, now, stage));
             }
             keep
         });
@@ -417,7 +435,7 @@ impl<M: MidiSystem, F: Fn(&ControlStatus)> Worker<M, F> {
                 },
             };
             let connection = &mut self.connections[index];
-            if connection.output.is_none() && wants_feedback(&self.show, &device) {
+            if connection.output.is_none() && wants_feedback(&self.stage.show, &device) {
                 let outputs = outputs.get_or_insert_with(|| self.midi.outputs());
                 // A controller without lights has no output, which is fine.
                 connection.output = find_port(&port.name, outputs)
@@ -455,7 +473,7 @@ impl<M: MidiSystem, F: Fn(&ControlStatus)> Worker<M, F> {
     }
 
     fn send_feedback(&mut self, now: Instant) {
-        for (device, bytes) in self.mapper.feedback(now, &self.show) {
+        for (device, bytes) in self.mapper.feedback(now, &self.stage) {
             let Some(connection) = self.connections.iter_mut().find(|c| c.device == device) else {
                 continue;
             };
@@ -493,6 +511,9 @@ fn wants_feedback(show: &Snapshot, name: &str) -> bool {
 fn level_target(command: &Command) -> Option<LevelTarget<'_>> {
     match command {
         Command::SetGrandMaster { .. } => Some(LevelTarget::GrandMaster),
+        Command::SetGroupMaster { master, .. } => Some(LevelTarget::GroupMaster(*master)),
+        Command::SetSpeed { master, .. } => Some(LevelTarget::Speed(*master)),
+        Command::SetSceneLevel { scene, .. } => Some(LevelTarget::Scene(*scene)),
         Command::SetValues {
             fixtures,
             values,
@@ -509,5 +530,8 @@ fn level_target(command: &Command) -> Option<LevelTarget<'_>> {
 #[derive(PartialEq)]
 enum LevelTarget<'a> {
     GrandMaster,
+    GroupMaster(MasterId),
+    Speed(MasterId),
+    Scene(SceneId),
     Values(&'a BTreeSet<FixtureId>, Vec<&'a Attribute>, u64),
 }

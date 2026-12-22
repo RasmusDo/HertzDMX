@@ -100,8 +100,12 @@ impl Desk {
         let controls: Arc<OnceLock<Controls>> = Arc::default();
         let listener = controls.clone();
         let engine = Engine::start(move |event| {
-            if let (Event::Changed(show), Some(controls)) = (event, listener.get()) {
-                controls.show_changed(Arc::from(show));
+            let Some(controls) = listener.get() else {
+                return;
+            };
+            match event {
+                Event::Changed(show) => controls.show_changed(Arc::from(show)),
+                Event::Frame(frame) => controls.live(&frame),
             }
         });
         let midi = FakeMidi::default();

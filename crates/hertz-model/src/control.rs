@@ -1,6 +1,6 @@
 //! Links from controls, such as a MIDI fader or a key, to actions. They are part of the show.
 
-use crate::{Attribute, FixtureId};
+use crate::{Attribute, FixtureId, GroupId, MasterId, PresetId, SceneId};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -158,9 +158,65 @@ pub enum Action {
     ClearProgrammer,
     Undo,
     Redo,
+    /// Keeps the programmer out of the output.
+    Blind,
+    /// One attribute of some lights.
     Level {
-        fixtures: BTreeSet<FixtureId>,
+        #[serde(default)]
+        fixtures: Vec<FixtureId>,
+        #[serde(default)]
+        groups: Vec<GroupId>,
         attribute: Attribute,
+    },
+    /// Puts a preset in the programmer, or takes it out.
+    Preset {
+        preset: PresetId,
+        /// Look presets carry their own fixtures and ignore these.
+        #[serde(default)]
+        fixtures: Vec<FixtureId>,
+        #[serde(default)]
+        groups: Vec<GroupId>,
+    },
+    /// Starts and stops a scene.
+    Scene {
+        scene: SceneId,
+    },
+    NextStep {
+        scene: SceneId,
+    },
+    PauseScene {
+        scene: SceneId,
+    },
+    /// How strongly a running scene shows.
+    SceneLevel {
+        scene: SceneId,
+    },
+    StopAll,
+    GroupMaster {
+        master: MasterId,
+    },
+    /// Master 0 is the main speed. A fader in the middle is normal speed, and 10 times at the top.
+    Speed {
+        #[serde(default)]
+        master: MasterId,
+    },
+    /// Master 0 is the main tempo, here and below. A light on this control blinks on the beat.
+    TapTempo {
+        #[serde(default)]
+        master: MasterId,
+    },
+    /// Makes this moment a beat.
+    SyncBeat {
+        #[serde(default)]
+        master: MasterId,
+    },
+    DoubleTempo {
+        #[serde(default)]
+        master: MasterId,
+    },
+    HalfTempo {
+        #[serde(default)]
+        master: MasterId,
     },
     Layer {
         layer: LayerId,
@@ -179,11 +235,40 @@ pub enum ActionShape {
 }
 
 impl Action {
+    fn lights(&mut self) -> Option<(&mut Vec<FixtureId>, &mut Vec<GroupId>)> {
+        match self {
+            Self::Level {
+                fixtures, groups, ..
+            }
+            | Self::Preset {
+                fixtures, groups, ..
+            } => Some((fixtures, groups)),
+            _ => None,
+        }
+    }
+
     pub fn shape(&self) -> ActionShape {
         match self {
-            Self::ClearProgrammer | Self::Undo | Self::Redo => ActionShape::Trigger,
-            Self::Blackout | Self::Layer { .. } => ActionShape::Switch,
-            Self::GrandMaster | Self::Level { .. } => ActionShape::Level,
+            Self::ClearProgrammer
+            | Self::Undo
+            | Self::Redo
+            | Self::NextStep { .. }
+            | Self::StopAll
+            | Self::TapTempo { .. }
+            | Self::SyncBeat { .. }
+            | Self::DoubleTempo { .. }
+            | Self::HalfTempo { .. } => ActionShape::Trigger,
+            Self::Blackout
+            | Self::Blind
+            | Self::Preset { .. }
+            | Self::Scene { .. }
+            | Self::PauseScene { .. }
+            | Self::Layer { .. } => ActionShape::Switch,
+            Self::GrandMaster
+            | Self::Level { .. }
+            | Self::SceneLevel { .. }
+            | Self::GroupMaster { .. }
+            | Self::Speed { .. } => ActionShape::Level,
         }
     }
 }
@@ -200,7 +285,58 @@ pub enum ControlError {
     OutOfRange,
 }
 
+// Numbers can be used again, so a mapping must never keep one that was deleted.
 impl ControlMap {
+    pub fn forget_fixtures(&mut self, gone: &BTreeSet<FixtureId>) {
+        for mapping in &mut self.mappings {
+            if let Some((fixtures, _)) = mapping.action.lights() {
+                fixtures.retain(|id| !gone.contains(id));
+            }
+        }
+    }
+
+    /// Mappings keep the fixtures the group had.
+    pub fn forget_group(&mut self, group: GroupId, members: &[FixtureId]) {
+        for mapping in &mut self.mappings {
+            let Some((fixtures, groups)) = mapping.action.lights() else {
+                continue;
+            };
+            if groups.contains(&group) {
+                groups.retain(|id| *id != group);
+                fixtures.extend(members);
+                let mut seen = BTreeSet::new();
+                fixtures.retain(|id| seen.insert(*id));
+            }
+        }
+    }
+
+    pub fn forget_preset(&mut self, gone: PresetId) {
+        self.mappings
+            .retain(|m| !matches!(m.action, Action::Preset { preset, .. } if preset == gone));
+    }
+
+    pub fn forget_scene(&mut self, gone: SceneId) {
+        self.mappings.retain(|m| match m.action {
+            Action::Scene { scene }
+            | Action::NextStep { scene }
+            | Action::PauseScene { scene }
+            | Action::SceneLevel { scene } => scene != gone,
+            _ => true,
+        });
+    }
+
+    pub fn forget_master(&mut self, gone: MasterId) {
+        self.mappings.retain(|m| match m.action {
+            Action::GroupMaster { master }
+            | Action::Speed { master }
+            | Action::TapTempo { master }
+            | Action::SyncBeat { master }
+            | Action::DoubleTempo { master }
+            | Action::HalfTempo { master } => master != gone,
+            _ => true,
+        });
+    }
+
     pub fn validate(&self) -> Result<(), ControlError> {
         let mut layers = BTreeSet::new();
         for layer in &self.layers {

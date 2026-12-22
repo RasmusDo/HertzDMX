@@ -1,0 +1,465 @@
+//! Changes to the saved looks: groups, presets, scenes, masters and the programmer.
+
+use crate::show::State;
+use hertz_model::{
+    next_id, Attribute, Effect, EffectId, FixtureId, Group, GroupId, Look, Master, MasterId,
+    MasterKind, Preset, PresetId, PresetKind, PresetUse, Scene, SceneId, SceneSettings, Shared,
+    Step, StepId, StepTiming, Values,
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+const EMPTY_PROGRAMMER: &str = "The programmer is empty. Set some values or start an effect first.";
+
+impl State {
+    /// Removes every trace of these fixtures, because their numbers can be used again.
+    pub fn forget_fixtures(&mut self, gone: &BTreeSet<FixtureId>) {
+        self.project.controls.forget_fixtures(gone);
+        for group in &mut self.project.groups {
+            group.fixtures.retain(|id| !gone.contains(id));
+        }
+        for master in &mut self.project.masters {
+            if let MasterKind::Group { fixtures, .. } = &mut master.kind {
+                fixtures.retain(|id| !gone.contains(id));
+            }
+        }
+        for preset in &mut self.project.presets {
+            match &mut preset.edit().kind {
+                PresetKind::Selection { fixtures, .. } => fixtures.retain(|id| !gone.contains(id)),
+                PresetKind::Values { own, .. } => own.retain(|id, _| !gone.contains(id)),
+                PresetKind::Look { .. } => {}
+            }
+        }
+        self.each_look(|look| look.forget_fixtures(gone));
+    }
+
+    /// Visits the programmer, every look preset and every scene step.
+    fn each_look(&mut self, mut change: impl FnMut(&mut Look)) {
+        change(&mut self.programmer);
+        for preset in &mut self.project.presets {
+            if matches!(preset.kind, PresetKind::Look { .. }) {
+                if let PresetKind::Look { look } = &mut preset.edit().kind {
+                    change(look);
+                }
+            }
+        }
+        for scene in &mut self.project.scenes {
+            for step in &mut scene.edit().steps {
+                change(&mut step.look);
+            }
+        }
+    }
+
+    pub fn save_group(&mut self, mut group: Group) -> Result<(), String> {
+        let groups = &mut self.project.groups;
+        group.id = number(group.id, groups.iter().map(|g| g.id), "group")?;
+        upsert(groups, group, |g| g.id);
+        Ok(())
+    }
+
+    /// Effects, masters and selection presets keep the fixtures the group had.
+    pub fn delete_group(&mut self, id: GroupId) {
+        let members = self.project.members(&[], &[id]);
+        self.project.controls.forget_group(id, &members);
+        let unlink = |fixtures: &mut Vec<FixtureId>, groups: &mut Vec<GroupId>| {
+            if groups.contains(&id) {
+                groups.retain(|g| *g != id);
+                let known: BTreeSet<_> = fixtures.iter().copied().collect();
+                fixtures.extend(members.iter().filter(|f| !known.contains(f)));
+            }
+        };
+        for master in &mut self.project.masters {
+            if let MasterKind::Group { fixtures, groups } = &mut master.kind {
+                unlink(fixtures, groups);
+            }
+        }
+        for preset in &mut self.project.presets {
+            if let PresetKind::Selection { fixtures, groups } = &mut preset.edit().kind {
+                unlink(fixtures, groups);
+            }
+        }
+        self.each_look(|look| {
+            for effect in &mut look.effects {
+                unlink(&mut effect.fixtures, &mut effect.groups);
+            }
+        });
+        self.project.groups.retain(|g| g.id != id);
+    }
+
+    pub fn save_master(&mut self, mut master: Master) -> Result<(), String> {
+        let masters = &mut self.project.masters;
+        master.id = number(master.id, masters.iter().map(|m| m.id), "master")?;
+        upsert(masters, master, |m| m.id);
+        Ok(())
+    }
+
+    /// Whatever followed the master falls back to the scene's or the main one.
+    pub fn delete_master(&mut self, id: MasterId) {
+        let forget = |master: &mut Option<MasterId>| {
+            if *master == Some(id) {
+                *master = None;
+            }
+        };
+        for scene in &mut self.project.scenes {
+            let settings = &mut scene.edit().settings;
+            forget(&mut settings.beat_master);
+            forget(&mut settings.speed_master);
+        }
+        self.each_look(|look| {
+            for effect in &mut look.effects {
+                forget(&mut effect.beat_master);
+                forget(&mut effect.speed_master);
+            }
+        });
+        self.project.masters.retain(|m| m.id != id);
+        self.project.controls.forget_master(id);
+    }
+
+    pub fn save_preset(&mut self, mut preset: Preset) -> Result<(), String> {
+        let presets = &mut self.project.presets;
+        preset.id = number(preset.id, presets.iter().map(|p| p.id), "preset")?;
+        upsert(&mut self.project.presets, Shared::new(preset), |p| p.id);
+        // Checked for all of them, because a preset that others link to may just have become a look.
+        let mut presets = self.project.presets.iter();
+        if presets.any(|p| self.project.has_nested_look(p)) {
+            return Err("A look preset cannot contain another look preset.".into());
+        }
+        Ok(())
+    }
+
+    /// Stores what the programmer holds as a preset, for the given fixtures and attributes or
+    /// for everything when those are empty.
+    pub fn record_preset(
+        &mut self,
+        mut preset: Preset,
+        fixtures: &[FixtureId],
+        attributes: &BTreeSet<Attribute>,
+    ) -> Result<(), String> {
+        let wanted = |id: &FixtureId| fixtures.is_empty() || fixtures.contains(id);
+        match &mut preset.kind {
+            PresetKind::Selection { .. } => {
+                return Err("A selection preset is saved from the selection.".into())
+            }
+            PresetKind::Values { values, own } => {
+                let mut fixed: BTreeMap<FixtureId, Values> = BTreeMap::new();
+                for used in &self.programmer.presets {
+                    for (id, attributes) in self.project.coverage(used) {
+                        let all = self.preset_values(used.preset, id);
+                        let covered = all.into_iter().filter(|(a, _)| attributes.contains(a));
+                        fixed.entry(id).or_default().extend(covered);
+                    }
+                }
+                for (id, values) in &self.programmer.values {
+                    fixed.entry(*id).or_default().extend(values);
+                }
+                fixed.retain(|id, values| {
+                    values.retain(|a, _| attributes.is_empty() || attributes.contains(a));
+                    wanted(id) && !values.is_empty()
+                });
+                // The first picked fixture also sets the value for fixtures added later.
+                let first = fixtures.iter().find_map(|id| fixed.get(id));
+                let first = first.or_else(|| fixed.values().next());
+                *values = first.ok_or(EMPTY_PROGRAMMER)?.clone();
+                fixed.retain(|_, own| own != values);
+                *own = fixed;
+            }
+            PresetKind::Look { look } => {
+                let mut copy = self.programmer.clone();
+                let linked: Vec<_> = copy.presets.iter().map(|used| used.preset).collect();
+                for id in linked {
+                    let kind = self.project.preset(id).map(|p| &p.kind);
+                    if matches!(kind, Some(PresetKind::Look { .. })) {
+                        self.unlink(&mut copy, id);
+                    }
+                }
+                if !fixtures.is_empty() {
+                    let others = self.project.fixtures.iter().map(|f| f.id);
+                    let others = others.filter(|id| !wanted(id)).collect();
+                    self.release(&mut copy, &others);
+                }
+                if copy.is_empty() {
+                    return Err(EMPTY_PROGRAMMER.into());
+                }
+                *look = copy;
+            }
+        }
+        self.save_preset(preset)
+    }
+
+    /// The fixed values a preset gives one fixture.
+    fn preset_values(&self, id: PresetId, fixture: FixtureId) -> Values {
+        let Some(preset) = self.project.preset(id) else {
+            return Values::new();
+        };
+        let PresetKind::Look { look } = &preset.kind else {
+            return preset.values_for(fixture);
+        };
+        let mut result = Values::new();
+        for used in look
+            .presets
+            .iter()
+            .filter(|u| u.fixtures.contains(&fixture))
+        {
+            result.extend(self.preset_values(used.preset, fixture));
+        }
+        result.extend(look.values.get(&fixture).into_iter().flatten());
+        result
+    }
+
+    /// Replaces the links to a preset with what it holds, so the look stays the same.
+    fn unlink(&self, look: &mut Look, id: PresetId) {
+        while let Some(index) = look.presets.iter().position(|used| used.preset == id) {
+            let used = look.presets.remove(index);
+            let mut covered = self.project.coverage(&used);
+            for later in &look.presets[index..] {
+                for (fixture, attributes) in self.project.coverage(later) {
+                    if let Some(covered) = covered.get_mut(&fixture) {
+                        covered.retain(|a| !attributes.contains(a));
+                    }
+                }
+            }
+            for (fixture, attributes) in covered {
+                let values = self.preset_values(id, fixture);
+                let target = look.values.entry(fixture).or_default();
+                for attribute in attributes {
+                    if let Some(value) = values.get(&attribute) {
+                        target.entry(attribute).or_insert(*value);
+                    }
+                }
+            }
+            look.values.retain(|_, values| !values.is_empty());
+            let kind = self.project.preset(id).map(|p| &p.kind);
+            if let Some(PresetKind::Look { look: inner }) = kind {
+                for effect in &inner.effects {
+                    look.add_effect(effect.clone());
+                }
+            }
+        }
+    }
+
+    pub fn delete_preset(&mut self, id: PresetId) {
+        let before = self.clone();
+        self.each_look(|look| before.unlink(look, id));
+        self.project.presets.retain(|p| p.id != id);
+        self.project.controls.forget_preset(id);
+    }
+
+    /// Links a preset in the programmer. It replaces what it covers: earlier values set by hand
+    /// and earlier presets for the same thing.
+    pub fn use_preset(
+        &mut self,
+        id: PresetId,
+        fixtures: BTreeSet<FixtureId>,
+    ) -> Result<(), String> {
+        let preset = self
+            .project
+            .preset(id)
+            .ok_or("That preset is no longer in the project.")?;
+        match preset.kind {
+            PresetKind::Selection { .. } => {
+                return Err("A selection preset only picks fixtures.".into())
+            }
+            PresetKind::Values { .. } if fixtures.is_empty() => {
+                return Err("Select the fixtures for this preset first.".into())
+            }
+            _ => {}
+        }
+        let mut look = std::mem::take(&mut self.programmer);
+        self.link(
+            &mut look,
+            PresetUse {
+                preset: id,
+                fixtures,
+            },
+        );
+        self.programmer = look;
+        Ok(())
+    }
+
+    fn link(&self, look: &mut Look, used: PresetUse) {
+        let covered = self.project.coverage(&used);
+        for (fixture, attributes) in &covered {
+            if let Some(values) = look.values.get_mut(fixture) {
+                values.retain(|a, _| !attributes.contains(a));
+            }
+        }
+        look.values.retain(|_, values| !values.is_empty());
+        look.presets.retain_mut(|earlier| {
+            if earlier.preset == used.preset && used.fixtures.is_superset(&earlier.fixtures) {
+                return false;
+            }
+            let before = self.project.coverage(earlier);
+            // A look preset may also carry effects, so only another use of it replaces it.
+            if !self.is_look(earlier.preset) {
+                earlier.fixtures.retain(|id| {
+                    let (Some(old), Some(new)) = (before.get(id), covered.get(id)) else {
+                        return true;
+                    };
+                    !old.is_subset(new)
+                });
+                return !earlier.fixtures.is_empty();
+            }
+            true
+        });
+        look.presets.push(used);
+    }
+
+    fn is_look(&self, id: PresetId) -> bool {
+        let preset = self.project.preset(id);
+        preset.is_some_and(|p| matches!(p.kind, PresetKind::Look { .. }))
+    }
+
+    /// Takes fixtures out of a look, including out of the groups its effects follow.
+    fn release(&self, look: &mut Look, fixtures: &BTreeSet<FixtureId>) {
+        let linked: Vec<_> = look.presets.iter().map(|used| used.preset).collect();
+        for id in linked.into_iter().filter(|id| self.is_look(*id)) {
+            self.unlink(look, id);
+        }
+        for effect in &mut look.effects {
+            let members = self.project.members(&effect.fixtures, &effect.groups);
+            if members.iter().any(|id| fixtures.contains(id)) {
+                effect.fixtures = members;
+                effect.groups.clear();
+            }
+        }
+        look.forget_fixtures(fixtures);
+        look.presets.retain(|used| !used.fixtures.is_empty());
+        look.effects
+            .retain(|e| !e.fixtures.is_empty() || !e.groups.is_empty());
+    }
+
+    /// Empties the programmer for these fixtures, or for all of them when none are given.
+    pub fn release_programmer(&mut self, fixtures: &BTreeSet<FixtureId>) {
+        let mut look = std::mem::take(&mut self.programmer);
+        if !fixtures.is_empty() {
+            self.release(&mut look, fixtures);
+            self.programmer = look;
+        }
+    }
+
+    pub fn save_effect(&mut self, effect: Effect) -> Result<(), String> {
+        let effects = &mut self.programmer.effects;
+        if effect.id == 0 {
+            self.programmer.add_effect(effect);
+            return Ok(());
+        }
+        let old = effects.iter_mut().find(|e| e.id == effect.id);
+        *old.ok_or("That effect is no longer in the programmer.")? = effect;
+        Ok(())
+    }
+
+    pub fn delete_effect(&mut self, id: EffectId) {
+        self.programmer.effects.retain(|e| e.id != id);
+    }
+
+    /// Makes a scene with the programmer as its first step.
+    pub fn create_scene(&mut self, name: String) -> Result<(), String> {
+        let id = next_id(self.project.scenes.iter().map(|s| s.id));
+        self.project.scenes.push(Shared::new(Scene {
+            id,
+            settings: SceneSettings::new(name),
+            steps: Vec::new(),
+        }));
+        self.add_step(id, None, StepTiming::default())
+    }
+
+    pub fn delete_scene(&mut self, id: SceneId) {
+        self.project.scenes.retain(|s| s.id != id);
+        self.project.controls.forget_scene(id);
+    }
+
+    pub fn scene_mut(&mut self, id: SceneId) -> Result<&mut Scene, String> {
+        let scenes = &mut self.project.scenes;
+        let scene = scenes.iter_mut().find(|s| s.id == id);
+        Ok(scene
+            .ok_or("That scene is no longer in the project.")?
+            .edit())
+    }
+
+    pub fn step_mut(&mut self, scene: SceneId, step: StepId) -> Result<&mut Step, String> {
+        let steps = &mut self.scene_mut(scene)?.steps;
+        let step = steps.iter_mut().find(|s| s.id == step);
+        step.ok_or_else(|| "That step is no longer in the scene.".into())
+    }
+
+    /// Stores the programmer as a new step, after the given one or last.
+    pub fn add_step(
+        &mut self,
+        scene: SceneId,
+        after: Option<StepId>,
+        timing: StepTiming,
+    ) -> Result<(), String> {
+        let look = self.stored_programmer()?;
+        let steps = &mut self.scene_mut(scene)?.steps;
+        let after = after.and_then(|id| steps.iter().position(|s| s.id == id));
+        let id = next_id(steps.iter().map(|s| s.id));
+        let index = after.map_or(steps.len(), |i| i + 1);
+        steps.insert(index, Step { id, timing, look });
+        Ok(())
+    }
+
+    /// Replaces a step with the programmer, or adds the programmer to what the step holds.
+    pub fn store_step(&mut self, scene: SceneId, id: StepId, merge: bool) -> Result<(), String> {
+        let stored = self.stored_programmer()?;
+        let mut look = Look::default();
+        if merge {
+            look = std::mem::take(&mut self.step_mut(scene, id)?.look);
+            for used in stored.presets {
+                self.link(&mut look, used);
+            }
+            for (fixture, values) in stored.values {
+                look.values.entry(fixture).or_default().extend(values);
+            }
+            for effect in stored.effects {
+                look.add_effect(effect);
+            }
+        } else {
+            look.clone_from(&stored);
+        }
+        self.step_mut(scene, id)?.look = look;
+        Ok(())
+    }
+
+    fn stored_programmer(&self) -> Result<Look, String> {
+        if self.programmer.is_empty() {
+            return Err(EMPTY_PROGRAMMER.into());
+        }
+        Ok(self.programmer.clone())
+    }
+
+    pub fn delete_step(&mut self, scene: SceneId, step: StepId) -> Result<(), String> {
+        self.scene_mut(scene)?.steps.retain(|s| s.id != step);
+        Ok(())
+    }
+
+    pub fn move_step(&mut self, scene: SceneId, step: StepId, to: usize) -> Result<(), String> {
+        let steps = &mut self.scene_mut(scene)?.steps;
+        let from = steps.iter().position(|s| s.id == step);
+        let step = steps.remove(from.ok_or("That step is no longer in the scene.")?);
+        steps.insert(to.min(steps.len()), step);
+        Ok(())
+    }
+
+    /// Puts a step in the programmer, to change it there and store it again.
+    pub fn load_step(&mut self, scene: SceneId, step: StepId) -> Result<(), String> {
+        self.programmer = self.step_mut(scene, step)?.look.clone();
+        Ok(())
+    }
+}
+
+/// 0 becomes the next free number. Any other number must already exist.
+fn number(id: u32, mut used: impl Iterator<Item = u32>, what: &str) -> Result<u32, String> {
+    if id == 0 {
+        Ok(next_id(used))
+    } else if used.any(|other| other == id) {
+        Ok(id)
+    } else {
+        Err(format!("That {what} is no longer in the project."))
+    }
+}
+
+fn upsert<T>(items: &mut Vec<T>, item: T, id: impl Fn(&T) -> u32) {
+    match items.iter_mut().find(|other| id(other) == id(&item)) {
+        Some(old) => *old = item,
+        None => items.push(item),
+    }
+}

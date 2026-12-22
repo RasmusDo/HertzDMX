@@ -137,7 +137,12 @@ fn main() {
                         }
                         handle.emit("show-changed", &*snapshot)
                     }
-                    Event::Frame(frame) => handle.emit("live-frame", frame),
+                    Event::Frame(frame) => {
+                        if let Some(controls) = handle.try_state::<Controls>() {
+                            controls.live(&frame);
+                        }
+                        handle.emit("live-frame", frame)
+                    }
                 };
             });
             // Bad settings must not stop Hertz from opening. The output window shows the error.
