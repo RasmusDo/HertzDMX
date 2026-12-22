@@ -351,6 +351,19 @@ fn a_curve_travels_over_the_fixtures_in_the_order_they_were_picked() {
 }
 
 #[test]
+fn the_interface_hears_how_far_each_effect_is() {
+    let mut stage = Stage::dimmers(2);
+    stage.effect(json!({ "fixtures": [1], "kind": dimmer_curve(ramp(), ms(400)) }));
+    stage.effect(json!({ "fixtures": [2], "kind": {
+        "type": "colour", "colours": [[1, 0, 0], [0, 0, 1]], "delay": ms(100), "fade": ms(300),
+    } }));
+    stage.wait(200);
+    let frame = stage.frame();
+    let at: Vec<_> = frame.effects.iter().map(|e| (e.effect, e.cycles)).collect();
+    assert_eq!(at, [(1, 0.5), (2, 0.25)]);
+}
+
+#[test]
 fn speed_masters_scale_timed_effects_without_a_jump_and_leave_beats_alone() {
     let mut stage = Stage::dimmers(2);
     stage.send(

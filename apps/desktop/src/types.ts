@@ -324,6 +324,8 @@ export interface LiveFrame {
   /** Only outputs that are on, in the order of the settings. */
   outputs: OutputStatus[];
   scenes: LiveScene[];
+  /** Effects in the programmer. The fraction of `cycles` is how far the first light is into its round, before `phase.start`. */
+  effects: { effect: number; cycles: number }[];
   /** `beat` counts up, and its fraction is how far into the beat it is. */
   beats: { master: number; bpm: number; beat: number }[];
 }

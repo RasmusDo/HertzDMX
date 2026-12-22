@@ -73,8 +73,8 @@ export function applyLayout(name: LayoutName) {
     add("effects");
     add("stage", { referencePanel: "effects", direction: "below" }, { initialHeight: 290 });
     add("functions", { referencePanel: "stage", direction: "right" }, { initialWidth: width * 0.58 });
-    add("scenes", { referencePanel: "effects", direction: "right" }, { initialWidth: width * 0.62 });
-    add("scene", { referencePanel: "scenes", direction: "right" }, { initialWidth: width * 0.43 });
+    add("scenes", { referencePanel: "effects", direction: "right" }, { initialWidth: width * 0.55 });
+    add("scene", { referencePanel: "scenes", direction: "right" }, { initialWidth: width * 0.39 });
     add("presets", { referencePanel: "effects", direction: "within" });
     add("masters", { referencePanel: "scene", direction: "within" });
     api.getPanel("effects")?.api.setActive();

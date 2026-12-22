@@ -1,6 +1,6 @@
 use crate::clock::LiveBeat;
 use crate::playback::LiveScene;
-use crate::show::{Command, LiveFixture, Show, Snapshot};
+use crate::show::{Command, LiveEffect, LiveFixture, Show, Snapshot};
 use hertz_model::{DmxOutput, OutputHealth, Project, Universe, UNIVERSE_SIZE};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -34,6 +34,7 @@ pub struct LiveFrame {
     pub sources: BTreeMap<u16, String>,
     pub outputs: Vec<OutputStatus>,
     pub scenes: Vec<LiveScene>,
+    pub effects: Vec<LiveEffect>,
     pub beats: Vec<LiveBeat>,
 }
 
@@ -169,6 +170,7 @@ fn run(inbox: Receiver<Message>, events: Sender<Event>, preview_waiting: Arc<Ato
                 sources: sources.map(|(u, slots)| (*u, digits(slots))).collect(),
                 outputs: statuses.collect(),
                 scenes: rendered.scenes.clone(),
+                effects: rendered.effects.clone(),
                 beats: rendered.beats.clone(),
             }));
         }

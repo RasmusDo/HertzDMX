@@ -13,4 +13,4 @@ pub use clock::LiveBeat;
 pub use patch::{plan, Place, Planned};
 pub use playback::{LiveScene, Phase};
 pub use runtime::{Engine, Event, LiveFrame, OutputStatus};
-pub use show::{Command, LiveFixture, Rendered, Show, Snapshot};
+pub use show::{Command, LiveEffect, LiveFixture, Rendered, Show, Snapshot};
