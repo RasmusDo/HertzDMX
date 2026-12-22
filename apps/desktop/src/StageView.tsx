@@ -80,7 +80,7 @@ export function StageView() {
       context.clearRect(0, 0, width, height);
       const { scale, x: left, y: top } = view.current;
 
-      context.fillStyle = "#26282c";
+      context.fillStyle = "#4a4f59";
       for (let x = left % scale; x < width; x += scale) {
         for (let y = top % scale; y < height; y += scale) context.fillRect(x - 1, y - 1, 2, 2);
       }
@@ -88,7 +88,7 @@ export function StageView() {
       const { show, live, selection } = useApp.getState();
       const moving = drag.current?.kind === "move" ? drag.current : null;
       context.textAlign = "center";
-      context.font = "11px system-ui, sans-serif";
+      context.font = "12px system-ui, sans-serif";
       for (const fixture of show?.project.fixtures ?? []) {
         const selected = selection.includes(fixture.id);
         const x = left + (fixture.x + (moving && selected ? moving.dx : 0)) * scale;
@@ -98,11 +98,11 @@ export function StageView() {
         const radius = LAMP * scale;
 
         const tile = radius * 1.3;
-        context.fillStyle = selected ? "#16263f" : "#000";
+        context.fillStyle = selected ? "#28518c" : "#000";
         context.fillRect(x - tile, y - tile, tile * 2, tile * 2);
         if (selected) {
           context.lineWidth = 2;
-          context.strokeStyle = "#4a8df0";
+          context.strokeStyle = "#6aa8ff";
           context.strokeRect(x - tile, y - tile, tile * 2, tile * 2);
         }
 
@@ -127,7 +127,7 @@ export function StageView() {
         }
         context.globalAlpha = 1;
         context.lineWidth = 1.5;
-        context.strokeStyle = "#b9bec7";
+        context.strokeStyle = "#dfe3e8";
         context.stroke();
 
         if (state && state.pan !== null && state.tilt !== null) {
@@ -140,15 +140,15 @@ export function StageView() {
           context.stroke();
         }
         if (scale > 45) {
-          context.fillStyle = "#9a9fa8";
+          context.fillStyle = "#d6dae0";
           context.fillText(shorten(context, fixture.name, scale * 0.95), x, y + tile + 13);
         }
       }
 
       if (drag.current?.kind === "box") {
         const { startX, startY, x, y } = drag.current;
-        context.fillStyle = "rgb(74 141 240 / 0.12)";
-        context.strokeStyle = "#4a8df0";
+        context.fillStyle = "rgb(106 168 255 / 0.18)";
+        context.strokeStyle = "#6aa8ff";
         context.lineWidth = 1;
         context.fillRect(startX, startY, x - startX, y - startY);
         context.strokeRect(startX, startY, x - startX, y - startY);
