@@ -340,6 +340,33 @@ export interface Master {
   kind: { type: "group"; fixtures: number[]; groups: number[] } | { type: "speed" } | { type: "beat" };
 }
 
+/** Buttons and faders that the user placed on the touch screen. */
+export interface TouchPage {
+  /** 0 creates a new page. */
+  id: number;
+  name: string;
+  /** The last one is on top. */
+  items: TouchItem[];
+}
+
+/** In cells of a page that is 16 wide and 9 high. */
+export interface TouchItem {
+  id: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Empty shows the name of what it controls. */
+  label: string;
+  /** null uses the normal color. */
+  hue: number | null;
+  content:
+    /** A preset without lights is for the selected ones. */
+    | { type: "control"; action: Action; button: Mapping["button"] }
+    | { type: "stage" }
+    | { type: "text" };
+}
+
 /** What a running scene is doing. */
 export interface LiveScene {
   scene: number;
@@ -377,6 +404,7 @@ export interface Snapshot {
     media: MediaFile[];
     masters: Master[];
     palettes: Palette[];
+    touchPages: TouchPage[];
     presetFade: Time;
     controls: ControlMap;
   };
@@ -553,6 +581,8 @@ export type Command =
   | { type: "redo" }
   | { type: "savePalette"; palette: Palette }
   | { type: "deletePalette"; palette: number }
+  | { type: "saveTouchPage"; page: TouchPage; gesture?: number }
+  | { type: "deleteTouchPage"; page: number }
   | { type: "saveGroup"; group: Group }
   | { type: "deleteGroup"; group: number }
   | { type: "saveMaster"; master: Master }

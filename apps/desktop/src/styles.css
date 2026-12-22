@@ -48,7 +48,9 @@ td { font-variant-numeric: tabular-nums; }
 .app { height: 100vh; display: flex; flex-direction: column; }
 .app > .error { display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; background: #5a2530; }
 
-.top-bar { display: flex; align-items: center; min-height: 44px; gap: 2px; padding: 0 8px 0 4px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.top-bar { background: var(--panel); border-bottom: 1px solid var(--line); }
+.menu-row { display: flex; align-items: center; min-height: 30px; gap: 2px; padding: 2px 8px 0; }
+.tab-row { display: flex; align-items: center; min-height: 40px; gap: 2px; padding: 0 8px 0 4px; }
 .tabs { display: flex; align-self: stretch; margin-right: 10px; }
 .tabs button { padding: 2px 14px 0; background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; color: var(--quiet); font-size: 14px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 .tabs button:hover { color: var(--text); }
@@ -433,9 +435,56 @@ label.bar { display: flex; }
 /* Keeps Blackout and Stop all inside the smallest window. */
 @media (max-width: 1240px) {
   .tabs button { padding-inline: 9px; }
-  .top-bar .menu > button { padding-inline: 5px; }
   .top-bar .tempo { margin-right: 4px; }
   .top-bar .master input { width: 64px; }
   .top-bar .master output { display: none; }
   .live .tool { padding-inline: 5px; }
 }
+
+/* The Touch tab: its pages along the top, then the overview or a page of the user's own. */
+.touch-tab { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.touch-tab > nav { padding: 6px 8px 2px; }
+.touch-tab > nav button { height: 34px; padding-inline: 16px; display: flex; align-items: center; gap: 6px; }
+.touch-page { flex: 1; min-width: 0; min-height: 0; position: relative; display: grid; grid-template: repeat(9, minmax(0, 1fr)) / repeat(16, minmax(0, 1fr)); padding: 4px; }
+.touch-page > .hint { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.touch-item { min-width: 0; min-height: 0; padding: 3px; }
+.touch-item > *, .touch-item > [inert] > * { height: 100%; }
+.touch-item .touch-stage { border: 1px solid var(--edge); border-radius: 6px; overflow: hidden; }
+.touch-press { position: relative; width: 100%; height: 100%; padding: 4px 8px; overflow: hidden; white-space: normal; overflow-wrap: anywhere; font-size: 15px; font-weight: 600; border-radius: 6px; border-bottom: 6px solid var(--swatch, var(--edge)); }
+.touch-press:not([style*="--swatch"]) { border-bottom: 1px solid var(--edge); }
+.touch-press.tinted:not([style*="--swatch"]) { border-color: hsl(var(--hue) 45% 52%); }
+.touch-press[style*="--swatch"]:hover { border-bottom-color: var(--swatch); }
+.touch-press.tinted { background: hsl(var(--hue) 38% 27%); }
+.touch-press.on { background: #1f5a3b; box-shadow: inset 0 0 0 3px var(--good); }
+.touch-press.on.danger { background: var(--bad); color: var(--on-accent); box-shadow: none; }
+.touch-press.lit { background: var(--accent); color: var(--on-accent); }
+.touch-press i { position: absolute; left: 0; bottom: 0; height: 6px; background: var(--good); }
+.touch-text { display: grid; place-items: center; text-align: center; font-size: 18px; font-weight: 600; overflow: hidden; }
+.touch-text[style] { color: hsl(var(--hue) 75% 76%); }
+.touch-level { padding: 6px; background: var(--panel); border: 1px solid var(--edge); border-radius: 6px; overflow: hidden; }
+.touch-level.tinted { background: hsl(var(--hue) 25% 20%); border-color: hsl(var(--hue) 45% 52%); }
+.touch-level .touch-fader { width: 100%; height: 100%; }
+.touch-level .touch-fader > div { min-height: 40px; }
+.touch-fader.disabled { opacity: 0.45; }
+.touch-fader.disabled > div { cursor: default; }
+
+.touch-editor { flex: 1; min-height: 0; display: flex; gap: 4px; }
+.touch-page.editing { background: linear-gradient(to right, var(--line) 1px, transparent 1px) 0 0 / calc(100% / 16), linear-gradient(to bottom, var(--line) 1px, transparent 1px) 0 0 / 100% calc(100% / 9); background-origin: content-box; background-clip: content-box; }
+.editing .touch-item { position: relative; cursor: move; touch-action: none; outline: none; }
+.editing .touch-item > div { background: var(--bg); border-radius: 6px; }
+/* What waits for a selection or a running scene is only faint while the page is used. */
+.editing :is(button:disabled, .touch-fader.disabled) { opacity: 1; }
+.editing .touch-item.picked { z-index: 1; }
+.editing .touch-item.picked::after { content: ""; position: absolute; inset: 1px; border: 2px solid var(--accent); border-radius: 7px; pointer-events: none; }
+.editing .touch-item b { position: absolute; z-index: 2; right: -5px; bottom: -5px; width: 26px; height: 26px; border: 6px solid transparent; border-radius: 10px; background: var(--accent) padding-box; cursor: nwse-resize; touch-action: none; }
+.touch-tools { width: 300px; flex: none; margin: 4px; background: var(--panel); border: 1px solid var(--edge); border-radius: 6px; overflow-y: auto; }
+.touch-tools select, .touch-tools label input { width: 100%; }
+.touch-tools .bar { flex-wrap: nowrap; }
+.touch-tools .bar input { flex: 1; }
+.touch-tools > button { align-self: start; }
+.touch-add { display: flex; flex-wrap: wrap; gap: 5px; }
+.touch-add button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.touch-hues { display: flex; gap: 5px; }
+.touch-hues button { flex: 1; height: 28px; padding: 0; }
+.touch-hues button[style] { background: hsl(var(--hue) 45% 45%); }
+.touch-hues button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--text); }

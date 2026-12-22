@@ -85,36 +85,41 @@ function TopBar({ onOutputs, onDj, onBackups, onAbout, onLayouts }: { onOutputs:
   const tab = useTab((s) => s.tab);
   return (
     <header className="top-bar">
-      <nav className="tabs" aria-label="Tabs">
-        {TABS.map(([id, label, title], i) => (
-          <button key={id} aria-current={tab === id ? "page" : undefined} title={`${title} (${MOD}${i + 1})`} onClick={() => openTab(id)}>{label}</button>
-        ))}
-      </nav>
-      <Menu label="File" items={[
-        { label: "New", shortcut: `${MOD}N`, run: () => void newProject() },
-        { label: "Open", shortcut: `${MOD}O`, run: () => void openProject() },
-        { label: "Save", shortcut: `${MOD}S`, run: () => void saveProject() },
-        { label: "Save as", shortcut: `${MOD}Shift+S`, run: () => void saveProject(true) },
-        { label: "Restore a backup", run: onBackups },
-        { label: "DMX output settings", run: onOutputs },
-        { label: "DJ sync settings", run: onDj },
-      ]} />
-      <Menu label="Edit" items={[
-        { label: "Undo", shortcut: `${MOD}Z`, disabled: !show?.canUndo, run: () => send({ type: "undo" }) },
-        { label: "Redo", shortcut: `${MOD}Y`, disabled: !show?.canRedo, run: () => send({ type: "redo" }) },
-        { label: "Select all lights", shortcut: `${MOD}A`, run: selectAll },
-        { label: show?.lowlight ? "Highlight without dimming the others" : "Highlight and dim the others", run: () => send({ type: "setLowlight", on: !show?.lowlight }) },
-        { label: "Delete selected lights", shortcut: "Delete", disabled: !selection.length, run: () => send({ type: "unpatch", fixtures: selection }) },
-      ]} />
-      <Menu label="Layout" items={[
-        ...(Object.keys(LAYOUTS) as LayoutName[]).map((name) => ({ label: name, run: () => applyLayout(name) })),
-        ...Object.keys(ownLayouts()).map((name) => ({ label: name, run: () => void attempt(async () => openLayout(name)) })),
-        { label: "Save or delete layouts", disabled: tab === "touch", run: onLayouts },
-      ]} />
-      <Menu label="Window" items={(Object.keys(PANELS) as PanelId[]).map((id) => ({ label: PANELS[id], run: () => showPanel(id) }))} />
-      <Menu label="Help" items={[{ label: "About Hertz", run: onAbout }]} />
-      <span className="project-name">{fileName(path)}{show?.unsaved && " (unsaved)"}</span>
-      {show && tab !== "touch" && <Live show={show} onDj={onDj} />}
+      <div className="menu-row">
+        <Menu label="File" items={[
+          { label: "New", shortcut: `${MOD}N`, run: () => void newProject() },
+          { label: "Open", shortcut: `${MOD}O`, run: () => void openProject() },
+          { label: "Save", shortcut: `${MOD}S`, run: () => void saveProject() },
+          { label: "Save as", shortcut: `${MOD}Shift+S`, run: () => void saveProject(true) },
+          { label: "Restore a backup", run: onBackups },
+          { label: "DMX output settings", run: onOutputs },
+          { label: "DJ sync settings", run: onDj },
+        ]} />
+        <Menu label="Edit" items={[
+          { label: "Undo", shortcut: `${MOD}Z`, disabled: !show?.canUndo, run: () => send({ type: "undo" }) },
+          { label: "Redo", shortcut: `${MOD}Y`, disabled: !show?.canRedo, run: () => send({ type: "redo" }) },
+          { label: "Select all lights", shortcut: `${MOD}A`, run: selectAll },
+          { label: show?.lowlight ? "Highlight without dimming the others" : "Highlight and dim the others", run: () => send({ type: "setLowlight", on: !show?.lowlight }) },
+          { label: "Delete selected lights", shortcut: "Delete", disabled: !selection.length, run: () => send({ type: "unpatch", fixtures: selection }) },
+        ]} />
+        <Menu label="Layout" items={[
+          ...(Object.keys(LAYOUTS) as LayoutName[]).map((name) => ({ label: name, run: () => applyLayout(name) })),
+          ...Object.keys(ownLayouts()).map((name) => ({ label: name, run: () => void attempt(async () => openLayout(name)) })),
+          { label: "Save or delete layouts", disabled: tab === "touch", run: onLayouts },
+        ]} />
+        <Menu label="Window" items={(Object.keys(PANELS) as PanelId[]).map((id) => ({ label: PANELS[id], run: () => showPanel(id) }))} />
+        <Menu label="Help" items={[{ label: "About Hertz", run: onAbout }]} />
+        <span className="project-name">{fileName(path)}{show?.unsaved && " (unsaved)"}</span>
+      </div>
+      <div className="tab-row">
+        <nav className="tabs" aria-label="Tabs">
+          {TABS.map(([id, label, title], i) => (
+            <button key={id} aria-current={tab === id ? "page" : undefined} title={`${title} (${MOD}${i + 1})`} onClick={() => openTab(id)}>{label}</button>
+          ))}
+        </nav>
+        <span className="space" />
+        {show && tab !== "touch" && <Live show={show} onDj={onDj} />}
+      </div>
     </header>
   );
 }
