@@ -172,7 +172,7 @@ function Panel({ step }: { step?: StepPlace }) {
     const like = pattern ? undefined : first;
     if (!like) return save(effect);
     const { direction } = seenPattern(like);
-    save({ ...effect, zones: like.zones, pattern: like.pattern, phase: { ...effect.phase, spread: like.phase.spread }, ...(direction === "random" ? travel(effect, { direction }, lights.length, bpm) : {}) });
+    save({ ...effect, zones: like.zones, pattern: like.pattern, phase: { ...effect.phase, spread: like.phase.spread }, ...(direction === "random" ? travel(effect, { direction }, unitsOf({ ...effect, zones: like.zones }), bpm) : {}) });
   };
   const remove = (effect: Effect) => send({ type: "deleteEffect", effect: effect.id, step });
 
