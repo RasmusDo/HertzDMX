@@ -146,3 +146,44 @@ fieldset { border: 0; padding: 0; display: grid; grid-template-columns: auto 110
 .check input { width: auto; }
 dialog footer { display: flex; gap: 8px; }
 dialog footer span { flex: 1; }
+
+.controls h3 { font-size: 12px; margin-top: 8px; }
+.controls td > * { margin-right: 6px; vertical-align: middle; }
+.controls td .check, .controls .check { display: inline-flex; color: var(--text); }
+.controls select, .controls .bar input { width: auto; }
+.controls .percent { width: 48px; padding-inline: 4px; text-align: center; }
+.controls [aria-pressed="true"] { background: var(--accent); color: #06142b; }
+.bar { display: flex; align-items: center; gap: 8px; }
+
+.bar { flex-wrap: wrap; }
+.panel h3 { font-size: 12px; margin-top: 4px; }
+input.number { width: 52px; padding-inline: 6px; }
+.time { display: inline-flex; gap: 2px; }
+.time select { width: auto; padding-inline: 4px; }
+.panel .check { display: inline-flex; color: var(--text); }
+[aria-pressed="true"] { background: #3a3d42; }
+
+.scene-list { list-style: none; padding: 0; }
+.scene-list li { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 4px; }
+.scene-list .selected { background: #1d2f4d; }
+.scene-list button { padding: 4px 6px; display: grid; }
+.scene-list .name { flex: 1; text-align: left; background: none; border: 0; overflow: hidden; text-overflow: ellipsis; }
+.scene-list .running { background: var(--good); color: #04210f; }
+.scene table input:not([type="checkbox"]):not(.number) { width: 90px; }
+.scene td > * { vertical-align: middle; }
+.scene td button { padding: 3px 6px; margin-right: 3px; }
+.scene .active { background: linear-gradient(to right, #1c4a30 var(--level), #1b2a21 var(--level)); }
+
+.templates { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.templates .hint { width: 60px; }
+.effect { display: grid; gap: 8px; padding: 8px; background: var(--raised); border-radius: 4px; }
+.effect button, .effect input, .effect select { background: var(--panel); }
+.swatches input { width: 34px; height: 26px; padding: 2px; }
+.spread { display: flex; align-items: center; gap: 8px; }
+.spread input { flex: 1; padding: 0; accent-color: var(--accent); }
+
+.tempo { display: flex; align-items: center; gap: 6px; margin-right: 10px; }
+.tempo label { display: flex; align-items: center; gap: 4px; }
+.tempo input { width: 50px; text-align: center; }
+.tempo .lit { background: var(--accent); color: #06142b; }
+.stage-tools input { width: 120px; }

@@ -1,4 +1,5 @@
 import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { Groups } from "./Groups";
 import { select, send, useApp } from "./store";
 import type { Fixture } from "./types";
 
@@ -190,6 +191,7 @@ export function StageView() {
       {empty && <p className="hint">Lights you add appear here.</p>}
       <div className="stage-tools">
         <button onClick={() => select(useApp.getState().show?.project.fixtures.map((f) => f.id) ?? [])}>All</button>
+        <Groups />
         <button onClick={() => { view.current = { ...START }; }}>Reset view</button>
       </div>
     </div>

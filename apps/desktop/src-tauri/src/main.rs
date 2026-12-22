@@ -4,7 +4,7 @@ mod control;
 
 use hertz_control::Controls;
 use hertz_engine::{Command, Engine, Event, Snapshot};
-use hertz_model::{DmxOutput, FixtureProfile, Project};
+use hertz_model::{DmxOutput, EffectTemplate, FixtureProfile, Project};
 use hertz_output::{ArtNetConfig, ArtNetOutput};
 use serde::{de::DeserializeOwned, Serialize};
 use std::fs;
@@ -25,6 +25,11 @@ fn snapshot(engine: State<Engine>) -> Result<Snapshot, String> {
 #[tauri::command]
 fn fixture_library() -> Vec<FixtureProfile> {
     hertz_fixtures::builtin()
+}
+
+#[tauri::command]
+fn effect_templates() -> Vec<EffectTemplate> {
+    hertz_model::effect_templates()
 }
 
 #[tauri::command(async)]
@@ -158,6 +163,7 @@ fn main() {
             apply,
             snapshot,
             fixture_library,
+            effect_templates,
             new_project,
             open_project,
             save_project,
