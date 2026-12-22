@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
-import { following, PROTOCOLS, summarize, withProtocol } from "./outputs";
-import type { OutputConfig, OutputStatus } from "./types";
+import { following, PROTOCOLS, summarize, toDevice, withProtocol } from "./outputs";
+import type { ArtNetConfig, OutputStatus } from "./types";
 
-const artNet: OutputConfig = { enabled: false, universe: 3, protocol: "artNet", ip: "2.0.0.10", portAddress: 7 };
+const artNet: ArtNetConfig = { enabled: false, universe: 3, protocol: "artNet", ip: "2.0.0.10", portAddress: 7 };
 
 test("new universes continue from the last output and stop at 256", () => {
   expect(following([artNet], 2)).toEqual([
@@ -27,4 +27,14 @@ test("the summary shows the worst news first", () => {
   expect(summarize([output(1, "connecting"), output(2, "warning"), output(3, "error")]))
     .toEqual({ state: "error", text: "Output 3: is error" });
   expect(summarize([output(1, "warning"), output(2, "warning")]).text).toBe("Output 1: is warning (and 1 more)");
+});
+
+test("a found device sets the address and a universe that is still free", () => {
+  const device = { name: "Node", ip: "2.0.0.20", universes: [4, 5], reachable: true, problem: null };
+  const other = { ...artNet, ip: device.ip, portAddress: 4 };
+  expect(toDevice(artNet, device, [])).toEqual({ ...artNet, ip: "2.0.0.20", portAddress: 4 });
+  expect(toDevice({ ...artNet, portAddress: 5 }, device, []).portAddress).toBe(5);
+  expect(toDevice(artNet, device, [other]).portAddress).toBe(5);
+  expect(toDevice(artNet, device, [{ ...other, ip: "2.0.0.30" }]).portAddress).toBe(4);
+  expect(toDevice(artNet, { ...device, universes: [] }, []).portAddress).toBe(7);
 });

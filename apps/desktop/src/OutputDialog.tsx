@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { following, PROTOCOLS, withProtocol } from "./outputs";
+import { FindDevices } from "./FindDevices";
+import { following, PROTOCOLS, toDevice, withProtocol } from "./outputs";
 import { useApp } from "./store";
 import type { ArtNetConfig, NetworkInfo, OutputConfig, SacnConfig } from "./types";
 
@@ -28,13 +29,19 @@ export function OutputDialog({ onClose }: { onClose: () => void }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [networks, setNetworks] = useState<NetworkInfo[]>([]);
   const [count, setCount] = useState(1);
+  /** The row that a device is looked for. */
+  const [finding, setFinding] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
-    const fresh = [newRow(PROTOCOLS.artNet.blank)];
+    const first = newRow(PROTOCOLS.artNet.blank);
+    const fresh = [first];
     invoke<OutputConfig[]>("output_settings")
-      .then((saved) => setRows(saved.length ? asRunning(saved.map(newRow)) : fresh))
+      .then((saved) => {
+        setRows(saved.length ? asRunning(saved.map(newRow)) : fresh);
+        if (!saved.length) setFinding(first.key);
+      })
       .catch((reason) => { setError(String(reason)); setRows(fresh); });
     // Without the list, sACN can still use all networks.
     invoke<NetworkInfo[]>("output_networks").then(setNetworks).catch(() => {});
@@ -67,9 +74,16 @@ export function OutputDialog({ onClose }: { onClose: () => void }) {
         <div className="rows">
           {rows?.map((row, i) => (
             <fieldset key={row.key}>
-              <Fields config={row.config} networks={networks} onChange={(config) => change(i, config)} />
+              <Fields config={row.config} networks={networks} onChange={(config) => change(i, config)} onFind={() => setFinding(row.key)} />
               <button type="button" onClick={() => setRows(rows.filter((other) => other !== row))}>Remove</button>
               <Status row={row} />
+              {finding === row.key && row.config.protocol === "artNet" && (
+                <FindDevices onClose={() => setFinding(null)} onPick={(device) => {
+                  const others = configs.filter((config) => config !== row.config);
+                  if (row.config.protocol === "artNet") change(i, toDevice(row.config, device, others));
+                  setFinding(null);
+                }} />
+              )}
             </fieldset>
           ))}
         </div>
@@ -97,14 +111,14 @@ function Status({ row }: { row: Row }) {
   const message = useApp((s) => (running === null ? null : s.live?.outputs[running]?.message ?? null));
   return (
     <p className={`status ${state ?? ""}`}>
-      <i />{message ?? (config.enabled ? "Not saved yet" : "Off")}
+      <i />{message ?? (config.enabled ? "Not saved yet. Hertz uses it when you press Save." : "Off")}
     </p>
   );
 }
 
-interface FieldsProps<T> { config: T; networks: NetworkInfo[]; onChange: (config: OutputConfig) => void }
+interface FieldsProps<T> { config: T; networks: NetworkInfo[]; onChange: (config: OutputConfig) => void; onFind: () => void }
 
-function Fields({ config, networks, onChange }: FieldsProps<OutputConfig>) {
+function Fields({ config, networks, onChange, onFind }: FieldsProps<OutputConfig>) {
   return (
     <>
       <label className="check">
@@ -121,16 +135,17 @@ function Fields({ config, networks, onChange }: FieldsProps<OutputConfig>) {
       <Whole label="Show universe" min={1} max={256} value={config.universe}
         onChange={(universe) => onChange({ ...config, universe })} />
       {config.protocol === "artNet"
-        ? <ArtNetFields config={config} onChange={onChange} />
+        ? <ArtNetFields config={config} onChange={onChange} onFind={onFind} />
         : <SacnFields config={config} networks={networks} onChange={onChange} />}
     </>
   );
 }
 
-function ArtNetFields({ config, onChange }: Omit<FieldsProps<ArtNetConfig>, "networks">) {
+function ArtNetFields({ config, onChange, onFind }: Omit<FieldsProps<ArtNetConfig>, "networks">) {
   return (
     <>
       <Address value={config.ip} onChange={(ip) => onChange({ ...config, ip })} />
+      <button type="button" onClick={onFind}>Find devices</button>
       <Whole label="Art-Net universe" title="Net x 256 + subnet x 16 + universe, counted from 0" min={0} max={32767}
         value={config.portAddress} onChange={(portAddress) => onChange({ ...config, portAddress })} />
     </>
@@ -139,7 +154,7 @@ function ArtNetFields({ config, onChange }: Omit<FieldsProps<ArtNetConfig>, "net
 
 const DEVICE = "device";
 
-function SacnFields({ config, networks, onChange }: FieldsProps<SacnConfig>) {
+function SacnFields({ config, networks, onChange }: Omit<FieldsProps<SacnConfig>, "onFind">) {
   const { ip, network } = config;
   // A saved network stays in the list while it is unplugged.
   const missing = network !== null && !networks.some((n) => n.address === network);

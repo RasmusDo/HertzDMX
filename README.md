@@ -73,9 +73,11 @@ With **Looks in the show**, Hertz places the looks you added before, with your c
 
 1. Connect the device and the computer to the same network.
 2. Set the device to receive Art-Net and send DMX. On a PKNIGHT CR011R that is the "Artnet -> dmx" mode in its menu.
-3. Read the IP address, subnet and universe from the device. Your computer needs an address in the same range.
-4. In Hertz, choose **DMX output** and enter the IP address and the Art-Net universe. Art-Net counts universes
-   from 0. If the device has a subnet setting, the number is subnet x 16 + universe.
+3. In Hertz, choose **DMX output** and press **Find devices**. Press **Use** next to your device, then **Save**. Hertz sends
+   no DMX to it before that.
+
+If your device is not in the list, enter its IP address and Art-Net universe yourself. The computer needs an address in the
+same range. Art-Net counts universes from 0. If the device has a subnet setting, the number is subnet x 16 + universe.
 
 The status under each output shows whether the device answers, and warns when it is set to another universe. If
 Windows asks whether Hertz may use the network, allow it. On a Mac, allow Hertz under **Privacy & Security > Local

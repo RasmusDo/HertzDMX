@@ -182,6 +182,7 @@ fn main() {
             outputs::output_settings,
             outputs::set_output_settings,
             outputs::output_networks,
+            outputs::find_devices,
             fixtures::library_problems,
             fixtures::library_search,
             fixtures::library_profile,

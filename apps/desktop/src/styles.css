@@ -130,6 +130,7 @@ td { font-variant-numeric: tabular-nums; }
 
 .status-bar { display: flex; align-items: center; gap: 16px; padding: 2px 10px; background: var(--panel); color: var(--quiet); }
 .status-bar button { background: none; border: 0; padding: 0; color: inherit; }
+.status-bar > :not(.status, .space) { flex: none; }
 .status-bar .status span { overflow: hidden; text-overflow: ellipsis; }
 .status { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--quiet); }
 .status i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
@@ -263,6 +264,12 @@ dialog form { display: grid; gap: 14px; }
 .outputs fieldset .check { flex: none; }
 .outputs fieldset .status { flex-basis: 100%; }
 .outputs footer input { width: 64px; }
+.found { flex-basis: 100%; display: grid; gap: 8px; padding: 10px; background: var(--field); border: 1px solid var(--line); border-radius: var(--round); }
+.found ul { list-style: none; padding: 0; }
+.found li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+.found li > div { flex: 1; display: grid; }
+.found small { color: var(--quiet); font-size: inherit; }
+.found .problem { color: var(--warn); }
 .check { display: flex; align-items: center; gap: 6px; height: 28px; }
 .check input { width: auto; }
 dialog footer { display: flex; gap: 8px; }

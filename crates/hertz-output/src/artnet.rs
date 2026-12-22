@@ -1,6 +1,9 @@
 //! Art-Net output, and asking Art-Net devices whether they are there.
 
-use crate::network::{alive, explain, is_this_computer, lock, send, shared, Network, TICK};
+use crate::network::{
+    alive, explain, is_this_computer, lock, networks, send, shared, Network, TICK,
+};
+use crate::search::outside;
 use hertz_model::{DmxOutput, OutputHealth, OutputState, Universe};
 use socket2::{Domain, Protocol, Socket, Type};
 use std::collections::BTreeMap;
@@ -29,10 +32,12 @@ const LOST_AFTER: Duration = Duration::from_secs(10);
 
 /// An Art-Net device that at least one output sends to.
 pub struct Device {
-    ip: Ipv4Addr,
+    pub ip: Ipv4Addr,
     since: Instant,
     asked: AtomicBool,
     answer: Mutex<Option<Answer>>,
+    /// Advice, if the address is on none of this computer's networks.
+    outside: Mutex<Option<String>>,
     /// Packet counters per universe. They outlive an output, because a device ignores packets that
     /// seem to be older than the last one.
     sequences: Mutex<BTreeMap<u16, Arc<AtomicU8>>>,
@@ -52,11 +57,17 @@ impl Device {
             since: now,
             asked: AtomicBool::new(false),
             answer: Mutex::default(),
+            outside: Mutex::default(),
             sequences: Mutex::default(),
         }
     }
 
-    fn heard(&self, reply: PollReply, now: Instant) {
+    pub fn heard(&self, reply: PollReply, searching: bool, now: Instant) {
+        // A search also gets answers from devices that DMX cannot reach. Only an answer to a
+        // question that was sent to the device itself proves that it can.
+        if searching && lock(&self.outside).is_some() {
+            return;
+        }
         let mut answer = lock(&self.answer);
         let answer = answer.get_or_insert_with(|| Answer {
             at: now,
@@ -81,6 +92,9 @@ impl Device {
                     OutputState::Connecting,
                     format!("Sending, and waiting for {ip} to answer."),
                 );
+            }
+            if let Some(advice) = &*lock(&self.outside) {
+                return warning(format!("No answer from {ip}. {advice}"));
             }
             return warning(format!(
                 "No answer from {ip}. Check that the device is on, connected and set to this \
@@ -131,7 +145,8 @@ impl Poller {
             Ok((length, from)) => {
                 let device = devices.iter().find(|d| IpAddr::V4(d.ip) == from.ip());
                 if let (Some(device), Some(reply)) = (device, PollReply::read(&buffer[..length])) {
-                    device.heard(reply, Instant::now());
+                    let searching = network.searching.load(Ordering::Relaxed);
+                    device.heard(reply, searching, Instant::now());
                 }
             }
             // Windows reports a reset when a device is there but does not speak Art-Net.
@@ -161,7 +176,9 @@ impl Poller {
         network
             .hears_devices
             .store(self.socket.is_some(), Ordering::Relaxed);
+        let networks = networks().unwrap_or_default();
         for device in devices {
+            *lock(&device.outside) = outside(device.ip, &networks);
             device.asked.store(true, Ordering::Relaxed);
             if let Some(socket) = &self.socket {
                 // Asked directly instead of by broadcast, so that firewalls let the answer in.
@@ -262,7 +279,7 @@ fn art_dmx(sequence: u8, port_address: u16, data: &Universe) -> [u8; HEADER + 51
 }
 
 /// Asks for one answer, without diagnostics.
-fn art_poll() -> [u8; 14] {
+pub fn art_poll() -> [u8; 14] {
     let mut packet = [0; 14];
     start(&mut packet, OP_POLL);
     packet
@@ -275,15 +292,15 @@ fn start(packet: &mut [u8], op_code: u16) {
 }
 
 /// What a device says about itself in an ArtPollReply packet.
-#[derive(Debug, PartialEq)]
-struct PollReply {
-    name: String,
-    index: u8,
-    universes: Vec<u16>,
+#[derive(Debug, Clone, PartialEq)]
+pub struct PollReply {
+    pub name: String,
+    pub index: u8,
+    pub universes: Vec<u16>,
 }
 
 impl PollReply {
-    fn read(packet: &[u8]) -> Option<Self> {
+    pub fn read(packet: &[u8]) -> Option<Self> {
         // Older devices leave out the fields at the end.
         if packet.len() < 207
             || &packet[..8] != b"Art-Net\0"
@@ -317,11 +334,11 @@ impl PollReply {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     /// An answer from a device with one port.
-    fn reply(name: &str, port_type: u8, port_address: u16) -> Vec<u8> {
+    pub fn reply(name: &str, port_type: u8, port_address: u16) -> Vec<u8> {
         let mut packet = vec![0; 239];
         start(&mut packet, OP_POLL_REPLY);
         packet[26..26 + name.len()].copy_from_slice(name.as_bytes());
@@ -378,7 +395,7 @@ mod tests {
         assert_eq!(state(0, 5).0, OutputState::Warning);
 
         let hear = |packet: &[u8], seconds| {
-            device.heard(PollReply::read(packet).unwrap(), at(seconds));
+            device.heard(PollReply::read(packet).unwrap(), false, at(seconds));
         };
         hear(&reply("CR011R", 0x80, 3), 6);
         assert_eq!(
@@ -397,6 +414,16 @@ mod tests {
         let (lost, message) = state(3, 18);
         assert_eq!(lost, OutputState::Warning);
         assert!(message.contains("No answer from 2.0.0.10"), "{message}");
+        *lock(&device.outside) = Some("Wrong network.".into());
+        assert!(state(3, 18).1.ends_with("Wrong network."));
+        assert!(!state(3, 9).1.contains("Wrong network."));
+
+        // Its answer to a search does not mean that DMX arrives. Its answer through a router does.
+        let answer = PollReply::read(&reply("CR011R", 0x80, 3)).unwrap();
+        device.heard(answer.clone(), true, at(19));
+        assert_eq!(state(3, 20).0, OutputState::Warning);
+        device.heard(answer, false, at(19));
+        assert_eq!(state(3, 20).0, OutputState::Sending);
     }
 
     #[test]
@@ -406,7 +433,7 @@ mod tests {
         for (index, universe) in [(1, 0), (2, 1)] {
             let mut packet = reply("Node", 0x80, universe);
             packet[211] = index;
-            device.heard(PollReply::read(&packet).unwrap(), now);
+            device.heard(PollReply::read(&packet).unwrap(), false, now);
         }
         for universe in [0, 1] {
             assert_eq!(device.status(universe, now).state, OutputState::Sending);
