@@ -2,7 +2,8 @@
 
 use crate::show::{Command, State};
 use hertz_model::{
-    Fixture, FixtureId, FixtureProfile, Look, Orientation, Project, MAX_UNIVERSE, UNIVERSE_SIZE,
+    Fixture, FixtureId, FixtureProfile, LaserLimits, Look, Orientation, Project, MAX_UNIVERSE,
+    UNIVERSE_SIZE,
 };
 use serde::{Deserialize, Serialize};
 
@@ -73,7 +74,7 @@ pub fn plan(project: Project, command: Command) -> Result<Vec<Planned>, String> 
 impl State {
     pub fn patch(
         &mut self,
-        profile: FixtureProfile,
+        mut profile: FixtureProfile,
         mode: usize,
         name: &str,
         count: u16,
@@ -92,6 +93,9 @@ impl State {
         let fixtures = &self.project.fixtures;
         let first_id = fixtures.iter().map(|f| f.id).max().unwrap_or(0) + 1;
         let id = profile.id.clone();
+        if profile.is_laser() {
+            profile.start_dark();
+        }
         let name = if name.is_empty() { &profile.name } else { name }.to_owned();
         if !self.project.profiles.iter().any(|p| p.id == id) {
             self.project.profiles.push(profile);
@@ -110,8 +114,10 @@ impl State {
                 y: (slot / STAGE_COLUMNS) as f32,
                 orientation: Orientation::default(),
                 folder: String::new(),
+                limits: None,
             });
         }
+        self.project.limit_lasers();
         self.check()
     }
 
@@ -186,6 +192,23 @@ impl State {
         for id in ids {
             self.fixture_mut(*id)?.folder = folder.trim().into();
         }
+        Ok(())
+    }
+
+    /// Changes the limits of lasers. Without limits, a light is no longer treated as a laser, which
+    /// only works for lights that the library does not call one.
+    pub fn set_limits(
+        &mut self,
+        ids: &[FixtureId],
+        limits: Option<LaserLimits>,
+    ) -> Result<(), String> {
+        if limits.is_some_and(|limits| !limits.is_valid()) {
+            return Err("Those laser limits are not valid.".into());
+        }
+        for id in ids {
+            self.fixture_mut(*id)?.limits = limits;
+        }
+        self.project.limit_lasers();
         Ok(())
     }
 

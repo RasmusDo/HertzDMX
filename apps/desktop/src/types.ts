@@ -5,8 +5,8 @@ export type Attribute =
   | "red" | "green" | "blue" | "white" | "warmWhite" | "coldWhite" | "amber" | "uv" | "lime" | "indigo"
   | "addCyan" | "addMagenta" | "addYellow"
   | "cyan" | "magenta" | "yellow" | "colourTemperature" | "colourWheel" | "colourWheel2" | "colourPreset"
-  | "pan" | "tilt" | "panRotation" | "tiltRotation" | "panTiltSpeed"
-  | "zoom" | "focus" | "iris" | "frost"
+  | "pan" | "tilt" | "pan2" | "tilt2" | "panRotation" | "tiltRotation" | "panTiltSpeed"
+  | "zoom" | "zoom2" | "focus" | "iris" | "frost"
   | "gobo" | "gobo2" | "goboRotation" | "goboRotation2" | "prism" | "prismRotation"
   | "effect" | "effectSpeed" | "soundSensitivity" | "fog" | "control" | "unused"
   | `other${number}`;
@@ -31,6 +31,8 @@ export interface Range {
   /** "#rrggbb", two for a split colour. */
   colours?: string[];
   gobo?: string;
+  /** The light moves by itself here, so no limit on its size or position can hold. */
+  moves?: boolean;
 }
 
 export interface Channel {
@@ -108,6 +110,20 @@ export interface Fixture {
   orientation: Orientation;
   /** Where it is listed. Empty is the top of the list. */
   folder: string;
+  /** Only lasers have limits. */
+  limits?: LaserLimits;
+}
+
+/** Values from 0 to 1 as they are sent to the laser, after its orientation. */
+export interface LaserLimits {
+  size: number;
+  sizeDirection: "unknown" | "higherIsLarger" | "higherIsSmaller";
+  brightness: number;
+  /** Lowest and highest. */
+  pan: [number, number];
+  tilt: [number, number];
+  /** Allows programs and movements of the laser itself, which ignore the size and the area. */
+  programs: boolean;
 }
 
 export interface Orientation { invertPan: boolean; invertTilt: boolean; swap: boolean }
@@ -391,6 +407,8 @@ export interface Snapshot {
   conflicts: number[];
   grandMaster: number;
   blackout: boolean;
+  /** Whether lasers may give light. Off whenever a show opens. */
+  lasers: boolean;
   highlight: number[];
   lowlight: boolean;
   canUndo: boolean;
@@ -534,6 +552,7 @@ export type Command =
   | ({ type: "readdressAll"; fixtures: number[] } & Place)
   | { type: "rename"; fixtures: number[]; name: string }
   | { type: "setMode"; fixtures: number[]; mode: number }
+  | { type: "setLimits"; fixtures: number[]; limits: LaserLimits | null }
   | { type: "setOrientation"; fixtures: number[]; orientation: Orientation }
   | { type: "moveAddresses"; fixtures: number[]; by: number }
   | { type: "setFolder"; fixtures: number[]; folder: string }
@@ -545,6 +564,7 @@ export type Command =
   | { type: "setEach"; values: [fixture: number, values: Values][]; gesture: number }
   | { type: "clearProgrammer" }
   | { type: "setGrandMaster"; value: number }
+  | { type: "setLasers"; on: boolean }
   | { type: "setBlackout"; on: boolean }
   | { type: "setHighlight"; fixtures: number[] }
   | { type: "setLowlight"; on: boolean }

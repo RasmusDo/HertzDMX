@@ -1,5 +1,6 @@
 import { Eraser, Moon, OctagonX, Timer, Waves } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
+import { LaserSwitch } from "./LaserSwitch";
 import { applyPreset, swatch } from "./Presets";
 import { SceneBoard } from "./SceneBoard";
 import { placeOf, speedAt } from "./speedFader";
@@ -76,6 +77,7 @@ function Faders({ show }: { show: Snapshot }) {
       <div className="touch-keys">
         <button className={lit ? "lit" : ""} disabled={following} title={following ? "The tempo follows the DJ" : undefined} onPointerDown={() => send({ type: "tapTempo" })}
           onKeyDown={(e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) send({ type: "tapTempo" }); }}><Timer size={18} />{following ? "DJ" : "Tap"} {bpm}</button>
+        <LaserSwitch className="" size={18} />
         <button className="stop" aria-pressed={show.blackout} onClick={() => send({ type: "setBlackout", on: !show.blackout })}><Moon size={18} />Blackout</button>
         <button onClick={() => send({ type: "stopAll" })}><OctagonX size={18} />Stop all</button>
       </div>

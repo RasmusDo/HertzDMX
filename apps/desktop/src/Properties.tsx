@@ -1,9 +1,11 @@
+import { ask } from "@tauri-apps/plugin-dialog";
 import { type FormEvent, useState } from "react";
 import { controlsOf } from "./attributes";
 import { FolderField, TextField } from "./fields";
+import { LaserLimits } from "./LaserLimits";
 import { Plan } from "./Plan";
-import { send, useApp } from "./store";
-import type { Command, Fixture, Orientation } from "./types";
+import { send, showError, useApp } from "./store";
+import type { Command, Fixture, LaserLimits as Limits, Orientation } from "./types";
 
 function Readdress({ fixtures }: { fixtures: Fixture[] }) {
   const first = fixtures[0]!;
@@ -46,6 +48,17 @@ function Readdress({ fixtures }: { fixtures: Fixture[] }) {
   );
 }
 
+/** The same as the engine gives to a new laser. */
+const NEW_LIMITS: Limits = { size: 0.5, sizeDirection: "unknown", brightness: 0.5, pan: [0.25, 0.75], tilt: [0.25, 0.75], programs: false };
+
+async function treatAsLaser(fixtures: Fixture[], laser: boolean) {
+  const sure = laser || await ask("It loses its limits and lights up at once if the show has it on, even while the lasers are cut. Only do this if it is not a laser.", {
+    title: "Stop treating it as a laser?", kind: "warning", okLabel: "Not a laser", cancelLabel: "Keep as laser",
+  });
+  if (!sure) return;
+  for (const f of fixtures) if (!!f.limits !== laser) send({ type: "setLimits", fixtures: [f.id], limits: laser ? NEW_LIMITS : null });
+}
+
 const TURNS: [keyof Orientation, string][] = [["invertPan", "Invert pan"], ["invertTilt", "Invert tilt"], ["swap", "Swap pan and tilt"]];
 
 export function Properties() {
@@ -63,6 +76,9 @@ export function Properties() {
     const own = show.project.profiles.find((p) => p.id === f.profileId)?.modes[f.mode];
     return own && controlsOf(own).some((c) => c.attribute === "pan" || c.attribute === "tilt");
   });
+  const lasers = fixtures.filter((f) => f.limits);
+  const modeOf = (f: Fixture) => show.project.profiles.find((p) => p.id === f.profileId)?.modes[f.mode];
+  const alwaysLaser = fixtures.some((f) => show.project.profiles.find((p) => p.id === f.profileId)?.categories?.includes("Laser"));
   const labels = new Map(mode && controlsOf(mode).map((c) => [c.attribute, c.label]));
   return (
     <div className="panel">
@@ -97,6 +113,13 @@ export function Properties() {
           ))}
         </div>
       )}
+      {!alwaysLaser && (
+        <label className="check" title="Gives it limits, and keeps it off until you turn the lasers on">
+          <input type="checkbox" checked={lasers.length === fixtures.length}
+            onChange={(e) => void treatAsLaser(fixtures, e.target.checked).catch(showError)} />Treat as a laser
+        </label>
+      )}
+      {lasers.length > 0 && <LaserLimits lasers={lasers} modes={lasers.flatMap((f) => modeOf(f) ?? [])} />}
       {only && mode && (
         <table>
           <thead><tr><th>Address</th><th>Function</th></tr></thead>

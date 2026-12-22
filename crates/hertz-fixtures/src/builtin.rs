@@ -1,4 +1,4 @@
-//! Generic lights, for when the real one is not in the library.
+//! Generic lights for when the real one is not in the library, and lights that no library has.
 
 use crate::draft::set_safe_defaults;
 use hertz_model::{Attribute, Attribute::*, Channel, FixtureProfile, Mode};
@@ -15,6 +15,7 @@ pub fn builtin() -> Vec<FixtureProfile> {
             &[Dimmer, Red, Green, Blue, White, Strobe],
         ),
         moving_head(),
+        crate::shehds::laser_3w(),
     ]
 }
 
