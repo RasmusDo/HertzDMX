@@ -338,6 +338,7 @@ export type Command =
   | { type: "readdress"; fixture: number; universe: number; address: number }
   | { type: "moveFixtures"; fixtures: number[]; dx: number; dy: number }
   | { type: "setValues"; fixtures: number[]; values: Values; gesture: number }
+  | { type: "setEach"; values: [fixture: number, values: Values][]; gesture: number }
   | { type: "clearProgrammer" }
   | { type: "setGrandMaster"; value: number }
   | { type: "setBlackout"; on: boolean }

@@ -1,8 +1,9 @@
 import { ArrowDownToLine, ArrowUpToLine, Droplet, Lightbulb, List, type LucideIcon, Move, Palette, Settings2, Sun, Zap } from "lucide-react";
 import { type CSSProperties, type PointerEvent, type ReactNode, useRef, useState } from "react";
 import { type Category, choiceAt, type Control, controlsOf, middle } from "./attributes";
+import { evaluate } from "./expressions";
 import { programmed } from "./programmer";
-import { newGesture, send, useApp } from "./store";
+import { newGesture, send, showError, useApp } from "./store";
 import type { Attribute, Snapshot, Values } from "./types";
 
 const CATEGORIES: ["All" | Category, LucideIcon][] = [
@@ -16,7 +17,14 @@ const TINTS: Partial<Record<Attribute, string>> = {
   addCyan: "#1c93a3", addMagenta: "#b0379b", addYellow: "#a8921a", cyan: "#1c93a3", magenta: "#b0379b", yellow: "#a8921a",
 };
 
-interface Part { control: Control; values: number[]; touched: boolean }
+const TYPING = "0 to 255, 50%, 90° or +10. \"0 to 255\" spreads over the selected lights.";
+
+interface Part {
+  control: Control;
+  /** For each light that can do it, in the order they were picked. */
+  lights: { id: number; value: number; degrees?: [number, number] }[];
+  touched: boolean;
+}
 
 /** What the selected lights can do together, with the current value of each light that can do it. */
 function partsOf(show: Snapshot, selection: number[]): Map<Attribute, Part> {
@@ -30,10 +38,10 @@ function partsOf(show: Snapshot, selection: number[]): Map<Attribute, Part> {
       const touched = control.attribute in set;
       const part = parts.get(control.attribute);
       if (part) {
-        part.values.push(value);
+        part.lights.push({ id, value, degrees: control.degrees });
         part.touched ||= touched;
       } else {
-        parts.set(control.attribute, { control, values: [value], touched });
+        parts.set(control.attribute, { control, lights: [{ id, value, degrees: control.degrees }], touched });
       }
     }
   }
@@ -51,8 +59,8 @@ function Card({ label, icon: Icon, tint, touched, children }: {
   );
 }
 
-function Fader({ label, value, mixed, onChange }: {
-  label: string; value: number; mixed: boolean; onChange: (value: number, gesture: number) => void;
+function Fader({ label, value, mixed, onChange, onType }: {
+  label: string; value: number; mixed: boolean; onChange: (value: number, gesture: number) => void; onType: (text: string) => void;
 }) {
   // While dragging, the fader follows the hand instead of waiting for the engine to answer.
   const [dragged, setDragged] = useState<number | null>(null);
@@ -61,10 +69,7 @@ function Fader({ label, value, mixed, onChange }: {
   const gesture = useRef(0);
   const shown = Math.round((dragged ?? value) * 255);
   const commit = () => {
-    const number = Number(typed);
-    if (!cancelled.current && typed?.trim() && Number.isFinite(number)) {
-      onChange(Math.min(255, Math.max(0, number)) / 255, newGesture());
-    }
+    if (!cancelled.current && typed?.trim() && typed !== String(shown)) onType(typed);
     cancelled.current = false;
     setTyped(null);
   };
@@ -85,7 +90,7 @@ function Fader({ label, value, mixed, onChange }: {
         <button aria-label={`${label} full`} title="Full" onClick={() => onChange(1, newGesture())}><ArrowUpToLine size={14} /></button>
         <button aria-label={`${label} zero`} title="Zero" onClick={() => onChange(0, newGesture())}><ArrowDownToLine size={14} /></button>
       </div>
-      <input className="value" inputMode="numeric" aria-label={`${label} value`} value={typed ?? (mixed ? "mixed" : shown)}
+      <input className="value" title={TYPING} aria-label={`${label} value`} value={typed ?? (mixed ? "mixed" : shown)}
         onFocus={(e) => { setTyped(mixed ? "" : String(shown)); requestAnimationFrame(() => e.target.select()); }}
         onChange={(e) => setTyped(e.target.value)} onBlur={commit}
         onKeyDown={(e) => {
@@ -132,7 +137,7 @@ export function Functions() {
 
   const change = (values: Values, id: number) => send({ type: "setValues", fixtures: selection, values, gesture: id });
   const parts = show ? partsOf(show, selection) : new Map<Attribute, Part>();
-  const values = (a: Attribute) => parts.get(a)?.values ?? [];
+  const values = (a: Attribute) => parts.get(a)?.lights.map((light) => light.value) ?? [];
   const touched = (...list: Attribute[]) => list.some((a) => parts.get(a)?.touched);
   const shows = (c: Category) => category === "All" || category === c;
   const isPad = values("pan").length > 0 && values("tilt").length > 0;
@@ -142,7 +147,13 @@ export function Functions() {
     const all = values(attribute);
     return all[0] === undefined ? null : (
       <Fader key={`${attribute}/${selection.join()}`} label={label} value={all[0]} mixed={all.some((v) => v !== all[0])}
-        onChange={(value, id) => change({ [attribute]: value }, id)} />
+        onChange={(value, id) => change({ [attribute]: value }, id)}
+        onType={(text) => {
+          const { lights } = parts.get(attribute)!;
+          const typed = evaluate(text, lights);
+          if (!typed) return showError(`"${text}" is not a value. Type a number such as 128, 50% or +10, or a range such as 0 to 255.`);
+          send({ type: "setEach", values: lights.map(({ id }, i) => [id, { [attribute]: typed[i]! }]), gesture: newGesture() });
+        }} />
     );
   };
   const [red, green, blue, pan, tilt] = (["red", "green", "blue", "pan", "tilt"] as const).map((a) => values(a)[0]);
@@ -182,7 +193,8 @@ export function Functions() {
     </div>
   );
 
-  function renderCard({ control, values: all }: Part) {
+  function renderCard({ control, lights }: Part) {
+    const all = lights.map((light) => light.value);
     const { attribute, label, choices } = control;
     const [icon, tint] = LOOKS[control.category];
     const value = all[0] ?? control.default;

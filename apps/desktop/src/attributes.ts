@@ -11,6 +11,8 @@ export interface Control {
   default: number;
   /** Named parts of the channel to choose from, such as gobos. */
   choices: Range[];
+  /** Angle at 0 and at 1, for pan, tilt and zoom. */
+  degrees?: [number, number];
 }
 
 /** In the order of the cards. */
@@ -50,7 +52,7 @@ export function controlsOf(mode: Mode): Control[] {
       return;
     }
     const [category, label] = KNOWN[attribute] ?? ["Other", channel.label || attribute];
-    found.set(attribute, { attribute, label, category, default: value, choices });
+    found.set(attribute, { attribute, label, category, default: value, choices, degrees: channel.attribute === attribute ? channel.degrees : undefined });
   };
   const visit = (channel: Channel) => {
     if (channel.fine) return;

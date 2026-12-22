@@ -75,6 +75,11 @@ pub enum Command {
         /// Changes with the same gesture, such as one fader drag, are undone together.
         gesture: u64,
     },
+    /// Like `SetValues`, with different values for each fixture.
+    SetEach {
+        values: Vec<(FixtureId, Values)>,
+        gesture: u64,
+    },
     ClearProgrammer,
     SetGrandMaster {
         value: f32,
@@ -534,7 +539,9 @@ impl Show {
             Command::SyncBeat { master } => self.sync_beat(master)?,
             edit => {
                 let gesture = match &edit {
-                    Command::SetValues { gesture, .. } => Some(*gesture),
+                    Command::SetValues { gesture, .. } | Command::SetEach { gesture, .. } => {
+                        Some(*gesture)
+                    }
                     Command::SavePreset { gesture, .. } | Command::SaveEffect { gesture, .. } => {
                         *gesture
                     }
@@ -554,13 +561,11 @@ impl Show {
                     fixtures, values, ..
                 } = &edit
                 {
-                    // A value set by hand is there at once, even while a preset fades in.
-                    for fade in &mut self.fades {
-                        for (_, from) in
-                            fade.from.iter_mut().filter(|(id, _)| fixtures.contains(id))
-                        {
-                            from.retain(|attribute, _| !values.contains_key(attribute));
-                        }
+                    self.skip_fades(fixtures, values);
+                }
+                if let Command::SetEach { values, .. } = &edit {
+                    for (id, values) in values {
+                        self.skip_fades(&[*id].into(), values);
                     }
                 }
                 let mut next = self.state.clone();
@@ -691,6 +696,16 @@ impl Show {
         }
     }
 
+    /// A value set by hand is there at once, even while a preset fades in.
+    fn skip_fades(&mut self, fixtures: &BTreeSet<FixtureId>, values: &Values) {
+        for fade in &mut self.fades {
+            let from = fade.from.iter_mut().filter(|(id, _)| fixtures.contains(id));
+            for (_, from) in from {
+                from.retain(|attribute, _| !values.contains_key(attribute));
+            }
+        }
+    }
+
     /// What the show looks like before highlight and masters. Later layers win: defaults, scenes
     /// in the order they were started, then the programmer.
     fn compose(&self, with_fades: bool) -> Frame {
@@ -798,6 +813,17 @@ fn live(id: FixtureId, mode: &Mode, values: &Values, master: f32) -> LiveFixture
 }
 
 impl State {
+    fn set_values(&mut self, id: FixtureId, values: &Values) {
+        let fixture = self.project.fixture(id);
+        let Some(mode) = fixture.and_then(|f| self.project.mode_of(f)) else {
+            return;
+        };
+        for (attribute, value) in values.iter().filter(|(a, _)| mode.has(**a)) {
+            let own = self.programmer.values.entry(id).or_default();
+            own.insert(*attribute, value.clamp(0.0, 1.0));
+        }
+    }
+
     fn edit(&mut self, command: Command) -> Result<(), String> {
         match command {
             Command::Patch {
@@ -849,22 +875,12 @@ impl State {
                 fixtures, values, ..
             } => {
                 for id in fixtures {
-                    let Some(mode) = self
-                        .project
-                        .fixture(id)
-                        .and_then(|f| self.project.mode_of(f))
-                    else {
-                        continue;
-                    };
-                    for (attribute, value) in &values {
-                        if mode.has(*attribute) {
-                            self.programmer
-                                .values
-                                .entry(id)
-                                .or_default()
-                                .insert(*attribute, value.clamp(0.0, 1.0));
-                        }
-                    }
+                    self.set_values(id, &values);
+                }
+            }
+            Command::SetEach { values, .. } => {
+                for (id, values) in values {
+                    self.set_values(id, &values);
                 }
             }
             Command::ClearProgrammer => self.programmer = Look::default(),
