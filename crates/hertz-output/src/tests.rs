@@ -1,5 +1,6 @@
 use super::*;
-use hertz_model::OutputState;
+use hertz_engine::Engine;
+use hertz_model::{DmxOutput, OutputState};
 use std::net::{Ipv4Addr, UdpSocket};
 use std::time::Duration;
 
@@ -204,4 +205,103 @@ fn a_missing_network_is_reported() {
     let health = open[0].status();
     assert_eq!(health.state, OutputState::Error);
     assert!(health.message.contains("192.0.2.1"), "{}", health.message);
+}
+
+/// An engine with the 3W laser from Shehds on and a dimmer at full behind it.
+fn show_with_a_laser(outputs: Vec<Box<dyn DmxOutput>>) -> Engine {
+    let engine = Engine::start(|_| {});
+    let patch = |id: &str| {
+        let mut profiles = hertz_fixtures::builtin().into_iter();
+        serde_json::json!({
+            "type": "patch", "profile": profiles.find(|p| p.id == id).unwrap(), "mode": 0,
+            "name": "", "count": 1, "universe": 1, "address": null,
+        })
+    };
+    for command in [
+        patch("shehds/3w-rgb-laser"),
+        patch("generic/dimmer"),
+        serde_json::json!({
+            "type": "setEach", "gesture": 1,
+            "values": [[1, { "other1": 0.243 }], [2, { "dimmer": 1.0 }]],
+        }),
+        serde_json::json!({ "type": "setLasers", "on": true }),
+    ] {
+        engine
+            .apply(serde_json::from_value(command).unwrap())
+            .unwrap();
+    }
+    engine.set_outputs(outputs).unwrap();
+    engine
+}
+
+/// Channel 1 of the laser and the dimmer, from every frame until nothing arrives any more.
+fn laser_frames(socket: &UdpSocket, header: usize) -> Vec<(u8, u8)> {
+    std::iter::from_fn(|| receive(socket))
+        .filter(|packet| packet.len() == header + 512)
+        // The end of an sACN stream holds no values.
+        .filter(|packet| header == 18 || packet[112] & 0x40 == 0)
+        .map(|packet| (packet[header], packet[header + 12]))
+        .collect()
+}
+
+const LIT: (u8, u8) = (62, 255);
+const CUT: (u8, u8) = (0, 255);
+
+#[test]
+fn a_laser_is_turned_off_when_hertz_closes() {
+    for (config, header, repeats) in [(artnet(1, 0), 18, 5), (sacn(1, 1, Some(HERE)), 126, 3)] {
+        let (device, outputs) = device();
+        let engine = show_with_a_laser(outputs.open(&[config]).unwrap());
+        std::thread::sleep(Duration::from_millis(200));
+        engine.close_outputs().unwrap();
+        // Everything has been sent by now, so a program that ends here leaves the laser off.
+        drop(engine);
+        let frames = laser_frames(&device, header);
+        assert!(frames.contains(&LIT), "{frames:?}");
+        let end = &frames[frames.len() - repeats..];
+        assert!(end.iter().all(|frame| *frame == CUT), "{frames:?}");
+    }
+}
+
+#[test]
+fn a_laser_is_turned_off_when_its_output_goes_away_or_elsewhere() {
+    // Switched off, to another device universe, and to another universe of the show.
+    for next in [vec![], vec![artnet(1, 1)], vec![artnet(2, 0)]] {
+        let (device, outputs) = device();
+        let engine = show_with_a_laser(outputs.open(&[artnet(1, 0)]).unwrap());
+        std::thread::sleep(Duration::from_millis(200));
+        engine.set_outputs(outputs.open(&next).unwrap()).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        engine.close_outputs().unwrap();
+        let mut frames = Vec::new();
+        while let Some(packet) = receive(&device) {
+            // The universe of the device is in byte 14. Polls are shorter.
+            if packet.len() == 530 && packet[14] == 0 {
+                frames.push((packet[18], packet[30]));
+            }
+        }
+        let first = frames.iter().position(|f| *f == CUT).expect("never cut");
+        assert!(frames[..first].iter().all(|f| *f == LIT), "{frames:?}");
+        let cut = frames[first..].iter().take_while(|f| **f == CUT).count();
+        assert!(cut >= 5, "{next:?}: {frames:?}");
+        assert!(!frames[first..].contains(&LIT), "{next:?}: {frames:?}");
+    }
+}
+
+#[test]
+fn saving_the_same_outputs_does_not_disturb_a_laser() {
+    let (device, outputs) = device();
+    let engine = show_with_a_laser(outputs.open(&[artnet(1, 0)]).unwrap());
+    std::thread::sleep(Duration::from_millis(100));
+    let same = outputs.open(&[artnet(1, 0), artnet(2, 1)]).unwrap();
+    engine.set_outputs(same).unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    let mut seen = 0;
+    while seen < 12 {
+        let packet = receive(&device).unwrap();
+        if packet.len() == 530 && packet[14] == 0 {
+            assert_eq!((packet[18], packet[30]), LIT);
+            seen += 1;
+        }
+    }
 }

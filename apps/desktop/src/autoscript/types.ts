@@ -29,7 +29,32 @@ export interface Plan {
   groups: number;
   presets: number;
   palettes: number;
+  /** Looks that were added to the show before. */
+  inShow: Made[];
   leftOut: { fixture: number; reason: "cannotDim" | "laser" | "fog" | "notALight" }[];
+}
+
+export interface Song {
+  timeline: number;
+  /** How many bars a look stays on. */
+  bars: number;
+  /** Uses the looks that are in the show instead of new ones. */
+  inShow: boolean;
+  /** What the user chose for a part, by its place in the song. */
+  energies: Record<number, Energy>;
+}
+
+export interface Part {
+  startMs: number;
+  endMs: number;
+  energy: Energy;
+  /** How loud each bar is, from 0 to 1. */
+  levels: number[];
+}
+
+export interface Along {
+  parts: Part[];
+  clips: { startMs: number; endMs: number; scene: number }[];
 }
 
 export interface Preview {

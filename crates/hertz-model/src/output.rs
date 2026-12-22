@@ -4,6 +4,10 @@ use serde::{Deserialize, Serialize};
 /// Somewhere DMX can be sent. All methods run on the frame loop, so they must never block.
 pub trait DmxOutput: Send {
     fn label(&self) -> String;
+    /// Where the values go. Two outputs with the same target would disturb each other.
+    fn target(&self) -> String {
+        self.label()
+    }
     /// The show universe this output carries.
     fn universe(&self) -> u16;
     /// Sends one frame. Problems show up in `status`, because the next frame tries again anyway.

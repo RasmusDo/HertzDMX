@@ -829,3 +829,40 @@ fn finished_looks_are_added_together_or_not_at_all() {
     stage.send(json!({ "type": "undo" }));
     assert_eq!(*stage.show.project(), before);
 }
+
+#[test]
+fn a_new_tempo_keeps_a_colour_effect_on_its_step() {
+    let mut stage = Stage::new(&["rgb"]);
+    // At 120 BPM, a step takes one beat of 500 ms plus 100 ms.
+    let colours = json!([
+        [0, 0, 0],
+        [0.2, 0, 0],
+        [0.4, 0, 0],
+        [0.6, 0, 0],
+        [0.8, 0, 0],
+        [1, 0, 0]
+    ]);
+    stage.effect(json!({
+        "id": 0, "fixtures": [1], "kind": {
+            "type": "colour", "colours": colours, "delay": beats(1.0), "fade": ms(100),
+        },
+    }));
+    let tempo = |bpm: u32| json!({ "type": "setTempo", "bpm": bpm });
+    // Halfway through step 4 of the 17th round.
+    stage.wait(600 * (16 * 6 + 3) + 300);
+    let before = stage.frame().effects[0].cycles;
+    assert!((before * 6.0 - 99.5).abs() < 0.001, "{before}");
+    assert_eq!(stage.dmx::<1>(), [153]);
+    for bpm in [60, 174, 90] {
+        stage.send(tempo(bpm));
+        let after = stage.frame().effects[0].cycles;
+        assert!((after - before).abs() < 1e-9, "{before} became {after}");
+        assert_eq!(stage.dmx::<1>(), [153]);
+    }
+    stage.send(tempo(60));
+    // From here a step takes 1100 ms.
+    stage.wait(550);
+    assert_eq!(stage.dmx::<1>(), [204]);
+    stage.wait(1100);
+    assert_eq!(stage.dmx::<1>(), [255]);
+}

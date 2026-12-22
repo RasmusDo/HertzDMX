@@ -23,3 +23,20 @@
 .autoscript .added { padding: 6px 8px; background: #24432f; border-radius: 4px; }
 .autoscript .looks { grid-area: looks; display: grid; gap: 6px; align-content: start; }
 .autoscript .looks section > div { display: flex; flex-wrap: wrap; gap: 4px; }
+
+/* Leaves room for the button below the song. */
+.result:has(.music) .stage-preview { height: clamp(150px, 24vh, 320px); }
+.music { display: grid; gap: 4px; }
+.music .parts, .music .placed { position: relative; background: #0c0d0f; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.music .parts { height: 60px; }
+.music .placed { height: 24px; }
+.music .parts button, .music .placed button { position: absolute; top: 0; bottom: 0; padding: 0; border: 0; border-left: 1px solid #0c0d0f; border-radius: 0; background: none; }
+.music .parts button { display: flex; align-items: flex-end; }
+.music .parts button[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: -2px; z-index: 1; }
+.music .parts i { flex: 1; background: var(--energy); }
+.music .placed button { padding: 0 4px; background: color-mix(in srgb, var(--energy) 35%, #0c0d0f); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+.music .placed button[aria-pressed="true"] { background: color-mix(in srgb, var(--energy) 75%, #0c0d0f); }
+.music .calm { --energy: #4d8fd6; }
+.music .groove { --energy: #45a869; }
+.music .peak { --energy: #e08a3c; }
+.music .strobe { --energy: #c9ccd1; }

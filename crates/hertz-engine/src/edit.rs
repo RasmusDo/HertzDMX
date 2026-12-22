@@ -2,10 +2,10 @@
 
 use crate::show::State;
 use hertz_model::{
-    next_id, Attribute, Effect, EffectId, FixtureId, Group, GroupId, Look, Master, MasterId,
+    next_id, Attribute, Clip, Effect, EffectId, FixtureId, Group, GroupId, Look, Master, MasterId,
     MasterKind, Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Scene, SceneId,
-    SceneSettings, Shared, Step, StepId, StepTiming, TouchContent, TouchPage, TouchPageId, Values,
-    MAIN_MASTER,
+    SceneSettings, Shared, Step, StepId, StepTiming, TimelineId, TouchContent, TouchPage,
+    TouchPageId, Values, MAIN_MASTER,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,6 +27,16 @@ impl NewLooks {
             && self.presets.is_empty()
             && self.scenes.is_empty()
     }
+}
+
+/// Clips for a new lane at the top of a timeline. They get their lane and their numbers when they
+/// are added.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewLane {
+    pub timeline: TimelineId,
+    pub name: String,
+    pub clips: Vec<Clip>,
 }
 
 const EMPTY_PROGRAMMER: &str = "The programmer is empty. Set some values or start an effect first.";

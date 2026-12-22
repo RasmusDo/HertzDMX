@@ -27,44 +27,48 @@ impl Masters {
 /// How often the first fixture has gone round since the effect started, before `phase.start`.
 pub fn cycles(effect: &Effect, clocks: &Clocks, origin: &Origin, masters: Masters) -> f64 {
     let (beat, speed) = masters.of(effect);
-    let (length, colours) = match &effect.kind {
+    let (parts, colours) = match &effect.kind {
         EffectKind::Colour {
             colours,
             delay,
             fade,
-        } => (
-            colour_step(*delay, *fade, clocks, beat).1,
-            colours.len().max(1) as f64,
-        ),
+        } => ([*delay, *fade], colours.len().max(1) as f64),
         EffectKind::Curve { duration, .. } | EffectKind::Position { duration, .. } => {
-            (*duration, 1.0)
+            ([*duration, Time::Ms(0.0)], 1.0)
         }
     };
-    let steps = match length {
-        Time::Ms(ms) if ms > 0.0 => origin.ms(clocks, speed) / f64::from(ms),
-        Time::Beats(beats) if beats > 0.0 => origin.beats(clocks, beat) / f64::from(beats),
-        _ => 0.0,
+    let (mut beats, mut ms) = (0.0, 0.0);
+    for part in parts {
+        match part {
+            Time::Beats(length) => beats += f64::from(length.max(0.0)),
+            Time::Ms(length) => ms += f64::from(length.max(0.0)),
+        }
+    }
+    let follows_beat = parts.iter().any(|part| matches!(part, Time::Beats(_)));
+    let steps = if beats + ms == 0.0 {
+        0.0
+    } else if follows_beat {
+        origin.steps(clocks, beat, beats, ms)
+    } else {
+        origin.ms(clocks, speed) / ms
     };
     steps / colours
 }
 
-/// The part of a step that holds its colour, and the length of the whole step.
-fn colour_step(delay: Time, fade: Time, clocks: &Clocks, beat: MasterId) -> (f32, Time) {
+/// The part of a step that holds its colour.
+fn hold(delay: Time, fade: Time, clocks: &Clocks, beat: MasterId) -> f32 {
     // Milliseconds become beats when only one of the two follows the beat.
-    match (delay, fade) {
-        (Time::Ms(hold), Time::Ms(change)) => {
-            let (hold, change) = (hold.max(0.0), change.max(0.0));
-            (hold / (hold + change), Time::Ms(hold + change))
-        }
+    let (hold, change) = match (delay, fade) {
+        (Time::Ms(hold), Time::Ms(change)) => (hold.max(0.0), change.max(0.0)),
         (hold, change) => {
             let beats = |time| match time {
                 Time::Ms(ms) => ms.max(0.0) * clocks.beats_per_ms(beat) as f32,
                 Time::Beats(beats) => beats.max(0.0),
             };
-            let (hold, change) = (beats(hold), beats(change));
-            (hold / (hold + change), Time::Beats(hold + change))
+            (beats(hold), beats(change))
         }
-    }
+    };
+    hold / (hold + change)
 }
 
 pub fn apply(
@@ -90,7 +94,7 @@ pub fn apply(
             if colours.is_empty() {
                 return;
             }
-            let (hold, _) = colour_step(*delay, *fade, clocks, masters.of(effect).0);
+            let hold = hold(*delay, *fade, clocks, masters.of(effect).0);
             for (i, id) in fixtures.iter().enumerate() {
                 let at = wrap(cycles - behind(i)) * colours.len() as f32;
                 let index = (at as usize).min(colours.len() - 1);

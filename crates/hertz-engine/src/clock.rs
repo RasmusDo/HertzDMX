@@ -25,6 +25,8 @@ struct Beat {
     bpm: f32,
     /// Beats since the master was created.
     position: f64,
+    /// Every earlier tempo and the position where it ended, oldest first.
+    past: Vec<(f64, f32)>,
     taps: VecDeque<Duration>,
     /// Goes faster or slower than `bpm` for a moment, to catch up with an outside beat.
     steer: f64,
@@ -39,6 +41,7 @@ impl Default for Beat {
         Self {
             bpm: START_BPM,
             position: 0.0,
+            past: Vec::new(),
             taps: VecDeque::new(),
             steer: 1.0,
             scale: 1.0,
@@ -50,8 +53,39 @@ impl Default for Beat {
 impl Beat {
     /// Beats per millisecond, with the steering.
     fn pace(&self) -> f64 {
-        f64::from(self.bpm) / 60_000.0 * self.steer
+        beats_per_ms(self.bpm) * self.steer
     }
+
+    fn set_bpm(&mut self, bpm: f32) {
+        let lasted = |(end, _): &(f64, f32)| *end < self.position;
+        // A tempo that nothing ran on, such as while dragging a slider, leaves no trace.
+        if bpm != self.bpm && self.past.last().map_or(self.position > 0.0, lasted) {
+            self.past.push((self.position, self.bpm));
+        }
+        self.bpm = bpm;
+    }
+
+    /// How many steps of `beats` plus `ms` fit between `from` and now. Each beat counts at the
+    /// tempo it had, so a new tempo changes the steps to come and not the ones before.
+    fn steps(&self, from: f64, beats: f64, ms: f64) -> f64 {
+        if ms == 0.0 {
+            return (self.position - from) / beats;
+        }
+        let count = |length: f64, bpm: f32| length / (beats + ms * beats_per_ms(bpm));
+        let (mut to, mut bpm, mut steps) = (self.position, self.bpm, 0.0);
+        for (end, earlier) in self.past.iter().rev() {
+            if *end <= from {
+                break;
+            }
+            steps += count(to - end, bpm);
+            (to, bpm) = (*end, *earlier);
+        }
+        steps + count(to - from, bpm)
+    }
+}
+
+fn beats_per_ms(bpm: f32) -> f64 {
+    f64::from(bpm) / 60_000.0
 }
 
 #[derive(Debug, Clone)]
@@ -103,7 +137,7 @@ impl Clocks {
     pub fn at(ms: f64, bpm: f32) -> Self {
         let beat = Beat {
             bpm,
-            position: ms * f64::from(bpm) / 60_000.0,
+            position: ms * beats_per_ms(bpm),
             ..Beat::default()
         };
         let speed = Speed {
@@ -161,7 +195,7 @@ impl Clocks {
     }
 
     pub fn beats_per_ms(&self, id: MasterId) -> f64 {
-        f64::from(self.beat(id).bpm) / 60_000.0
+        beats_per_ms(self.beat(id).bpm)
     }
 
     /// How fast the position really moves, which differs while the tempo catches up with a DJ.
@@ -185,7 +219,7 @@ impl Clocks {
         while outside.bpm * scale > *BPM.end() && scale > *SCALE.start() {
             scale /= 2.0;
         }
-        beat.bpm = (outside.bpm * scale).clamp(*BPM.start(), *BPM.end());
+        beat.set_bpm((outside.bpm * scale).clamp(*BPM.start(), *BPM.end()));
         let behind = outside.bar * f64::from(scale) - beat.position;
         let behind = behind - behind.round();
         beat.steer += (behind * STEERING).clamp(-MAX_STEERING, MAX_STEERING);
@@ -220,7 +254,8 @@ impl Clocks {
         if !bpm.is_finite() {
             return Err("The tempo must be a number.".into());
         }
-        self.free_beat_mut(id)?.bpm = bpm.clamp(*BPM.start(), *BPM.end());
+        let bpm = bpm.clamp(*BPM.start(), *BPM.end());
+        self.free_beat_mut(id)?.set_bpm(bpm);
         Ok(())
     }
 
@@ -316,8 +351,10 @@ pub struct Origin {
 }
 
 impl Origin {
-    pub fn beats(&self, clocks: &Clocks, id: MasterId) -> f64 {
-        clocks.beat_position(id) - self.beats.get(&id).copied().unwrap_or(0.0)
+    /// Steps of `beats` plus `ms` since the start. A new tempo never makes this jump.
+    pub fn steps(&self, clocks: &Clocks, id: MasterId, beats: f64, ms: f64) -> f64 {
+        let from = self.beats.get(&id).copied().unwrap_or(0.0);
+        clocks.beat(id).steps(from, beats, ms)
     }
 
     pub fn ms(&self, clocks: &Clocks, id: MasterId) -> f64 {

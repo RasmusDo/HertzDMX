@@ -1453,6 +1453,8 @@ dependencies = [
 name = "hertz-output"
 version = "0.1.0"
 dependencies = [
+ "hertz-engine",
+ "hertz-fixtures",
  "hertz-model",
  "if-addrs",
  "serde",

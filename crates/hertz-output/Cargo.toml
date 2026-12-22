@@ -13,4 +13,6 @@ socket2 = { version = "0.6", features = ["all"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 
 [dev-dependencies]
+hertz-engine.workspace = true
+hertz-fixtures.workspace = true
 serde_json.workspace = true
