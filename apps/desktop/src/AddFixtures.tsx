@@ -5,7 +5,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { openContextMenu } from "./ContextMenu";
 import { Plan } from "./Plan";
 import { ShareSearch } from "./ShareSearch";
-import { send, showError } from "./store";
+import { send, showError, useApp } from "./store";
 import type { Command, FixtureProfile, FixtureSummary, Imported } from "./types";
 
 export const channels = (modes: FixtureSummary["modes"]) => {
@@ -16,6 +16,8 @@ export const channels = (modes: FixtureSummary["modes"]) => {
 export function AddFixtures() {
   const [source, setSource] = useState<"library" | "share">("library");
   const [picked, setPicked] = useState<FixtureSummary | null>(null);
+  /** Changes when a light was adjusted, to show it as it is now. */
+  const [version, setVersion] = useState(0);
   const pick = (fixture: FixtureSummary | null) => {
     setPicked(fixture);
     setSource("library");
@@ -26,13 +28,13 @@ export function AddFixtures() {
         <button aria-pressed={source === "library"} onClick={() => setSource("library")}>Library</button>
         <button aria-pressed={source === "share"} onClick={() => setSource("share")}>GDTF Share</button>
       </div>
-      {source === "share" ? <ShareSearch onDownloaded={pick} /> : <LibrarySearch picked={picked} onPick={pick} />}
-      {source === "library" && <PatchForm key={picked?.id} fixture={picked} />}
+      {source === "share" ? <ShareSearch onDownloaded={pick} /> : <LibrarySearch adjusted={version} picked={picked} onPick={pick} />}
+      {source === "library" && <PatchForm key={`${picked?.id}/${version}`} fixture={picked} onAdjusted={(fixture) => { setPicked(fixture); setVersion((v) => v + 1); }} />}
     </div>
   );
 }
 
-function LibrarySearch({ picked, onPick }: { picked: FixtureSummary | null; onPick: (fixture: FixtureSummary | null) => void }) {
+function LibrarySearch({ adjusted, picked, onPick }: { adjusted: number; picked: FixtureSummary | null; onPick: (fixture: FixtureSummary | null) => void }) {
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<FixtureSummary[] | null>(null);
   const [message, setMessage] = useState("");
@@ -42,7 +44,7 @@ function LibrarySearch({ picked, onPick }: { picked: FixtureSummary | null; onPi
     let current = true;
     invoke<FixtureSummary[]>("library_search", { query }).then((result) => { if (current) setFound(result); }, showError);
     return () => { current = false; };
-  }, [query, version]);
+  }, [query, version, adjusted]);
 
   const importFiles = async () => {
     const paths = await open({ multiple: true, filters: [{ name: "Fixtures", extensions: ["gdtf", "json", "zip"] }] });
@@ -87,7 +89,7 @@ function LibrarySearch({ picked, onPick }: { picked: FixtureSummary | null; onPi
           }}>
             <button aria-pressed={picked?.id === f.id} onClick={() => onPick(f)}>
               <span>{f.name}</span>
-              <small>{f.manufacturer}, {channels(f.modes)}</small>
+              <small>{f.manufacturer}, {channels(f.modes)}{f.id.startsWith("custom/") && ", adjusted by you"}</small>
             </button>
             {f.own && <button aria-label={`Delete ${f.name}`} title="Delete from the library" onClick={() => void remove(f).catch(showError)}><Trash2 size={12} /></button>}
           </li>
@@ -98,7 +100,7 @@ function LibrarySearch({ picked, onPick }: { picked: FixtureSummary | null; onPi
   );
 }
 
-function PatchForm({ fixture }: { fixture: FixtureSummary | null }) {
+function PatchForm({ fixture, onAdjusted }: { fixture: FixtureSummary | null; onAdjusted: (fixture: FixtureSummary) => void }) {
   const [mode, setMode] = useState(0);
   const [name, setName] = useState("");
   const [count, setCount] = useState(1);
@@ -115,6 +117,12 @@ function PatchForm({ fixture }: { fixture: FixtureSummary | null }) {
   const command: Command | null = profile && count && universe
     ? { type: "patch", profile, mode, name, count, universe, address: address ? Number(address) : null, gap, overflow } : null;
 
+  const adjust = () => profile && useApp.setState({
+    adjusting: {
+      profile, mode, light: null,
+      onSaved: ({ id, manufacturer, name, modes }) => onAdjusted({ ...fixture!, id, manufacturer, name, own: true, modes: modes.map((m) => ({ name: m.name, channels: m.channels.length })) }),
+    },
+  });
   const add = (event: FormEvent) => {
     event.preventDefault();
     if (!command) return;
@@ -158,6 +166,9 @@ function PatchForm({ fixture }: { fixture: FixtureSummary | null }) {
         </>
       )}
       <button className="primary wide" disabled={!command}>Add to patch</button>
+      {profile && !profile.categories?.includes("Laser") && (
+        <button type="button" className="wide" title="Change what the channels do and where the zones are" onClick={adjust}>Adjust channels and zones</button>
+      )}
       <Plan command={command} />
     </form>
   );

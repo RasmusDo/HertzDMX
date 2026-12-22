@@ -142,8 +142,34 @@ fn tell_lamps_from_filters(drafts: &mut [Draft]) {
     }
 }
 
+/// A file can describe hue and saturation as brightness. The dimmer must not turn them.
+fn tell_hue_from_dimmer(drafts: &mut [Draft]) {
+    let is_hue = |draft: &&Draft| {
+        let label = draft.channel.label.to_lowercase();
+        let mut words = label.split(|c: char| !c.is_alphabetic());
+        draft.channel.attribute == Attribute::Dimmer
+            && words.any(|word| word == "hue" || word == "saturation")
+    };
+    let keys = drafts.iter().filter(is_hue).map(|d| d.key.clone());
+    let keys: BTreeSet<_> = keys.collect();
+    // The fine bytes have no name, only the same key.
+    for draft in drafts.iter_mut().filter(|d| keys.contains(&d.key)) {
+        let levels = draft.channel.ranges.iter_mut();
+        let levels = levels.filter_map(|r| r.level.as_mut());
+        for attribute in levels
+            .map(|level| &mut level.attribute)
+            .chain([&mut draft.channel.attribute])
+        {
+            if *attribute == Attribute::Dimmer {
+                *attribute = OTHER;
+            }
+        }
+    }
+}
+
 pub fn finish(name: String, mut drafts: Vec<Draft>, pixels: Vec<Pixel>) -> Mode {
     tell_lamps_from_filters(&mut drafts);
+    tell_hue_from_dimmer(&mut drafts);
     let mut names = Names::default();
     for draft in &mut drafts {
         names.apply(draft);
@@ -174,39 +200,8 @@ pub fn finish(name: String, mut drafts: Vec<Draft>, pixels: Vec<Pixel>) -> Mode 
         channels,
         pixels,
     };
-    set_safe_defaults(&mut mode);
+    mode.set_safe_defaults();
     mode
-}
-
-/// A light must stay dark when it is patched, and show light when its dimmer is raised.
-pub fn set_safe_defaults(mode: &mut Mode) {
-    use Attribute::*;
-    let white: &[Attribute] = if mode.has(Red) && mode.has(Green) && mode.has(Blue) {
-        &[Red, Green, Blue]
-    } else if [White, WarmWhite, ColdWhite].iter().any(|a| mode.has(*a)) {
-        &[White, WarmWhite, ColdWhite]
-    } else {
-        &[
-            Red, Green, Blue, Amber, Uv, Lime, Indigo, AddCyan, AddMagenta, AddYellow,
-        ]
-    };
-    let behind_dimmer = white.iter().all(|a| mode.is_dimmed(*a)) && mode.has(Dimmer);
-    let set = |channel: &mut Channel| {
-        let attribute = channel.attribute;
-        if attribute == Dimmer {
-            channel.default = 0.0;
-        } else if attribute == Shutter {
-            channel.default = 1.0;
-        } else if attribute.is_colour() {
-            channel.default = f32::from(behind_dimmer && white.contains(&attribute));
-        }
-    };
-    for channel in &mut mode.channels {
-        set(channel);
-        for alternative in &mut channel.alternatives {
-            set(&mut alternative.channel);
-        }
-    }
 }
 
 /// Middle of a range as a position from 0.0 to 1.0.

@@ -81,6 +81,16 @@ pub fn library_import(fixtures: State<Fixtures>, paths: Vec<PathBuf>) -> Importe
     all
 }
 
+/// Saves an adjusted version of a fixture, and returns it as it should be used from now on.
+#[tauri::command(async)]
+pub fn library_adjust(
+    fixtures: State<Fixtures>,
+    old: FixtureProfile,
+    new: FixtureProfile,
+) -> Result<FixtureProfile, String> {
+    fixtures.library().adjust(&old, new).map_err(library_error)
+}
+
 #[tauri::command(async)]
 pub fn library_delete(fixtures: State<Fixtures>, id: String) -> Result<(), String> {
     fixtures.library().delete(&id).map_err(library_error)

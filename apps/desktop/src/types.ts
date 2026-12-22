@@ -71,6 +71,16 @@ export interface Pixel {
   apart?: boolean;
 }
 
+/** Shows a changed mode on one real light without saving it. */
+export interface Trial {
+  fixture: number;
+  mode: Mode;
+  /** Lights up one zone, from 1, or everything with 0. Without it, dimmers are open and colors are off. */
+  zone: number | null;
+  /** Channels by their place in the mode, with a value from 0 to 255. */
+  levels: [slot: number, level: number][];
+}
+
 export interface FixtureProfile {
   id: string;
   manufacturer: string;
@@ -664,6 +674,7 @@ export type Command =
   | ({ type: "readdressAll"; fixtures: number[] } & Place)
   | { type: "rename"; fixtures: number[]; name: string }
   | { type: "setMode"; fixtures: number[]; mode: number }
+  | { type: "adjust"; from: string; profile: FixtureProfile }
   | { type: "setLimits"; fixtures: number[]; limits: LaserLimits | null }
   | { type: "setOrientation"; fixtures: number[]; orientation: Orientation }
   | { type: "moveAddresses"; fixtures: number[]; by: number }
@@ -680,6 +691,7 @@ export type Command =
   | { type: "setLasers"; on: boolean }
   | { type: "setBlackout"; on: boolean }
   | { type: "setHighlight"; fixtures: number[] }
+  | { type: "setTrial"; trial: Trial | null }
   | { type: "setLowlight"; on: boolean }
   | { type: "setControls"; controls: ControlMap }
   | { type: "undo" }

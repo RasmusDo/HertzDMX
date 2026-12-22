@@ -1,7 +1,7 @@
 //! Runs scenes: which step is on, how far its fade or wait has come, and what comes next.
 
 use crate::clock::{Clocks, Origin, Passed};
-use crate::effects::Masters;
+use crate::effects::{Casts, Masters};
 use crate::layers::{cover, crossfade, mark, render_look, Frame, Source, Sources};
 use hertz_model::{
     Attribute, FixtureId, Project, Scene, SceneId, Step, StepId, Time, Wait, MAIN_MASTER,
@@ -276,6 +276,7 @@ impl Player {
         frame: &mut Frame,
         sources: &mut Sources,
         project: &Project,
+        casts: &Casts,
         clocks: &Clocks,
         starts: Range<u64>,
     ) {
@@ -293,7 +294,7 @@ impl Player {
                 let look = match find(scene, voice.step) {
                     Some((_, step)) => {
                         let origin = |_| &voice.origin;
-                        render_look(&step.look, frame, project, clocks, masters, origin)
+                        render_look(&step.look, frame, project, casts, clocks, masters, origin)
                     }
                     None => Frame::new(),
                 };

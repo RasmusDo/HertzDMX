@@ -133,6 +133,9 @@ export function Properties() {
           </tbody>
         </table>
       )}
+      {profile && !alwaysLaser && !lasers.length && (
+        <button title="Change what the channels do and where the zones are" onClick={() => useApp.setState({ adjusting: { profile, mode: first.mode, light: first.id } })}>Adjust channels and zones</button>
+      )}
       <button onClick={() => send({ type: "unpatch", fixtures: selection })}>Delete {only ? "light" : `${fixtures.length} lights`}</button>
     </div>
   );

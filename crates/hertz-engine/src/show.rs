@@ -1,11 +1,12 @@
 use crate::clock::{Clocks, LiveBeat, Origin, Passed};
 use crate::edit::{put, NewLane, NewLooks, ScenePlace};
-use crate::effects::{cycles, places, Masters};
+use crate::effects::{cycles, places, Casts, Masters};
 use crate::lasers::LaserSlots;
 use crate::layers::{blend, cover, mark, render_look, EffectKey, Frame, Layer, Source, Sources};
 use crate::patch::Place;
 use crate::playback::{LiveScene, Player, Reach};
 use crate::timeline::{LiveTimeline, Timelines};
+use crate::trial::Trial;
 use hertz_model::{
     fixture_of, is_among, next_id, zone_id, zone_of, Attribute, Channel, Clip, ClipId, ControlMap,
     Effect, EffectId, EffectKind, Fixture, FixtureId, FixtureProfile, Group, GroupId, Lane, LaneId,
@@ -67,6 +68,12 @@ pub enum Command {
     SetMode {
         fixtures: Vec<FixtureId>,
         mode: usize,
+    },
+    /// Gives every light with the profile `from` a changed version of it. The new one can have
+    /// another ID, and has to use the same channels.
+    Adjust {
+        from: String,
+        profile: Box<FixtureProfile>,
     },
     SetOrientation {
         fixtures: Vec<FixtureId>,
@@ -130,6 +137,10 @@ pub enum Command {
     /// Shows these fixtures at full white without changing the show.
     SetHighlight {
         fixtures: BTreeSet<FixtureId>,
+    },
+    /// Tries channels on one light without changing the show, until this comes without a trial.
+    SetTrial {
+        trial: Option<Box<Trial>>,
     },
     /// Dims every fixture that is not highlighted, while others are.
     SetLowlight {
@@ -563,10 +574,12 @@ struct LiveFade {
 pub struct Show {
     state: State,
     saved: Project,
+    casts: Casts,
     grand_master: f32,
     blackout: bool,
     lasers: bool,
     highlight: BTreeSet<FixtureId>,
+    trial: Option<Box<Trial>>,
     lowlight: bool,
     undo: Vec<State>,
     redo: Vec<State>,
@@ -595,6 +608,7 @@ impl Default for Show {
 impl Show {
     pub fn new(mut project: Project) -> Self {
         project.limit_lasers();
+        project.find_zones();
         let mut clocks = Clocks::default();
         clocks.sync_masters(&project);
         Self {
@@ -603,10 +617,12 @@ impl Show {
                 project,
                 programmer: Look::default(),
             },
+            casts: Casts::default(),
             grand_master: 1.0,
             blackout: false,
             lasers: false,
             highlight: BTreeSet::new(),
+            trial: None,
             lowlight: false,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -629,6 +645,7 @@ impl Show {
         let mut show = Self::new(project);
         show.saved = saved;
         show.saved.limit_lasers();
+        show.saved.find_zones();
         show.state.programmer = programmer;
         show.follow_state(Origin::default());
         show
@@ -642,7 +659,7 @@ impl Show {
         self.timelines.advance(&self.state.project, ms);
         let (project, clocks) = (&self.state.project, &self.clocks);
         self.player
-            .end_covered(|scene| reach_of_scene(project, clocks, scene));
+            .end_covered(|scene| reach_of_scene(project, &self.casts, clocks, scene));
         let beats_per_ms = self.clocks.pace(MAIN_MASTER);
         self.fades.retain_mut(|fade| {
             fade.passed.add(ms, beats_per_ms);
@@ -705,13 +722,20 @@ impl Show {
             Command::SetLasers { on } => self.lasers = on,
             Command::SetLimits { fixtures, limits } => self.set_limits(&fixtures, limits)?,
             Command::SetHighlight { fixtures } => self.highlight = fixtures,
+            Command::SetTrial { trial } => {
+                if let Some(trial) = &trial {
+                    trial.check(&self.state.project)?;
+                }
+                self.trial = trial;
+            }
             Command::SetLowlight { on } => self.lowlight = on,
             Command::Undo => {
                 let previous = self.undo.pop().ok_or("There is nothing to undo.")?;
                 if moves_a_laser(&self.state.project, &previous.project) {
                     self.lasers = false;
                 }
-                self.redo.push(std::mem::replace(&mut self.state, previous));
+                let undone = self.replace(previous);
+                self.redo.push(undone);
                 self.gesture = None;
                 self.fades.clear();
                 self.follow_state(self.timeline.clone());
@@ -721,7 +745,8 @@ impl Show {
                 if moves_a_laser(&self.state.project, &next.project) {
                     self.lasers = false;
                 }
-                self.undo.push(std::mem::replace(&mut self.state, next));
+                let redone = self.replace(next);
+                self.undo.push(redone);
                 self.gesture = None;
                 self.fades.clear();
                 self.follow_state(self.timeline.clone());
@@ -754,7 +779,12 @@ impl Show {
                 if self.blind {
                     // Nothing changes on stage.
                     let mut next = self.state.clone();
-                    next.let_go(&reach_of_scene(&next.project, &self.clocks, scene));
+                    next.let_go(&reach_of_scene(
+                        &next.project,
+                        &Casts::default(),
+                        &self.clocks,
+                        scene,
+                    ));
                     self.remember(next, None);
                 } else {
                     started = self.go(scene, step, false);
@@ -895,7 +925,12 @@ impl Show {
             return self.player.go(project, &self.clocks, id, step);
         }
         let mut next = self.state.clone();
-        next.let_go(&reach_of_scene(project, &self.clocks, id));
+        next.let_go(&reach_of_scene(
+            project,
+            &Casts::default(),
+            &self.clocks,
+            id,
+        ));
         if self.blind || next.programmer == self.state.programmer {
             self.player.go(project, &self.clocks, id, step)?;
             self.player.take_over(id);
@@ -922,10 +957,16 @@ impl Show {
         Ok(())
     }
 
+    /// The only way to change the state, so that nothing old is kept. Returns the state before.
+    fn replace(&mut self, next: State) -> State {
+        self.casts.forget();
+        std::mem::replace(&mut self.state, next)
+    }
+
     /// Puts a changed state in place, with the old one in the history.
     fn remember(&mut self, next: State, gesture: Option<u64>) {
         let same_gesture = gesture.is_some() && gesture == self.gesture;
-        let previous = std::mem::replace(&mut self.state, next);
+        let previous = self.replace(next);
         if !same_gesture {
             self.add_to_history(previous);
         }
@@ -1001,16 +1042,28 @@ impl Show {
     ) -> Result<(), String> {
         let mut next = self.state.clone();
         next.set_limits(fixtures, limits)?;
-        self.state = next;
+        self.replace(next);
         let project = &self.state.project;
         let changed = fixtures.iter().filter_map(|id| project.fixture(*id));
         for new in changed {
-            for state in self.undo.iter_mut().chain(&mut self.redo) {
-                let mut old = state.project.fixtures.iter_mut();
-                // A number can belong to another light in an older version.
-                let old = old.find(|f| f.id == new.id && f.profile_id == new.profile_id);
-                if let Some(old) = old {
-                    old.limits = new.limits;
+            for states in [&mut self.undo, &mut self.redo] {
+                let mut next = Some((new.profile_id.clone(), place_of(new)));
+                for state in states.iter_mut().rev() {
+                    let mut old = state.project.fixtures.iter_mut();
+                    let Some(old) = old.find(|f| f.id == new.id) else {
+                        next = None;
+                        continue;
+                    };
+                    // A number can belong to another light in an older version. It is still the same
+                    // one when it was adjusted, because that does not move it.
+                    next = next
+                        .filter(|(profile, place)| {
+                            *profile == old.profile_id || *place == place_of(old)
+                        })
+                        .map(|_| (old.profile_id.clone(), place_of(old)));
+                    if next.is_some() || old.profile_id == new.profile_id {
+                        old.limits = new.limits;
+                    }
                 }
             }
         }
@@ -1124,19 +1177,39 @@ impl Show {
         let mut next = 0;
         for (started, timeline) in self.timelines.running() {
             let earlier = next..started;
-            self.player
-                .render(&mut frame, &mut sources, project, clocks, earlier);
-            timeline.render(&mut frame, &mut sources, project);
+            self.player.render(
+                &mut frame,
+                &mut sources,
+                project,
+                &self.casts,
+                clocks,
+                earlier,
+            );
+            timeline.render(&mut frame, &mut sources, project, &self.casts);
             next = started;
         }
         let later = next..u64::MAX;
-        self.player
-            .render(&mut frame, &mut sources, project, clocks, later);
+        self.player.render(
+            &mut frame,
+            &mut sources,
+            project,
+            &self.casts,
+            clocks,
+            later,
+        );
         if !self.blind {
             let start = Origin::default();
             let origin = |key: EffectKey| self.origins.get(&key).unwrap_or(&start);
             let masters = Masters::default();
-            let look = render_look(programmer, &frame, project, &self.clocks, masters, origin);
+            let look = render_look(
+                programmer,
+                &frame,
+                project,
+                &self.casts,
+                &self.clocks,
+                masters,
+                origin,
+            );
             mark(&mut sources, &look, Source::Programmer);
             cover(&mut frame, look, 1.0);
         }
@@ -1162,12 +1235,12 @@ impl Show {
         effects
             .map(|effect| {
                 let origin = self.origins.get(&(None, effect.id)).unwrap_or(&start);
-                let cast = self.state.project.cast(effect);
+                let cast = self.casts.of(effect, &self.state.project);
                 let masters = Masters::default();
                 LiveEffect {
                     effect: effect.id,
                     cycles: cycles(effect, &self.clocks, origin, masters),
-                    places: places(effect, &cast, &self.clocks, origin, masters),
+                    places: places(effect, &cast.0, &self.clocks, origin, masters),
                 }
             })
             .collect()
@@ -1267,6 +1340,9 @@ impl Show {
                 let held = highlighted.then_some(Source::Held);
                 *slot = held.or(source).map_or(0, |source| source as u8);
             }
+        }
+        if let Some(trial) = &self.trial {
+            trial.render(&self.state.project, &masters, &mut rendered);
         }
         // Lasers go last, so that no other light on the same addresses can change them.
         for (universe, start, bytes) in lasers {
@@ -1380,14 +1456,22 @@ fn source_of(channel: &Channel, marks: Option<&BTreeMap<Attribute, Source>>) -> 
 }
 
 /// Everything that a scene sets in any of its steps, for each zone by itself.
-fn reach_of_scene(project: &Project, clocks: &Clocks, id: SceneId) -> Reach {
+fn reach_of_scene(project: &Project, casts: &Casts, clocks: &Clocks, id: SceneId) -> Reach {
     let steps = project.scene(id).map(|s| &s.steps[..]).unwrap_or_default();
     let resting = resting(project);
     let mut reach = Reach::new();
     let start = Origin::default();
     for step in steps {
         let masters = Masters::default();
-        let look = render_look(&step.look, &resting, project, clocks, masters, |_| &start);
+        let look = render_look(
+            &step.look,
+            &resting,
+            project,
+            casts,
+            clocks,
+            masters,
+            |_| &start,
+        );
         for (id, values) in look {
             reach.entry(id).or_default().extend(values.into_keys());
         }
@@ -1395,10 +1479,14 @@ fn reach_of_scene(project: &Project, clocks: &Clocks, id: SceneId) -> Reach {
     reach
 }
 
+fn place_of(fixture: &Fixture) -> (u16, u16, usize) {
+    (fixture.universe, fixture.address, fixture.mode)
+}
+
 /// True if a laser was removed, or got another address or mode. The real laser does not know that
 /// yet, so all of them go off until someone has looked.
 fn moves_a_laser(before: &Project, after: &Project) -> bool {
-    let place = |f: &Fixture| (f.universe, f.address, f.mode);
+    let place = place_of;
     before
         .fixtures
         .iter()
@@ -1499,6 +1587,7 @@ impl State {
             Command::ReaddressAll { fixtures, place } => self.readdress(&fixtures, place)?,
             Command::Rename { fixtures, name } => self.rename(&fixtures, &name)?,
             Command::SetMode { fixtures, mode } => self.set_mode(&fixtures, mode)?,
+            Command::Adjust { from, profile } => self.adjust(&from, *profile)?,
             Command::SetOrientation {
                 fixtures,
                 orientation,
@@ -1649,6 +1738,7 @@ impl State {
             Command::SetGrandMaster { .. }
             | Command::SetBlackout { .. }
             | Command::SetHighlight { .. }
+            | Command::SetTrial { .. }
             | Command::SetLowlight { .. }
             | Command::Undo
             | Command::Redo

@@ -365,6 +365,31 @@ impl FixtureProfile {
         }
     }
 
+    /// Makes a version of `old` that the user changed safe to use, with a light that stays dark until
+    /// its dimmer is raised. What did not change keeps its resting value.
+    pub fn settle_changes(&mut self, old: &Self) {
+        for (mode, old) in self.modes.iter_mut().zip(&old.modes) {
+            if mode.channels == old.channels && mode.pixels == old.pixels {
+                continue;
+            }
+            let before = mode.clone();
+            mode.set_safe_defaults();
+            let dimmers = |mode: &Mode| -> Vec<_> {
+                let channels = mode.channels.iter().enumerate();
+                let dimmers = channels.filter(|(_, c)| c.attribute == Attribute::Dimmer);
+                dimmers.map(|(slot, c)| (slot, c.pixel)).collect()
+            };
+            let same_dimmers = dimmers(mode) == dimmers(old);
+            for ((slot, channel), old) in before.channels.iter().enumerate().zip(&old.channels) {
+                let apart = channel.pixel.and_then(|p| mode.pixels.get(usize::from(p)));
+                let alone = same_dimmers || apart.is_some_and(|pixel| pixel.apart);
+                if alone && channel.attribute == old.attribute && channel.pixel == old.pixel {
+                    mode.channels[slot] = channel.clone();
+                }
+            }
+        }
+    }
+
     pub fn is_valid(&self) -> bool {
         !self.modes.is_empty() && self.modes.iter().all(Mode::is_valid)
     }
@@ -506,7 +531,7 @@ impl Mode {
         self.channels.iter().chain(alternatives.map(|a| &a.channel))
     }
 
-    fn is_valid(&self) -> bool {
+    pub fn is_valid(&self) -> bool {
         (1..=usize::from(UNIVERSE_SIZE)).contains(&self.channels.len())
             && self.pixels.iter().all(|p| {
                 let sizes = [p.width, p.height];
@@ -518,6 +543,37 @@ impl Mode {
                 .channels
                 .iter()
                 .all(|c| c.is_valid(self.channels.len(), self.pixels.len()))
+    }
+
+    /// A light must stay dark when it is patched, and show light when its dimmer is raised.
+    pub fn set_safe_defaults(&mut self) {
+        use Attribute::*;
+        let white: &[Attribute] = if self.has(Red) && self.has(Green) && self.has(Blue) {
+            &[Red, Green, Blue]
+        } else if [White, WarmWhite, ColdWhite].iter().any(|a| self.has(*a)) {
+            &[White, WarmWhite, ColdWhite]
+        } else {
+            &[
+                Red, Green, Blue, Amber, Uv, Lime, Indigo, AddCyan, AddMagenta, AddYellow,
+            ]
+        };
+        let behind_dimmer = white.iter().all(|a| self.is_dimmed(*a)) && self.has(Dimmer);
+        let set = |channel: &mut Channel| {
+            let attribute = channel.attribute;
+            if attribute == Dimmer {
+                channel.default = 0.0;
+            } else if attribute == Shutter {
+                channel.default = 1.0;
+            } else if attribute.is_colour() {
+                channel.default = f32::from(behind_dimmer && white.contains(&attribute));
+            }
+        };
+        for channel in &mut self.channels {
+            set(channel);
+            for alternative in &mut channel.alternatives {
+                set(&mut alternative.channel);
+            }
+        }
     }
 
     /// Resting value of every attribute the mode can control.
@@ -555,8 +611,10 @@ impl Mode {
         self.all_channels()
             .filter(|c| c.attributes().any(|a| a == attribute))
             .all(|colour| {
+                let pixel = colour.pixel.and_then(|p| self.pixels.get(usize::from(p)));
+                let apart = pixel.is_some_and(|pixel| pixel.apart);
                 self.channels.iter().any(|c| {
-                    is_whole_dimmer(c)
+                    (is_whole_dimmer(c) && !apart)
                         || (c.attribute == Attribute::Dimmer && c.pixel == colour.pixel)
                 })
             })

@@ -275,6 +275,32 @@ dialog form { display: grid; gap: 14px; }
 dialog footer { display: flex; gap: 8px; }
 dialog footer span { flex: 1; }
 
+.adjust { width: min(1080px, calc(100vw - 32px)); max-width: none; }
+.adjust .bar { align-items: end; }
+.adjust .parts { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px; height: min(600px, calc(100vh - 270px)); }
+.adjust .channels { overflow: auto; }
+.adjust .channels th { position: sticky; top: 0; z-index: 1; background: var(--panel); }
+.adjust .channels td { padding: 2px 6px 2px 0; }
+.adjust .channels :is(select, td input:not([type="range"])) { width: 100%; }
+.adjust .channels td:nth-child(3) { min-width: 124px; }
+.adjust .channels .lit { background: var(--selected); }
+.adjust .test { white-space: nowrap; }
+.adjust .test input { width: 90px; padding: 0; vertical-align: middle; }
+.adjust .test span { display: inline-block; width: 30px; text-align: right; }
+.adjust .zones { display: flex; flex-direction: column; gap: 10px; overflow: auto; }
+.adjust .zones > * { flex: none; }
+.adjust .number { width: 60px; }
+.zone-map { flex: none; width: 100%; height: 190px; touch-action: none; background: var(--field); border: 1px solid var(--line); border-radius: var(--round); }
+.zone-map g { cursor: grab; outline: none; }
+.zone-map g:focus-visible rect { stroke: var(--accent); stroke-width: 0.08; }
+.zone-map rect { fill: var(--raised); stroke: var(--edge); stroke-width: 0.04; }
+.zone-map [aria-pressed="true"] rect { fill: var(--accent); }
+.zone-map text { fill: var(--text); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.zone-map [aria-pressed="true"] text { fill: var(--on-accent); }
+.adjust fieldset { border: 1px solid var(--line); border-radius: var(--round); padding: 8px 10px 10px; margin-top: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; align-items: end; }
+.adjust fieldset button { grid-column: 1 / -1; }
+.adjust legend { color: var(--quiet); padding: 0 4px; }
+
 .controls h3 { font-size: 12px; margin-top: 8px; }
 .controls td > * { margin-right: 6px; vertical-align: middle; }
 .controls td .check, .controls .check { display: inline-flex; color: var(--text); }

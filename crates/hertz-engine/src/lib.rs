@@ -12,6 +12,7 @@ mod playback;
 mod runtime;
 mod show;
 mod timeline;
+mod trial;
 
 pub use clock::LiveBeat;
 pub use edit::{NewLane, NewLooks, ScenePlace};
@@ -21,3 +22,4 @@ pub use playback::{LiveScene, Phase};
 pub use runtime::{Engine, Event, LiveFrame, OutputStatus};
 pub use show::{Command, LiveEffect, LiveFixture, Rendered, Show, Snapshot};
 pub use timeline::LiveTimeline;
+pub use trial::Trial;

@@ -187,6 +187,7 @@ fn main() {
             fixtures::library_search,
             fixtures::library_profile,
             fixtures::library_import,
+            fixtures::library_adjust,
             fixtures::library_delete,
             fixtures::share_user,
             fixtures::share_sign_in,

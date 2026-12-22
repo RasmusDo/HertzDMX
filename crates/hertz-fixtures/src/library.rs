@@ -27,6 +27,8 @@ pub enum LibraryError {
     BuiltIn,
     #[error("Give the fixture a name and at least one mode with 1 to 512 channels.")]
     Incomplete,
+    #[error("Lasers cannot be adjusted, because their limits need the channels as they are.")]
+    Laser,
 }
 
 /// What a list of fixtures needs to show. The full profile comes from `Library::get`.
@@ -242,6 +244,26 @@ impl Library {
         }
         self.add(profile.clone())?;
         Ok(profile)
+    }
+
+    /// Saves a version of a fixture that the user adjusted. It has to keep its modes and channels.
+    pub fn adjust(
+        &mut self,
+        old: &FixtureProfile,
+        mut new: FixtureProfile,
+    ) -> Result<FixtureProfile, LibraryError> {
+        // The limits of a laser depend on what its channels are.
+        if old.is_laser() || new.is_laser() {
+            return Err(LibraryError::Laser);
+        }
+        let shape = |profile: &FixtureProfile| -> Vec<_> {
+            profile.modes.iter().map(|m| m.channels.len()).collect()
+        };
+        if shape(old) != shape(&new) {
+            return Err(LibraryError::Incomplete);
+        }
+        new.settle_changes(old);
+        self.save_custom(new)
     }
 
     /// Deletes a fixture that the user imported or made. Projects keep their own copy.
@@ -504,11 +526,13 @@ fn own_folder_id(id: &str) -> bool {
 
 fn read_own(path: &Path) -> Result<FixtureProfile, LibraryError> {
     let refuse = |e: String| LibraryError::Import(file_name(path), e);
-    let profile: FixtureProfile =
+    let mut profile: FixtureProfile =
         serde_json::from_slice(&read_file(path)?).map_err(|e| refuse(e.to_string()))?;
     if !profile.is_valid() {
         return Err(refuse("its channels are damaged".into()));
     }
+    // It may have been imported before Hertz could find zones.
+    profile.find_zones();
     Ok(profile)
 }
 
@@ -683,6 +707,45 @@ mod tests {
 
         let library = Library::open(folder.path().join("fixtures"));
         assert_eq!(library.search("åke", 5).len(), 1);
+    }
+
+    #[test]
+    fn an_adjusted_light_stays_dark_until_its_dimmer_is_raised() {
+        use hertz_model::Attribute::*;
+        let (_folder, mut library) = library();
+        let old = library.get("varytec/colors-nervestrobe-hp").unwrap();
+        let halves = 3;
+        let mut new = old.clone();
+        // Two colours change places, and nothing else.
+        new.modes[halves].channels[5].attribute = Green;
+        new.modes[halves].channels[6].attribute = Red;
+        new.modes[halves].channels[5].default = 0.0;
+        let saved = library.adjust(&old, new.clone()).unwrap();
+        assert!(saved.id.starts_with("custom/"));
+        let defaults = |p: &FixtureProfile| -> Vec<f32> {
+            p.modes[halves].channels.iter().map(|c| c.default).collect()
+        };
+        assert_eq!(defaults(&saved), defaults(&old));
+        assert_eq!(saved.modes[0], old.modes[0]);
+
+        let old = library.get("generic/rgb").unwrap();
+        let mut new = old.clone();
+        new.modes[0].channels[0].attribute = Dimmer;
+        new.modes[0].channels[0].default = 1.0;
+        let saved = library.adjust(&old, new).unwrap();
+        assert_eq!(saved.modes[0].channels[0].default, 0.0);
+
+        let laser = library.get("shehds/3w-rgb-laser").unwrap();
+        let mut harmless = laser.clone();
+        harmless.categories.clear();
+        for (old, new) in [(&laser, laser.clone()), (&laser, harmless)] {
+            assert!(matches!(library.adjust(old, new), Err(LibraryError::Laser)));
+        }
+        let mut longer = old.clone();
+        longer.modes[0]
+            .channels
+            .push(old.modes[0].channels[0].clone());
+        assert!(library.adjust(&old, longer).is_err());
     }
 
     #[test]

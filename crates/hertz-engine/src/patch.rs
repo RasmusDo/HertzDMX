@@ -2,8 +2,8 @@
 
 use crate::show::{Command, State};
 use hertz_model::{
-    Fixture, FixtureId, FixtureProfile, LaserLimits, Look, Orientation, Project, MAX_UNIVERSE,
-    STAGE_SIZES, UNIVERSE_SIZE,
+    Fixture, FixtureId, FixtureProfile, LaserLimits, Look, Mode, Orientation, Project,
+    MAX_UNIVERSE, STAGE_SIZES, UNIVERSE_SIZE,
 };
 use serde::{Deserialize, Serialize};
 
@@ -175,6 +175,38 @@ impl State {
         for id in ids {
             self.fixture_mut(*id)?.mode = mode;
         }
+        self.check()
+    }
+
+    /// Gives every light with the profile `from` a changed version of it.
+    pub fn adjust(&mut self, from: &str, profile: FixtureProfile) -> Result<(), String> {
+        let Project {
+            profiles, fixtures, ..
+        } = &mut self.project;
+        let place = profiles.iter().position(|p| p.id == from).ok_or(GONE)?;
+        // The new version can already be here, on other lights.
+        let new = profile.id.clone();
+        let changes = |id: &str| id == from || id == new;
+        let is_limited = |f: &Fixture| f.limits.is_some() && changes(&f.profile_id);
+        if fixtures.iter().any(is_limited) || profiles[place].is_laser() || profile.is_laser() {
+            return Err(
+                "Lasers cannot be adjusted, because their limits need the channels as they are."
+                    .into(),
+            );
+        }
+        let footprints =
+            |p: &FixtureProfile| -> Vec<_> { p.modes.iter().map(Mode::footprint).collect() };
+        let wanted = footprints(&profile);
+        let mut old = profiles.iter().filter(|p| changes(&p.id));
+        if !profile.is_valid() || old.any(|p| footprints(p) != wanted) {
+            return Err("An adjusted light has to keep its modes and channels.".into());
+        }
+        for fixture in fixtures.iter_mut().filter(|f| changes(&f.profile_id)) {
+            fixture.profile_id.clone_from(&new);
+        }
+        profiles[place] = profile;
+        let mut slot = 0..;
+        profiles.retain(|p| slot.next() == Some(place) || p.id != new);
         self.check()
     }
 

@@ -2,6 +2,7 @@ import { AudioLines, Cable, CirclePlus, Clapperboard, Eraser, EyeOff, Grid3x3, K
 import { useEffect, useState } from "react";
 import { AccentDialog } from "./AccentDialog";
 import { AboutDialog } from "./AboutDialog";
+import { AdjustDialog } from "./AdjustDialog";
 import { BackupsDialog, RecoveryDialog } from "./Backups";
 import { ContextMenu } from "./ContextMenu";
 import { STATES } from "./dj";
@@ -261,6 +262,7 @@ export function App() {
   useShortcuts();
   useEffect(forwardKeys, []);
   const [outputsOpen, setOutputsOpen] = useState(false);
+  const adjusting = useApp((s) => s.adjusting);
   const [accentOpen, setAccentOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [backupsOpen, setBackupsOpen] = useState(false);
@@ -289,6 +291,7 @@ export function App() {
       {accentOpen && <AccentDialog onClose={() => setAccentOpen(false)} />}
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
       {djOpen && <DjDialog onClose={() => setDjOpen(false)} />}
+      {adjusting && <AdjustDialog key={adjusting.profile.id} {...adjusting} />}
       {outputsOpen && <OutputDialog onClose={() => setOutputsOpen(false)} />}
     </div>
   );

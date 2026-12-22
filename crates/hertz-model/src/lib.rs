@@ -2,6 +2,7 @@
 
 mod control;
 mod effect;
+mod find_zones;
 mod laser;
 mod look;
 mod media;

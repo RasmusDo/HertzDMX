@@ -22,6 +22,24 @@ universe gets full. The form shows which addresses the lights get before you add
 
 What you download or import stays in the library, also without the internet.
 
+## If a light does not do what Hertz says
+
+Manufacturers use their channels in different ways, and a file can be wrong or say too little. Hertz finds the zones of most
+lights by itself. When something is still wrong, correct it once and it is right in every show after that.
+
+1. Select the light and press **Adjust channels and zones** in [Properties](panel:properties). The button is also under a light
+   that you picked in the library.
+2. Tick **Test on** with the name of your light. Hertz then takes over that light until you close the window.
+3. Move the sliders under **Test** to see what each channel does, and choose its **Function**.
+4. For a light with zones, choose the functions of the first zone only. Type where it starts and how many zones there are, and
+   press **Fill in**. **Find zones** does it for you when colors or dimmers come back several times.
+5. Click a zone in the picture to light up only that one. Drag it to where it is on the light, or press **Row**, **Column**,
+   **Grid** or **Ring**.
+6. Press **Save**.
+
+All lights of the same type in your show change too, and undo takes that back. The library keeps your version next to the
+original. Lasers cannot be adjusted, because their limits need the channels as they are.
+
 ## Change lights later
 
 Select one or more lights and open [Properties](panel:properties), or right-click a light and choose

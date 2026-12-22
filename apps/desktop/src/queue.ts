@@ -3,6 +3,7 @@ import type { Command } from "./types";
 /** True when `next` makes `previous` pointless, as with two positions of the same fader or playhead. */
 export function replaces(next: Command, previous: Command): boolean {
   if (next.type === "setGrandMaster") return previous.type === "setGrandMaster";
+  if (next.type === "setTrial") return previous.type === "setTrial";
   if (next.type === "setLimits") return previous.type === "setLimits" && String(previous.fixtures) === String(next.fixtures);
   if (next.type === "seekTimeline") return previous.type === "seekTimeline" && previous.timeline === next.timeline;
   if (next.type === "saveEffect") {

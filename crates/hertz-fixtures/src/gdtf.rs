@@ -48,7 +48,7 @@ fn read_description(xml: &str) -> Result<FixtureProfile, String> {
     if modes.is_empty() {
         return Err(problem.unwrap_or("it has no mode with DMX channels".into()));
     }
-    Ok(FixtureProfile {
+    let mut profile = FixtureProfile {
         id: format!(
             "gdtf/{}",
             id(text("FixtureTypeID"), text("Manufacturer"), name)
@@ -64,7 +64,9 @@ fn read_description(xml: &str) -> Result<FixtureProfile, String> {
             url: "https://gdtf-share.com".into(),
             ..Source::default()
         }),
-    })
+    };
+    profile.find_zones();
+    Ok(profile)
 }
 
 /// Every revision of a fixture has the same ID, so a newer one replaces the older one.

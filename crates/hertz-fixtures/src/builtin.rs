@@ -1,6 +1,5 @@
 //! Generic lights for when the real one is not in the library, and lights that no library has.
 
-use crate::draft::set_safe_defaults;
 use hertz_model::{Attribute, Attribute::*, Channel, FixtureProfile, Mode};
 
 pub fn builtin() -> Vec<FixtureProfile> {
@@ -33,7 +32,7 @@ fn mode(channels: Vec<Channel>) -> Mode {
         channels,
         pixels: Vec::new(),
     };
-    set_safe_defaults(&mut mode);
+    mode.set_safe_defaults();
     mode
 }
 

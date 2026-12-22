@@ -2,7 +2,7 @@
 //! shows the layers below.
 
 use crate::clock::{Clocks, Origin};
-use crate::effects::{self, lerp, Masters};
+use crate::effects::{self, lerp, Casts, Masters};
 use hertz_model::{
     fixture_of, is_rest, zone_id, zone_of, Attribute, EffectId, FixtureId, Look, PresetId,
     PresetKind, PresetUse, Project, Values,
@@ -144,6 +144,7 @@ pub fn render_look<'o>(
     look: &Look,
     below: &Frame,
     project: &Project,
+    casts: &Casts,
     clocks: &Clocks,
     masters: Masters,
     origin: impl Fn(EffectKey) -> &'o Origin,
@@ -160,7 +161,8 @@ pub fn render_look<'o>(
                 set_fixed(look, &mut layer, project);
                 for effect in &look.effects {
                     let origin = origin((Some(preset.id), effect.id));
-                    effects::apply(effect, &mut layer, project, clocks, origin, masters);
+                    let cast = casts.of(effect, project);
+                    effects::apply(effect, &mut layer, &cast, clocks, origin, masters);
                 }
             }
         }
@@ -170,7 +172,8 @@ pub fn render_look<'o>(
     }
     for effect in &look.effects {
         let origin = origin((None, effect.id));
-        effects::apply(effect, &mut layer, project, clocks, origin, masters);
+        let cast = casts.of(effect, project);
+        effects::apply(effect, &mut layer, &cast, clocks, origin, masters);
     }
     layer.set
 }

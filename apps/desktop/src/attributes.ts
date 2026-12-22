@@ -36,6 +36,8 @@ const KNOWN: Partial<Record<Attribute, [Category, string]>> = {
   fog: ["Other", "Fog"], control: ["Other", "Light settings"],
 };
 const ORDER = Object.keys(KNOWN) as Attribute[];
+/** Everything a channel can be, for choosing it. */
+export const FUNCTIONS = ORDER.map((attribute) => { const [category, label] = KNOWN[attribute]!; return { attribute, category, label }; });
 export const categoryOf = (attribute: Attribute): Category => KNOWN[attribute]?.[0] ?? "Other";
 const place = (attribute: Attribute) => (attribute in KNOWN ? ORDER.indexOf(attribute) : ORDER.length);
 

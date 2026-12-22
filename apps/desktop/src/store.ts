@@ -6,8 +6,17 @@ import { create } from "zustand";
 import { createQueue } from "./queue";
 import type { Category } from "./attributes";
 import { contentsOf } from "./contents";
-import type { Attribute, Backup, ControlStatus, EffectTemplate, LiveFrame, Look, Planned, Scene, ShowUpdate, Snapshot, SoundStatus, StepPlace, SyncStatus } from "./types";
+import type { Attribute, Backup, ControlStatus, EffectTemplate, FixtureProfile, LiveFrame, Look, Planned, Scene, ShowUpdate, Snapshot, SoundStatus, StepPlace, SyncStatus } from "./types";
 import { fixtureOf, without, zoneOf } from "./zones";
+
+/** Channels that the user corrects, on a light in the show or in the library. */
+export interface Adjusting {
+  profile: FixtureProfile;
+  mode: number;
+  /** A light in the show to try the changes on. */
+  light: number | null;
+  onSaved?: (profile: FixtureProfile) => void;
+}
 
 interface AppState {
   show: Snapshot | null;
@@ -22,6 +31,8 @@ interface AppState {
   saving: Category[] | null;
   /** The scene that was just made or changed, until its message is closed. */
   saved: { scene: number; changed: boolean } | null;
+  /** The type of light whose channels the user adjusts. */
+  adjusting: Adjusting | null;
   /** The step that was taken into the programmer to change it. */
   changing: StepPlace | null;
   /** The scene that gets the programmer as its next step. */
@@ -45,7 +56,7 @@ interface AppState {
 }
 
 export const useApp = create<AppState>(() => ({
-  show: null, live: null, templates: [], controls: null, selection: [], scene: null, saving: null, saved: null, changing: null, adding: null, pointed: null, order: null, editing: null, timeline: null, sound: { device: null, error: null },
+  show: null, live: null, templates: [], controls: null, selection: [], scene: null, saving: null, saved: null, adjusting: null, changing: null, adding: null, pointed: null, order: null, editing: null, timeline: null, sound: { device: null, error: null },
   dj: { state: "off", message: "", advice: null, following: null, decks: [] }, planned: [], path: null, recovered: null, error: null,
 }));
 

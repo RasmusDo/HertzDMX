@@ -32,7 +32,7 @@ tilt.
 ## The light does the wrong thing
 
 Usually the **Mode** in Hertz and on the light are not the same. If a moving head moves the wrong way, turn pan or tilt around
-in [Properties](panel:properties).
+in [Properties](panel:properties). If single channels or zones are wrong, [adjust the light](help:lights).
 
 ## A panel or button is gone
 

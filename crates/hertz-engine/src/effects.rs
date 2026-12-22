@@ -3,10 +3,13 @@
 use crate::clock::{Clocks, Origin};
 use crate::layers::Layer;
 use hertz_model::{
-    Attribute, Blend, Cast, CurvePoint, Effect, EffectKind, MasterId, Path, Project, Random, Shape,
-    Time, MAIN_MASTER,
+    Attribute, Blend, Cast, CurvePoint, Effect, EffectId, EffectKind, MasterId, Path, Project,
+    Random, Shape, Steps, Time, MAIN_MASTER,
 };
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::f32::consts::TAU;
+use std::sync::Arc;
 
 /// The masters of the scene an effect plays in.
 #[derive(Debug, Clone, Copy, Default)]
@@ -21,6 +24,34 @@ impl Masters {
         let beat = effect.beat_master.or(self.beat).unwrap_or(MAIN_MASTER);
         let speed = effect.speed_master.or(self.speed).unwrap_or(MAIN_MASTER);
         (beat, speed)
+    }
+}
+
+/// Which lights and zones each effect moves, and in which order. That only changes with the project,
+/// and working it out for every frame would take most of the time in a show with many zones.
+#[derive(Debug, Default)]
+pub struct Casts(RefCell<BTreeMap<EffectId, Vec<Known>>>);
+
+type Known = (Effect, Arc<(Cast, Steps)>);
+
+impl Casts {
+    /// Has to be called for every change of the project.
+    pub fn forget(&mut self) {
+        self.0.get_mut().clear();
+    }
+
+    pub fn of(&self, effect: &Effect, project: &Project) -> Arc<(Cast, Steps)> {
+        let mut casts = self.0.borrow_mut();
+        // Effects of different scenes can have the same number.
+        let known = casts.entry(effect.id).or_default();
+        if let Some((_, cast)) = known.iter().find(|(e, _)| e == effect) {
+            return cast.clone();
+        }
+        let cast = project.cast(effect);
+        let steps = effect.pattern.steps(&cast.units, cast.closeness);
+        let new = Arc::new((cast, steps));
+        known.push((effect.clone(), new.clone()));
+        new
     }
 }
 
@@ -225,14 +256,12 @@ fn scramble(number: u64) -> u64 {
 pub fn apply(
     effect: &Effect,
     layer: &mut Layer,
-    project: &Project,
+    (cast, steps): &(Cast, Steps),
     clocks: &Clocks,
     origin: &Origin,
     masters: Masters,
 ) {
-    let cast = project.cast(effect);
     let cycles = cycles(effect, clocks, origin, masters);
-    let steps = effect.pattern.steps(&cast.units, cast.closeness);
     let behind = |unit: usize| {
         let part = steps.at[unit] as f32 / steps.total as f32;
         f64::from((effect.phase.start + effect.phase.spread * part) / 360.0)
@@ -271,7 +300,7 @@ pub fn apply(
             random,
             ..
         } => {
-            let pulses = pulses(effect, &cast, clocks, origin, masters);
+            let pulses = pulses(effect, cast, clocks, origin, masters);
             for (id, unit) in &cast.members {
                 let x = if *looped {
                     wrap(cycles - behind(*unit))

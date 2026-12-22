@@ -391,3 +391,182 @@ fn a_laser_has_no_zones() {
     assert!(frame.fixtures[0].zones.is_empty());
     assert_eq!(frame.universes[&1][0], 0);
 }
+
+fn library(id: &str) -> hertz_model::FixtureProfile {
+    let folder = std::env::temp_dir().join("hertz-no-own-fixtures");
+    hertz_fixtures::Library::open(folder).get(id).unwrap()
+}
+
+#[test]
+fn a_light_from_an_older_show_gets_zones_and_looks_the_same() {
+    let new = library("ofl/uking/zq-b20-mini-spider-light");
+    let mut old = new.clone();
+    for mode in &mut old.modes {
+        mode.pixels.clear();
+        mode.channels.iter_mut().for_each(|c| c.pixel = None);
+    }
+    let mode = new.modes.iter().position(|m| m.zone_count() == 2).unwrap();
+    let look =
+        json!({ "dimmer": 0.5, "red": 1.0, "green": 0.2, "blue": 0.0, "white": 0.4, "tilt": 0.3 });
+    let show = |profile: &hertz_model::FixtureProfile, id: &str| {
+        let mut profile = profile.clone();
+        profile.id = id.into();
+        let mut stage = Stage::new(&[]);
+        stage.send(json!({
+            "type": "patch", "profile": profile, "mode": mode, "name": "", "count": 1,
+            "universe": 1, "address": 1, "gap": 0, "overflow": false,
+        }));
+        stage.set(1, look.clone());
+        stage
+    };
+    // Lights that the user adjusted are left alone, so this one still has no zones.
+    let whole: [u8; 15] = show(&old, "custom/spider").dmx();
+    let stage = show(&old, "ofl/spider");
+    assert_eq!(stage.dmx(), whole);
+    let opened = hertz_engine::Show::new(stage.show.project().clone());
+    assert_eq!(opened.project().profiles[0].modes[mode].zone_count(), 2);
+    assert!(!opened.snapshot().unsaved);
+    assert_eq!(show(&new, "ofl/spider").dmx(), whole);
+}
+
+#[test]
+fn an_adjusted_light_replaces_the_old_one_everywhere() {
+    let mut stage = strobes(2);
+    stage.set(2, json!({ "dimmer": 1.0, "red": 1.0 }));
+    let mut changed = stage.show.project().profiles[0].clone();
+    changed.id = "custom/mine".into();
+    changed.modes[HALVES].channels.swap(5, 6);
+    let adjust = |from: &str, profile: &hertz_model::FixtureProfile| json!({ "type": "adjust", "from": from, "profile": profile });
+    let before = stage.dmx::<32>();
+    stage.send(adjust(STROBE, &changed));
+    let project = stage.show.project();
+    assert_eq!(project.profiles.len(), 1);
+    assert!(project
+        .fixtures
+        .iter()
+        .all(|f| f.profile_id == "custom/mine"));
+    let after = stage.dmx::<32>();
+    assert_eq!(
+        (before[16 + 5], before[16 + 6]),
+        (after[16 + 6], after[16 + 5])
+    );
+
+    let mut try_to = |profile: &hertz_model::FixtureProfile| {
+        let command = adjust("custom/mine", profile);
+        let result = stage.show.apply(serde_json::from_value(command).unwrap());
+        result.unwrap_err()
+    };
+    let mut longer = changed.clone();
+    let channel = longer.modes[0].channels[0].clone();
+    longer.modes[0].channels.push(channel);
+    assert!(try_to(&longer).contains("keep its modes"));
+    let mut laser = changed.clone();
+    laser.categories = vec!["Laser".into()];
+    assert!(try_to(&laser).contains("Lasers"));
+
+    stage.send(json!({ "type": "undo" }));
+    assert_eq!(stage.show.project().fixtures[0].profile_id, STROBE);
+    assert_eq!(stage.dmx::<32>(), before);
+}
+
+#[test]
+fn limits_also_reach_the_light_from_before_it_was_adjusted() {
+    let mut stage = strobes(1);
+    let mut changed = stage.show.project().profiles[0].clone();
+    changed.id = "custom/mine".into();
+    stage.send(json!({ "type": "adjust", "from": STROBE, "profile": changed }));
+    let limits = serde_json::to_value(hertz_model::LaserLimits::default()).unwrap();
+    stage.send(json!({ "type": "setLimits", "fixtures": [1], "limits": limits }));
+    let refused = json!({ "type": "adjust", "from": "custom/mine", "profile": changed });
+    let refused = stage.show.apply(serde_json::from_value(refused).unwrap());
+    assert!(refused.unwrap_err().contains("Lasers"));
+    stage.send(json!({ "type": "undo" }));
+    let light = &stage.show.project().fixtures[0];
+    assert_eq!(light.profile_id, STROBE);
+    assert!(light.limits.is_some());
+}
+
+#[test]
+fn a_trial_shows_a_mode_that_is_not_saved_yet() {
+    let mut stage = strobes(2);
+    let mode = stage.show.project().profiles[0].modes[HALVES].clone();
+    let saved = stage.show.project().clone();
+    let try_out = |mode: &hertz_model::Mode, zone: Option<u16>, levels: Value| {
+        json!({ "type": "setTrial", "trial": {
+            "fixture": 1, "mode": mode, "zone": zone, "levels": levels,
+        } })
+    };
+    stage.set(2, json!({ "dimmer": 1.0 }));
+    let other = seen(&stage, 2);
+
+    stage.send(try_out(&mode, Some(TOP as u16), json!([])));
+    assert_eq!(seen(&stage, 1), [DARK, [255; 4], DARK]);
+    stage.send(try_out(&mode, Some(BAR as u16), json!([])));
+    assert_eq!(seen(&stage, 1), [[0, 0, 0, 255], DARK, DARK]);
+    // Two channels change places in the light that is being adjusted.
+    let mut swapped = mode.clone();
+    let (first, second) = (mode.channels[5].pixel, mode.channels[9].pixel);
+    (swapped.channels[5].pixel, swapped.channels[9].pixel) = (second, first);
+    stage.send(try_out(&swapped, Some(TOP as u16), json!([])));
+    assert_eq!(seen(&stage, 1)[1], [0, 255, 255, 255]);
+
+    // One channel by itself, with everything open that could hide it.
+    stage.send(try_out(&mode, None, json!([[6, 200]])));
+    assert_eq!(seen(&stage, 1)[1], [0, 200, 0, 0]);
+    assert_eq!(seen(&stage, 2), other, "no other light changes");
+    stage.send(json!({ "type": "setBlackout", "on": true }));
+    assert!(stage.dmx::<16>()[5..].iter().all(|byte| *byte == 0));
+    stage.send(json!({ "type": "setBlackout", "on": false }));
+
+    stage.send(json!({ "type": "setTrial", "trial": null }));
+    assert_eq!(seen(&stage, 1)[1][1], 0);
+    assert_eq!(*stage.show.project(), saved);
+}
+
+#[test]
+fn a_laser_cannot_be_tried() {
+    let mut stage = Stage::new(&[]);
+    stage.patch("shehds/3w-rgb-laser", 0, 1);
+    let mode = stage.show.project().profiles[0].modes[0].clone();
+    let trial = json!({ "type": "setTrial", "trial": {
+        "fixture": 1, "mode": mode, "zone": 0, "levels": [[0, 255]],
+    } });
+    let refused = stage.show.apply(serde_json::from_value(trial).unwrap());
+    assert!(refused.unwrap_err().contains("laser"));
+
+    // Nor when it becomes one while it is being tried.
+    let mut stage = strobes(1);
+    let mode = stage.show.project().profiles[0].modes[HALVES].clone();
+    stage.send(json!({ "type": "setTrial", "trial": {
+        "fixture": 1, "mode": mode, "zone": 0, "levels": [[0, 255]],
+    } }));
+    assert_eq!(stage.dmx::<1>(), [255]);
+    let limits = serde_json::to_value(hertz_model::LaserLimits::default()).unwrap();
+    stage.send(json!({ "type": "setLimits", "fixtures": [1], "limits": limits }));
+    assert_eq!(stage.dmx::<1>(), [0]);
+}
+
+#[test]
+fn an_effect_notices_when_its_group_changes() {
+    let mut stage = strobes(3);
+    let group = |id: u32, lights: &[u32]| {
+        json!({ "type": "saveGroup", "group": {
+            "id": id, "name": "A", "fixtures": lights,
+        } })
+    };
+    stage.send(group(0, &[1, 2]));
+    let id = stage.show.project().groups[0].id;
+    stage.effect(json!({
+        "fixtures": [], "groups": [id],
+        "kind": {
+            "type": "curve", "duration": ms(1000), "loop": true,
+            "curves": [{ "attribute": "dimmer", "points": [{ "x": 0.0, "y": 1.0 }] }],
+        },
+    }));
+    let lit = |stage: &Stage| [1, 2, 3].map(|light| seen(stage, light)[0][3] > 0);
+    assert_eq!(lit(&stage), [true, true, false]);
+    stage.send(group(id, &[2, 3]));
+    assert_eq!(lit(&stage), [false, true, true]);
+    stage.send(json!({ "type": "undo" }));
+    assert_eq!(lit(&stage), [true, true, false]);
+}

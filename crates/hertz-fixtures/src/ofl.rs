@@ -157,7 +157,7 @@ pub fn read(json: &[u8], key: &str, manufacturer: &str) -> Result<FixtureProfile
         .iter()
         .map(|mode| read_mode(mode, &channels, matrix.as_ref(), &fixture.wheels))
         .collect::<Result<_, _>>()?;
-    Ok(FixtureProfile {
+    let mut profile = FixtureProfile {
         id: format!("ofl/{key}"),
         manufacturer: manufacturer.to_owned(),
         name: fixture.name,
@@ -171,7 +171,9 @@ pub fn read(json: &[u8], key: &str, manufacturer: &str) -> Result<FixtureProfile
             url: format!("https://open-fixture-library.org/{key}"),
             authors: fixture.meta.authors,
         }),
-    })
+    };
+    profile.find_zones();
+    Ok(profile)
 }
 
 fn read_mode(
