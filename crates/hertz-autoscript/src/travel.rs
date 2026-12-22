@@ -80,14 +80,14 @@ pub fn mirror(line: &[&Light], inwards: bool) -> Vec<Run> {
     runs.filter(|run| !run.fixtures.is_empty()).collect()
 }
 
-fn dimmer(points: &[(f32, f32, Line)], beats: f32) -> EffectKind {
+fn dimmer(points: &[(f32, f32, Line)], duration: Time) -> EffectKind {
     let points = points.iter().map(|&(x, y, line)| CurvePoint { x, y, line });
     EffectKind::Curve {
         curves: vec![Curve {
             attribute: Attribute::Dimmer,
             points: points.collect(),
         }],
-        duration: Time::Beats(beats),
+        duration,
         looped: true,
         blend: Blend::Replace,
         random: None,
@@ -101,26 +101,62 @@ pub fn swell(low: f32, beats: f32) -> EffectKind {
         (0.5, 1.0, Line::Smooth),
         (1.0, low, Line::Linear),
     ];
-    dimmer(&points, beats)
+    dimmer(&points, Time::Beats(beats))
 }
 
 /// Hits at full, then falls to `low`.
 pub fn hit(low: f32, beats: f32) -> EffectKind {
+    fall([1.0, low], beats)
+}
+
+pub fn fall([high, low]: [f32; 2], beats: f32) -> EffectKind {
     let fall = Line::Bezier {
         from: [0.2, 0.8],
         to: [0.4, 1.0],
     };
-    dimmer(&[(0.0, 1.0, fall), (1.0, low, Line::Linear)], beats)
+    let points = [(0.0, high, fall), (1.0, low, Line::Linear)];
+    dimmer(&points, Time::Beats(beats))
+}
+
+/// Comes up from dark, and starts again at the end.
+pub fn rise(beats: f32) -> EffectKind {
+    let points = [(0.0, 0.0, Line::Smooth), (1.0, 1.0, Line::Linear)];
+    dimmer(&points, Time::Beats(beats))
+}
+
+/// Short flashes look sharper, but lights get new values only about 40 times a second.
+const FLASH_MS: f32 = 60.0;
+/// Hardly any music is faster than this.
+const FASTEST_BPM: f32 = 180.0;
+
+/// Flashes this often in a second at any tempo, because the speed must stay below a limit even when
+/// the music gets faster.
+pub fn flash(per_second: f32) -> EffectKind {
+    let every = 1000.0 / per_second;
+    let part = (FLASH_MS / every).min(0.5);
+    let points = [(0.0, 1.0, Line::Hold), (part, 0.0, Line::Hold)];
+    dimmer(&points, Time::Ms(every))
+}
+
+/// Hits on every part of a beat, or as fast as `limit` allows when that could be too fast.
+pub fn roll(range: [f32; 2], per_beat: f32, limit: f32) -> EffectKind {
+    if per_beat * FASTEST_BPM / 60.0 <= limit {
+        fall(range, 1.0 / per_beat)
+    } else {
+        flash(limit)
+    }
 }
 
 /// Full for the first `part` of the time, then dark.
 pub fn blink(part: f32, beats: f32) -> EffectKind {
-    dimmer(&[(0.0, 1.0, Line::Hold), (part, 0.0, Line::Hold)], beats)
+    let points = [(0.0, 1.0, Line::Hold), (part, 0.0, Line::Hold)];
+    dimmer(&points, Time::Beats(beats))
 }
 
 /// Flashes and dies away within the first `part` of the time.
 pub fn spark(part: f32, beats: f32) -> EffectKind {
-    dimmer(&[(0.0, 1.0, Line::Linear), (part, 0.0, Line::Hold)], beats)
+    let points = [(0.0, 1.0, Line::Linear), (part, 0.0, Line::Hold)];
+    dimmer(&points, Time::Beats(beats))
 }
 
 pub fn colours(colours: &[[f32; 3]], hold: f32, fade: f32) -> EffectKind {

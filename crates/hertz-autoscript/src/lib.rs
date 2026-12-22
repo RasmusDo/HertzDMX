@@ -3,6 +3,7 @@
 //! other. Looks can also be placed along the music on a timeline. Everything is timed in beats, so it follows whatever sets the tempo.
 
 mod colours;
+mod drops;
 mod parts;
 mod preview;
 mod random;
