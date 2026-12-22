@@ -36,12 +36,14 @@ button, input, select {
 }
 input { background: var(--field); accent-color: var(--accent); }
 button { white-space: nowrap; }
-button:hover:not(:disabled) { background: var(--hover); }
+/* Gives way to every button with a color of its own, such as Play and Blackout, so that its text stays readable. */
+button:where(:hover:not(:disabled)) { background: var(--hover); }
 /* Every icon on a button is the same thin outline, in one size for text buttons and a larger one for tools. */
 button > svg.lucide { width: 16px; height: 16px; stroke-width: 1.75; vertical-align: -3px; }
 button:disabled { opacity: 0.4; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.primary:hover:not(:disabled) { filter: brightness(1.12); }
 label { display: grid; gap: 3px; color: var(--quiet); }
 label input, label select { color: var(--text); width: 100%; }
 table { border-collapse: collapse; width: 100%; }
@@ -91,7 +93,7 @@ td { font-variant-numeric: tabular-nums; }
 .tabs button[aria-current]:not(:disabled) { color: var(--text); border-bottom-color: var(--accent); }
 .menu { position: relative; }
 .menu-row .menu > button { background: none; border-color: transparent; padding: 2px 8px; }
-.menu > button[aria-expanded="true"], .menu-row .menu > button[aria-expanded="true"] { background: var(--hover); }
+.menu > button[aria-expanded="true"], .menu-row .menu > button:is(:hover, [aria-expanded="true"]) { background: var(--hover); }
 .menu > div { position: absolute; z-index: 1000; top: 100%; left: 0; min-width: 210px; padding: 4px; background: var(--raised); border: 1px solid var(--edge); border-radius: 6px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.5); }
 .menu > div button { display: flex; justify-content: space-between; gap: 24px; width: 100%; background: none; border: 0; padding: 5px 8px; }
 .menu > div button:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
