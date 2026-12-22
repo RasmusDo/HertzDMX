@@ -1,0 +1,792 @@
+//! What a light can do, and how attribute values become DMX.
+
+use crate::UNIVERSE_SIZE;
+use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
+use std::collections::BTreeMap;
+
+/// What a channel does. Shows store values by attribute, never by channel number, so a fixture
+/// can be moved or swapped without rebuilding the show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Attribute {
+    Dimmer,
+    /// 0.0 is closed and dark, 1.0 is open.
+    Shutter,
+    /// 0.0 is steady light. Above that, slow to fast.
+    Strobe,
+    Red,
+    Green,
+    Blue,
+    White,
+    WarmWhite,
+    ColdWhite,
+    Amber,
+    Uv,
+    Lime,
+    Indigo,
+    /// Cyan, magenta and yellow are filters: 0.0 lets all light through.
+    Cyan,
+    Magenta,
+    Yellow,
+    ColourTemperature,
+    ColourWheel,
+    ColourWheel2,
+    /// Built-in colours and colour programs chosen by value.
+    ColourPreset,
+    Pan,
+    Tilt,
+    PanRotation,
+    TiltRotation,
+    PanTiltSpeed,
+    Zoom,
+    Focus,
+    Iris,
+    Frost,
+    Gobo,
+    Gobo2,
+    GoboRotation,
+    GoboRotation2,
+    Prism,
+    PrismRotation,
+    /// Built-in programs.
+    Effect,
+    EffectSpeed,
+    SoundSensitivity,
+    Fog,
+    /// Reset, lamp and other settings of the light itself.
+    Control,
+    /// Takes up an address and always sends its default.
+    Unused,
+    /// Anything else. The channel's label says what it is.
+    #[serde(untagged)]
+    Other(OtherId),
+}
+
+/// Written as "other1", "other2" and so on, so that attributes can be keys in JSON.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct OtherId(pub u8);
+
+impl Serialize for OtherId {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&format_args!("other{}", self.0))
+    }
+}
+
+impl<'de> Deserialize<'de> for OtherId {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        text.strip_prefix("other")
+            .and_then(|number| number.parse().ok())
+            .map(Self)
+            .ok_or_else(|| de::Error::custom(format!("unknown attribute \"{text}\"")))
+    }
+}
+
+impl Attribute {
+    /// A colour that adds light.
+    pub fn is_colour(self) -> bool {
+        self.rgb().is_some()
+    }
+
+    /// A colour filter that removes light.
+    pub fn is_filter(self) -> bool {
+        matches!(self, Self::Cyan | Self::Magenta | Self::Yellow)
+    }
+
+    /// Roughly how a colour looks on screen.
+    fn rgb(self) -> Option<[f32; 3]> {
+        Some(match self {
+            Self::Red => [1.0, 0.0, 0.0],
+            Self::Green => [0.0, 1.0, 0.0],
+            Self::Blue => [0.0, 0.0, 1.0],
+            Self::White | Self::ColdWhite => [1.0, 1.0, 1.0],
+            Self::WarmWhite => [1.0, 0.8, 0.6],
+            Self::Amber => [1.0, 0.6, 0.0],
+            Self::Uv => [0.4, 0.0, 1.0],
+            Self::Lime => [0.7, 1.0, 0.0],
+            Self::Indigo => [0.3, 0.0, 1.0],
+            _ => return None,
+        })
+    }
+
+    /// Resting value when nothing else is known.
+    fn rest(self) -> f32 {
+        match self {
+            Self::Shutter => 1.0,
+            Self::Pan | Self::Tilt => 0.5,
+            _ => 0.0,
+        }
+    }
+
+    /// Value that makes a light easy to find, or nothing if the value should stay.
+    fn highlight(self) -> Option<f32> {
+        match self {
+            Self::Dimmer
+            | Self::Shutter
+            | Self::Red
+            | Self::Green
+            | Self::Blue
+            | Self::White
+            | Self::WarmWhite
+            | Self::ColdWhite => Some(1.0),
+            Self::Strobe
+            | Self::Amber
+            | Self::Uv
+            | Self::Lime
+            | Self::Indigo
+            | Self::Cyan
+            | Self::Magenta
+            | Self::Yellow
+            | Self::ColourPreset
+            | Self::Effect
+            | Self::Prism
+            | Self::Frost => Some(0.0),
+            _ => None,
+        }
+    }
+}
+
+/// Attribute values from 0.0 to 1.0.
+pub type Values = BTreeMap<Attribute, f32>;
+
+/// One DMX slot of a mode.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Channel {
+    pub attribute: Attribute,
+    /// 0 for a normal channel, 1 for the low byte of a 16-bit value, 2 for the third byte of a
+    /// 24-bit value.
+    #[serde(default)]
+    pub fine: u8,
+    /// Resting value of the attribute from 0.0 to 1.0.
+    #[serde(default)]
+    pub default: f32,
+    /// Name in the manual, when the attribute does not say it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    /// Replaces the usual value while the light is highlighted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub highlight: Option<f32>,
+    /// Pan, tilt or zoom angle at 0.0 and at 1.0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub degrees: Option<[f32; 2]>,
+    /// Which of the mode's pixels this channel belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pixel: Option<u16>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ranges: Vec<Range>,
+    /// What this slot does instead, depending on the value of another slot.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alternatives: Vec<Alternative>,
+}
+
+/// Part of a channel, as printed in the light's manual. Values are 0 to 255, also for channels
+/// with fine bytes.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Range {
+    pub from: u8,
+    pub to: u8,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    /// Set when the range controls an attribute smoothly. Without it, the range is only a label
+    /// and the attribute's value is the plain position on the channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<Level>,
+    /// Colours such as "#ff0000". Two for a split colour.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub colours: Vec<String>,
+    /// Key of the gobo picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gobo: Option<String>,
+}
+
+/// The attribute a range controls, with its value at each end of the range.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Level {
+    pub attribute: Attribute,
+    pub start: f32,
+    pub end: f32,
+}
+
+/// Replaces a channel while the channel at index `slot` is between `from` and `to`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Alternative {
+    pub slot: u16,
+    pub from: u8,
+    pub to: u8,
+    pub channel: Channel,
+}
+
+/// A part of the light that can have its own colour. Positions are in grid units, with y down.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pixel {
+    pub label: String,
+    pub x: f32,
+    pub y: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mode {
+    pub name: String,
+    /// One entry per DMX slot, in order.
+    pub channels: Vec<Channel>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pixels: Vec<Pixel>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FixtureProfile {
+    pub id: String,
+    pub manufacturer: String,
+    pub name: String,
+    /// Other names to find this light by, such as the brand it is also sold under.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub categories: Vec<String>,
+    pub modes: Vec<Mode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
+}
+
+/// Where a profile came from. It stays with the profile inside project files, as credit to the
+/// people who made it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Source {
+    pub library: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub licence: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub version: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub url: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub authors: Vec<String>,
+}
+
+impl FixtureProfile {
+    pub fn is_valid(&self) -> bool {
+        !self.modes.is_empty() && self.modes.iter().all(Mode::is_valid)
+    }
+}
+
+impl Channel {
+    pub fn new(attribute: Attribute) -> Self {
+        Self {
+            attribute,
+            fine: 0,
+            default: attribute.rest(),
+            label: String::new(),
+            highlight: None,
+            degrees: None,
+            pixel: None,
+            ranges: Vec::new(),
+            alternatives: Vec::new(),
+        }
+    }
+
+    fn levels(&self) -> impl Iterator<Item = (&Range, Level)> {
+        self.ranges.iter().filter_map(|r| Some((r, r.level?)))
+    }
+
+    /// The attributes this channel controls by itself, starting with the main one.
+    fn attributes(&self) -> impl Iterator<Item = Attribute> + '_ {
+        std::iter::once(self.attribute)
+            .chain(self.levels().map(|(_, level)| level.attribute))
+            .filter(|a| *a != Attribute::Unused)
+    }
+
+    /// Where the channel should be, from 0.0 to 1.0.
+    fn position(&self, values: &Values) -> f32 {
+        let main = values.get(&self.attribute).copied().unwrap_or(self.default);
+        // A closed light stays dark, even when its strobe shares the channel.
+        let dark = matches!(self.attribute, Attribute::Dimmer | Attribute::Shutter) && main <= 0.0;
+        let raised = self
+            .levels()
+            .map(|(_, level)| level.attribute)
+            .filter(|a| *a != self.attribute && !dark)
+            .find_map(|a| Some((a, *values.get(&a).filter(|v| **v > 0.0)?)));
+        let (attribute, value) = raised.unwrap_or((self.attribute, main));
+
+        // Fully off uses a fixed "off" range if there is one. Everything else prefers the range
+        // that moves, so a dimmer at full does not jump to a separate "full" range.
+        let closest = self
+            .levels()
+            .filter(|(_, level)| level.attribute == attribute)
+            .min_by(|(_, a), (_, b)| {
+                let rank = |level: &Level| {
+                    let fixed = level.start == level.end;
+                    (level.distance(value), fixed != (value <= 0.0))
+                };
+                let ((a, a_second), (b, b_second)) = (rank(a), rank(b));
+                a.total_cmp(&b).then(a_second.cmp(&b_second))
+            });
+        let Some((range, level)) = closest else {
+            return value;
+        };
+        let along = if level.start == level.end {
+            0.5
+        } else {
+            ((value - level.start) / (level.end - level.start)).clamp(0.0, 1.0)
+        };
+        let (from, to) = (f32::from(range.from), f32::from(range.to));
+        let byte = from + along * (to - from);
+        // Fixed ranges use a whole step, so rounding can never leave the range.
+        let byte = if level.start == level.end {
+            byte.floor()
+        } else {
+            byte
+        };
+        byte / 255.0
+    }
+
+    fn is_valid(&self, slots: usize, pixels: usize) -> bool {
+        let unit = |v: &f32| (0.0..=1.0).contains(v);
+        self.fine <= 2
+            && unit(&self.default)
+            && self.highlight.iter().all(unit)
+            && self.degrees.iter().flatten().all(|d| d.is_finite())
+            && self.pixel.is_none_or(|p| usize::from(p) < pixels)
+            && self.ranges.iter().all(|r| r.from <= r.to)
+            && self
+                .levels()
+                .all(|(_, level)| unit(&level.start) && unit(&level.end))
+            && self.alternatives.iter().all(|a| {
+                usize::from(a.slot) < slots && a.from <= a.to && a.channel.is_valid(slots, pixels)
+            })
+    }
+}
+
+impl Level {
+    fn distance(&self, value: f32) -> f32 {
+        let (low, high) = (self.start.min(self.end), self.start.max(self.end));
+        (low - value).max(value - high).max(0.0)
+    }
+}
+
+impl Mode {
+    pub fn footprint(&self) -> u16 {
+        self.channels.len() as u16
+    }
+
+    pub fn has(&self, attribute: Attribute) -> bool {
+        self.all_channels()
+            .any(|c| c.attributes().any(|a| a == attribute))
+    }
+
+    /// Every channel, followed by everything its slot can turn into.
+    fn all_channels(&self) -> impl Iterator<Item = &Channel> {
+        let alternatives = self.channels.iter().flat_map(|c| &c.alternatives);
+        self.channels.iter().chain(alternatives.map(|a| &a.channel))
+    }
+
+    fn is_valid(&self) -> bool {
+        (1..=usize::from(UNIVERSE_SIZE)).contains(&self.channels.len())
+            && self
+                .channels
+                .iter()
+                .all(|c| c.is_valid(self.channels.len(), self.pixels.len()))
+    }
+
+    /// Resting value of every attribute the mode can control.
+    pub fn defaults(&self) -> Values {
+        let mut values = Values::new();
+        for channel in self.all_channels().filter(|c| c.fine == 0) {
+            for attribute in channel.attributes() {
+                let value = if attribute == channel.attribute {
+                    channel.default
+                } else {
+                    attribute.rest()
+                };
+                values.entry(attribute).or_insert(value);
+            }
+        }
+        values
+    }
+
+    /// Changes the values so that the light is easy to find.
+    pub fn highlight(&self, values: &mut Values) {
+        for (attribute, value) in values {
+            let own = self
+                .all_channels()
+                .find(|c| c.attribute == *attribute && c.highlight.is_some())
+                .and_then(|c| c.highlight);
+            if let Some(highlight) = own.or(attribute.highlight()) {
+                *value = highlight;
+            }
+        }
+    }
+
+    /// Scales the light output. At 0.0 the light goes dark by every means it has.
+    pub fn apply_master(&self, values: &mut Values, master: f32) {
+        // Colours are dimmed only where no dimmer sits in front of them. A dimmer that is not
+        // always on its slot does not count.
+        let dimmed = |colour: &Channel| {
+            self.channels.iter().any(|c| {
+                is_whole_dimmer(c) || (c.attribute == Attribute::Dimmer && c.pixel == colour.pixel)
+            })
+        };
+        let bare = |attribute: Attribute| {
+            self.all_channels()
+                .any(|c| c.attributes().any(|a| a == attribute) && !dimmed(c))
+        };
+        // Programs make their own light, and many simple lights ignore the dimmer while one runs.
+        // A moving head follows its dimmer, and stopping its program would move it.
+        let stop_programs = master <= 0.0
+            && !(self.has(Attribute::Pan) && self.channels.iter().any(is_whole_dimmer));
+        for (attribute, value) in values {
+            match *attribute {
+                Attribute::Dimmer => *value *= master,
+                Attribute::Shutter if master <= 0.0 => *value = 0.0,
+                Attribute::Effect | Attribute::ColourPreset | Attribute::Strobe
+                    if stop_programs =>
+                {
+                    *value = 0.0;
+                }
+                a if a.is_colour() && bare(a) => *value *= master,
+                a if a.is_filter() && bare(a) => *value = 1.0 - (1.0 - *value) * master,
+                _ => {}
+            }
+        }
+    }
+
+    /// The DMX bytes for these values, one per slot.
+    pub fn encode(&self, values: &Values) -> Vec<u8> {
+        let base: Vec<&Channel> = self.channels.iter().collect();
+        if self.channels.iter().all(|c| c.alternatives.is_empty()) {
+            return bytes(&base, values);
+        }
+        let before = bytes(&base, values);
+        let active: Vec<&Channel> = self
+            .channels
+            .iter()
+            .map(|channel| {
+                channel
+                    .alternatives
+                    .iter()
+                    .find(|a| (a.from..=a.to).contains(&before[usize::from(a.slot)]))
+                    .map_or(channel, |a| &a.channel)
+            })
+            .collect();
+        bytes(&active, values)
+    }
+
+    /// Red, green and blue from 0.0 to 1.0 as the light would look, before intensity.
+    pub fn colour(&self, values: &Values) -> [f32; 3] {
+        let mut light = [0.0f32; 3];
+        let mut mixes = false;
+        for (attribute, value) in values {
+            if let Some(rgb) = attribute.rgb() {
+                mixes = true;
+                for (total, part) in light.iter_mut().zip(rgb) {
+                    *total += part * value;
+                }
+            }
+        }
+        if !mixes {
+            light = [1.0; 3];
+        }
+        let filters = [Attribute::Cyan, Attribute::Magenta, Attribute::Yellow]
+            .map(|a| 1.0 - values.get(&a).copied().unwrap_or(0.0));
+        let wheel = self.wheel_colour(values).unwrap_or([1.0; 3]);
+        std::array::from_fn(|i| light[i].min(1.0) * filters[i] * wheel[i])
+    }
+
+    /// The colour a colour wheel shows, from the range its value is in.
+    fn wheel_colour(&self, values: &Values) -> Option<[f32; 3]> {
+        let mut result = None;
+        for channel in self.channels.iter().filter(|c| {
+            c.fine == 0
+                && matches!(
+                    c.attribute,
+                    Attribute::ColourWheel | Attribute::ColourWheel2
+                )
+        }) {
+            let byte = (channel.position(values) * 255.0).round() as u8;
+            let colour = channel
+                .ranges
+                .iter()
+                .find(|r| (r.from..=r.to).contains(&byte))
+                .and_then(|r| parse_colour(r.colours.first()?));
+            if let Some(colour) = colour {
+                let before = result.unwrap_or([1.0; 3]);
+                result = Some(std::array::from_fn(|i| before[i] * colour[i]));
+            }
+        }
+        result
+    }
+}
+
+fn is_whole_dimmer(channel: &Channel) -> bool {
+    channel.attribute == Attribute::Dimmer && channel.pixel.is_none()
+}
+
+fn parse_colour(text: &str) -> Option<[f32; 3]> {
+    let hex = text.strip_prefix('#').filter(|hex| hex.len() == 6)?;
+    let number = u32::from_str_radix(hex, 16).ok()?;
+    let [_, red, green, blue] = number.to_be_bytes();
+    Some([red, green, blue].map(|c| f32::from(c) / 255.0))
+}
+
+fn bytes(channels: &[&Channel], values: &Values) -> Vec<u8> {
+    let same = |a: &Channel, b: &Channel| a.attribute == b.attribute && a.pixel == b.pixel;
+    channels
+        .iter()
+        .map(|channel| {
+            // Unused slots have nothing in common, even though they share an attribute.
+            if channel.attribute == Attribute::Unused {
+                return (channel.default * 255.0).round() as u8;
+            }
+            let related = channels.iter().filter(|c| same(c, channel));
+            let last = related.map(|c| c.fine).max().unwrap_or(0).max(channel.fine);
+            let coarse = channels.iter().find(|c| c.fine == 0 && same(c, channel));
+            let source = if channel.fine == 0 {
+                channel
+            } else {
+                coarse.unwrap_or(channel)
+            };
+            let steps = (1u32 << (8 * (u32::from(last) + 1))) - 1;
+            let value = (f64::from(source.position(values)) * f64::from(steps)).round() as u32;
+            (value >> (8 * u32::from(last - channel.fine))) as u8
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Attribute::*;
+    use super::*;
+
+    fn mode(channels: Vec<Channel>) -> Mode {
+        let mode = Mode {
+            name: "Test".into(),
+            channels,
+            pixels: Vec::new(),
+        };
+        assert!(mode.is_valid());
+        mode
+    }
+
+    fn range(from: u8, to: u8, attribute: Attribute, start: f32, end: f32) -> Range {
+        Range {
+            from,
+            to,
+            level: Some(Level {
+                attribute,
+                start,
+                end,
+            }),
+            ..Default::default()
+        }
+    }
+
+    fn with(attribute: Attribute, ranges: Vec<Range>) -> Channel {
+        Channel {
+            ranges,
+            ..Channel::new(attribute)
+        }
+    }
+
+    /// The bytes with these values set and the masters at `master`.
+    fn send(mode: &Mode, set: &[(Attribute, f32)], master: f32) -> Vec<u8> {
+        let mut values = mode.defaults();
+        values.extend(set.iter().copied());
+        mode.apply_master(&mut values, master);
+        mode.encode(&values)
+    }
+
+    /// 0-7 off, 8-134 dimmer, 135-239 strobe, 240-255 full.
+    fn dimmer_with_strobe() -> Mode {
+        mode(vec![with(
+            Dimmer,
+            vec![
+                range(0, 7, Dimmer, 0.0, 0.0),
+                range(8, 134, Dimmer, 0.0, 1.0),
+                range(135, 239, Strobe, 0.0, 1.0),
+                range(240, 255, Dimmer, 1.0, 1.0),
+            ],
+        )])
+    }
+
+    #[test]
+    fn a_dimmer_that_shares_its_channel_never_strobes_by_accident() {
+        let mode = dimmer_with_strobe();
+        assert_eq!(send(&mode, &[(Dimmer, 1.0)], 1.0), [134]);
+        assert_eq!(send(&mode, &[(Dimmer, 1.0)], 0.8), [109]);
+        for step in 0..=100 {
+            let byte = send(&mode, &[(Dimmer, 1.0)], step as f32 / 100.0)[0];
+            assert!(byte <= 134, "master at {step}% sent {byte}");
+        }
+        assert_eq!(send(&mode, &[(Dimmer, 1.0), (Strobe, 1.0)], 1.0), [239]);
+        assert!(send(&mode, &[(Dimmer, 1.0), (Strobe, 1.0)], 0.0)[0] <= 7);
+    }
+
+    #[test]
+    fn a_shutter_opens_strobes_and_closes() {
+        let mode = mode(vec![with(
+            Shutter,
+            vec![
+                range(0, 9, Shutter, 0.0, 0.0),
+                range(10, 19, Shutter, 1.0, 1.0),
+                range(20, 200, Strobe, 1.0, 0.0),
+            ],
+        )]);
+        assert_eq!(send(&mode, &[], 1.0), [14]);
+        assert_eq!(send(&mode, &[(Strobe, 1.0)], 1.0), [20]);
+        assert_eq!(send(&mode, &[(Strobe, 1.0)], 0.0), [4]);
+    }
+
+    #[test]
+    fn fine_bytes_can_be_anywhere() {
+        let fine = |attribute, fine| Channel {
+            fine,
+            ..Channel::new(attribute)
+        };
+        let mode = mode(vec![
+            fine(Pan, 1),
+            fine(Dimmer, 0),
+            fine(Pan, 0),
+            fine(Dimmer, 2),
+            fine(Dimmer, 1),
+            fine(Tilt, 0),
+        ]);
+        assert_eq!(
+            send(&mode, &[(Pan, 0.25), (Dimmer, 0.5)], 1.0),
+            [0x00, 0x80, 0x40, 0x00, 0x00, 128]
+        );
+    }
+
+    #[test]
+    fn blackout_is_dark_without_a_dimmer() {
+        let cmy = mode([Cyan, Magenta, Yellow].map(Channel::new).to_vec());
+        assert_eq!(send(&cmy, &[(Cyan, 0.5)], 1.0), [128, 0, 0]);
+        assert_eq!(send(&cmy, &[(Cyan, 0.5)], 0.5), [191, 128, 128]);
+        assert_eq!(send(&cmy, &[(Cyan, 0.5)], 0.0), [255, 255, 255]);
+
+        let program = mode([Red, WarmWhite, Effect].map(Channel::new).to_vec());
+        let set = [(Red, 1.0), (WarmWhite, 1.0), (Effect, 0.5)];
+        assert_eq!(send(&program, &set, 0.5), [128, 128, 128]);
+        assert_eq!(send(&program, &set, 0.0), [0, 0, 0]);
+    }
+
+    #[test]
+    fn colours_outside_the_dimmed_part_are_dimmed_too() {
+        let pixel = |attribute, pixel| Channel {
+            pixel: Some(pixel),
+            ..Channel::new(attribute)
+        };
+        let bar = Mode {
+            name: "Bar".into(),
+            channels: vec![pixel(Dimmer, 0), pixel(White, 0), pixel(Red, 1)],
+            pixels: ["Middle", "Ring"]
+                .map(|label| Pixel {
+                    label: label.into(),
+                    x: 0.0,
+                    y: 0.0,
+                })
+                .to_vec(),
+        };
+        assert!(bar.is_valid());
+        let set = [(Dimmer, 1.0), (White, 1.0), (Red, 1.0)];
+        assert_eq!(send(&bar, &set, 0.0), [0, 255, 0]);
+    }
+
+    #[test]
+    fn a_slot_changes_function_with_another_slot() {
+        let mut speed = Channel::new(Dimmer);
+        speed.alternatives.push(Alternative {
+            slot: 0,
+            from: 100,
+            to: 255,
+            channel: Channel::new(EffectSpeed),
+        });
+        let mode = mode(vec![Channel::new(Effect), speed]);
+        assert!(mode.has(EffectSpeed));
+        let set = [(Dimmer, 1.0), (EffectSpeed, 0.2)];
+        assert_eq!(send(&mode, &set, 1.0), [0, 255]);
+        let set = [(Dimmer, 1.0), (EffectSpeed, 0.2), (Effect, 0.5)];
+        assert_eq!(send(&mode, &set, 1.0), [128, 51]);
+    }
+
+    #[test]
+    fn unused_slots_keep_their_own_value() {
+        let fixed = |default| Channel {
+            default,
+            ..Channel::new(Unused)
+        };
+        let mode = mode(vec![fixed(0.0), fixed(1.0)]);
+        assert_eq!(send(&mode, &[(Unused, 0.5)], 1.0), [0, 255]);
+        assert!(!mode.has(Unused) && mode.defaults().is_empty());
+    }
+
+    #[test]
+    fn the_stage_shows_filters_and_wheels() {
+        let slot = |from, to, colour: &str| Range {
+            from,
+            to,
+            colours: vec![colour.into()],
+            ..Default::default()
+        };
+        let wheel = with(
+            ColourWheel,
+            vec![slot(0, 9, "#ffffff"), slot(10, 19, "#ff0000")],
+        );
+        let mode = mode(vec![Channel::new(Magenta), wheel]);
+        let mut values = mode.defaults();
+        assert_eq!(mode.colour(&values), [1.0; 3]);
+        values.insert(Magenta, 1.0);
+        assert_eq!(mode.colour(&values), [1.0, 0.0, 1.0]);
+        values.insert(ColourWheel, 15.0 / 255.0);
+        assert_eq!(mode.colour(&values), [1.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn attributes_are_json_keys_and_simple_channels_stay_short() {
+        let values: Values = [(ColourWheel2, 0.5), (Other(OtherId(12)), 1.0)].into();
+        let json = serde_json::to_string(&values).unwrap();
+        assert_eq!(json, r#"{"colourWheel2":0.5,"other12":1.0}"#);
+        assert_eq!(serde_json::from_str::<Values>(&json).unwrap(), values);
+        assert!(serde_json::from_str::<Values>(r#"{"lazer":1.0}"#).is_err());
+
+        let json = serde_json::to_string(&dimmer_with_strobe()).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Mode>(&json).unwrap(),
+            dimmer_with_strobe()
+        );
+        assert_eq!(
+            serde_json::to_string(&Channel::new(Red)).unwrap(),
+            r#"{"attribute":"red","fine":0,"default":0.0}"#
+        );
+    }
+
+    #[test]
+    fn broken_profiles_are_refused() {
+        let broken = |change: fn(&mut Channel)| {
+            let mut channel = Channel::new(Dimmer);
+            change(&mut channel);
+            !Mode {
+                name: String::new(),
+                channels: vec![channel],
+                pixels: Vec::new(),
+            }
+            .is_valid()
+        };
+        assert!(broken(|c| c.default = f32::NAN));
+        assert!(broken(|c| c.fine = 3));
+        assert!(broken(|c| c.pixel = Some(0)));
+        assert!(broken(|c| c.ranges = vec![range(9, 3, Dimmer, 0.0, 1.0)]));
+        assert!(broken(|c| c.alternatives = vec![Alternative {
+            slot: 1,
+            from: 0,
+            to: 0,
+            channel: Channel::new(Red),
+        }]));
+    }
+}
