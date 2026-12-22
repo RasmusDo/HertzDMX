@@ -1,6 +1,6 @@
 use hertz_model::{
-    Attribute, Fixture, FixtureId, FixtureProfile, Project, Universe, Values, MAX_UNIVERSE,
-    UNIVERSE_SIZE,
+    Attribute, ControlMap, Fixture, FixtureId, FixtureProfile, Project, Universe, Values,
+    MAX_UNIVERSE, UNIVERSE_SIZE,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -55,6 +55,10 @@ pub enum Command {
     /// Shows these fixtures at full white without changing the show.
     SetHighlight {
         fixtures: BTreeSet<FixtureId>,
+    },
+    /// Replaces every MIDI and keyboard mapping.
+    SetControls {
+        controls: ControlMap,
     },
     Undo,
     Redo,
@@ -364,6 +368,10 @@ impl State {
                 }
             }
             Command::ClearProgrammer => self.programmer.clear(),
+            Command::SetControls { controls } => {
+                controls.validate().map_err(|e| e.to_string())?;
+                self.project.controls = controls;
+            }
             Command::SetGrandMaster { .. }
             | Command::SetBlackout { .. }
             | Command::SetHighlight { .. }

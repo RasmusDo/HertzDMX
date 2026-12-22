@@ -1,5 +1,9 @@
 //! Shared types for a Hertz show. This crate knows nothing about files, networks or screens.
 
+mod control;
+
+pub use control::*;
+
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -107,6 +111,8 @@ pub struct Project {
     /// Copies of every profile in use, so the file opens on any computer.
     pub profiles: Vec<FixtureProfile>,
     pub fixtures: Vec<Fixture>,
+    #[serde(default)]
+    pub controls: ControlMap,
 }
 
 impl Default for Project {
@@ -115,6 +121,7 @@ impl Default for Project {
             version: PROJECT_VERSION,
             profiles: Vec::new(),
             fixtures: Vec::new(),
+            controls: ControlMap::default(),
         }
     }
 }
@@ -131,6 +138,8 @@ pub enum ModelError {
     DuplicateId(FixtureId),
     #[error("The fixture profile \"{0}\" is not valid.")]
     BadProfile(String),
+    #[error(transparent)]
+    Control(#[from] ControlError),
 }
 
 impl Project {
@@ -174,6 +183,7 @@ impl Project {
                 return Err(ModelError::Address(fixture.name.clone(), fixture.address));
             }
         }
+        self.controls.validate()?;
         Ok(())
     }
 

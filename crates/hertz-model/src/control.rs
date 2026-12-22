@@ -1,0 +1,265 @@
+//! Links from controls, such as a MIDI fader or a key, to actions. They are part of the show.
+
+use crate::{Attribute, FixtureId};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+pub type LayerId = u32;
+pub type MappingId = u32;
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ControlMap {
+    pub layers: Vec<Layer>,
+    pub mappings: Vec<Mapping>,
+}
+
+/// A set of mappings that can be switched on and off, so the same buttons can do different jobs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Layer {
+    pub id: LayerId,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mapping {
+    pub id: MappingId,
+    /// Empty for a mapping that works all the time. While a layer is on, its mapping replaces
+    /// the one without a layer on the same control.
+    #[serde(default)]
+    pub layer: Option<LayerId>,
+    pub control: Control,
+    pub action: Action,
+    #[serde(default)]
+    pub button: ButtonMode,
+    /// Level at the bottom of a fader, or with a button off. Above `high`, it reverses the control.
+    #[serde(default)]
+    pub low: f32,
+    /// Level at the top of a fader, or with a button on.
+    #[serde(default = "one")]
+    pub high: f32,
+    /// A fader does nothing until it reaches the current level, so the light never jumps.
+    #[serde(default = "yes")]
+    pub pickup: bool,
+    /// Shows the state on the controller, with a light or a motor fader.
+    #[serde(default)]
+    pub feedback: Option<Feedback>,
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Control {
+    /// A place on the keyboard, named as in the browser's `KeyboardEvent.code`, such as "KeyQ".
+    /// It stays the same key on every keyboard language.
+    Key { code: String },
+    Midi {
+        /// The controller's name where it was learned. Each computer matches it to a port.
+        device: String,
+        address: MidiAddress,
+        kind: ControlKind,
+    },
+}
+
+/// Channels are 1 to 16. Notes and controllers are 0 to 127.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum MidiAddress {
+    Note {
+        channel: u8,
+        note: u8,
+    },
+    Cc {
+        channel: u8,
+        controller: u8,
+    },
+    /// A fine fader that sends `controller` and then `controller` + 32.
+    Cc14 {
+        channel: u8,
+        controller: u8,
+    },
+    PitchBend {
+        channel: u8,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ControlKind {
+    Button,
+    Fader,
+    /// An endless knob, which sends steps instead of a position.
+    Encoder {
+        steps: EncoderSteps,
+    },
+}
+
+/// How an endless knob writes one step up and one step down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EncoderSteps {
+    /// 1 and 127.
+    TwosComplement,
+    /// 65 and 63.
+    Offset,
+    /// 1 and 65.
+    SignBit,
+}
+
+/// What a button does to something that can be on or off, or at a level.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ButtonMode {
+    #[default]
+    Toggle,
+    /// On while the button is down. A level then returns to what it was.
+    Hold,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Feedback {
+    /// Sent to a button that is off. On many controllers this number is a color.
+    #[serde(default)]
+    pub off: u8,
+    #[serde(default = "full")]
+    pub on: u8,
+    /// Blinks while on.
+    #[serde(default)]
+    pub blink: bool,
+}
+
+fn full() -> u8 {
+    127
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Action {
+    Blackout,
+    GrandMaster,
+    ClearProgrammer,
+    Undo,
+    Redo,
+    Level {
+        fixtures: BTreeSet<FixtureId>,
+        attribute: Attribute,
+    },
+    Layer {
+        layer: LayerId,
+    },
+}
+
+/// What kind of control suits an action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActionShape {
+    /// Happens once.
+    Trigger,
+    /// Is on or off.
+    Switch,
+    /// Has a level from 0.0 to 1.0.
+    Level,
+}
+
+impl Action {
+    pub fn shape(&self) -> ActionShape {
+        match self {
+            Self::ClearProgrammer | Self::Undo | Self::Redo => ActionShape::Trigger,
+            Self::Blackout | Self::Layer { .. } => ActionShape::Switch,
+            Self::GrandMaster | Self::Level { .. } => ActionShape::Level,
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error, PartialEq)]
+pub enum ControlError {
+    #[error("Two control mappings share the ID {0}.")]
+    DuplicateMapping(MappingId),
+    #[error("Two mapping layers share the ID {0}.")]
+    DuplicateLayer(LayerId),
+    #[error("A control mapping uses a layer that is not in the project.")]
+    MissingLayer,
+    #[error("A control mapping has a MIDI number or level that is out of range.")]
+    OutOfRange,
+}
+
+impl ControlMap {
+    pub fn validate(&self) -> Result<(), ControlError> {
+        let mut layers = BTreeSet::new();
+        for layer in &self.layers {
+            if !layers.insert(layer.id) {
+                return Err(ControlError::DuplicateLayer(layer.id));
+            }
+        }
+        let mut ids = BTreeSet::new();
+        for mapping in &self.mappings {
+            if !ids.insert(mapping.id) {
+                return Err(ControlError::DuplicateMapping(mapping.id));
+            }
+            let target = match mapping.action {
+                Action::Layer { layer } => Some(layer),
+                _ => None,
+            };
+            if [mapping.layer, target]
+                .into_iter()
+                .flatten()
+                .any(|id| !layers.contains(&id))
+            {
+                return Err(ControlError::MissingLayer);
+            }
+            if !mapping.in_range() {
+                return Err(ControlError::OutOfRange);
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Mapping {
+    fn in_range(&self) -> bool {
+        let address = match &self.control {
+            Control::Key { .. } => true,
+            Control::Midi { address, .. } => address.in_range(),
+        };
+        address
+            && [self.low, self.high]
+                .iter()
+                .all(|level| (0.0..=1.0).contains(level))
+            && self.feedback.is_none_or(|f| f.off < 128 && f.on < 128)
+    }
+}
+
+impl MidiAddress {
+    fn in_range(self) -> bool {
+        let (channel, number, limit) = match self {
+            Self::Note { channel, note } => (channel, note, 128),
+            Self::Cc {
+                channel,
+                controller,
+            } => (channel, controller, 128),
+            Self::Cc14 {
+                channel,
+                controller,
+            } => (channel, controller, 32),
+            Self::PitchBend { channel } => (channel, 0, 128),
+        };
+        (1..=16).contains(&channel) && number < limit
+    }
+}

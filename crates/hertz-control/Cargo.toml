@@ -1,0 +1,20 @@
+[package]
+name = "hertz-control"
+description = "MIDI controllers and keyboard for a Hertz show"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+
+[dependencies]
+hertz-model.workspace = true
+hertz-engine.workspace = true
+serde.workspace = true
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+midir = "0.11.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation-sys = "0.8"
+
+[dev-dependencies]
+hertz-fixtures.workspace = true
