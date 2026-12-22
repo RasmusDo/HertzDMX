@@ -36,12 +36,14 @@ button, input, select {
 }
 input { background: var(--field); accent-color: var(--accent); }
 button { white-space: nowrap; }
-button:hover:not(:disabled) { background: var(--hover); }
+/* Gives way to every button with a color of its own, such as Play and Blackout, so that its text stays readable. */
+button:where(:hover:not(:disabled)) { background: var(--hover); }
 /* Every icon on a button is the same thin outline, in one size for text buttons and a larger one for tools. */
 button > svg.lucide { width: 16px; height: 16px; stroke-width: 1.75; vertical-align: -3px; }
 button:disabled { opacity: 0.4; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.primary:hover:not(:disabled) { filter: brightness(1.12); }
 label { display: grid; gap: 3px; color: var(--quiet); }
 label input, label select { color: var(--text); width: 100%; }
 table { border-collapse: collapse; width: 100%; }
@@ -97,7 +99,7 @@ td { font-variant-numeric: tabular-nums; }
 .tabs button[aria-current]:not(:disabled) { color: var(--text); border-bottom-color: var(--accent); }
 .menu { position: relative; }
 .menu-row .menu > button { background: none; border-color: transparent; padding: 2px 8px; }
-.menu > button[aria-expanded="true"], .menu-row .menu > button[aria-expanded="true"] { background: var(--hover); }
+.menu > button[aria-expanded="true"], .menu-row .menu > button:is(:hover, [aria-expanded="true"]) { background: var(--hover); }
 .menu > div { position: absolute; z-index: 1000; top: 100%; left: 0; min-width: 210px; padding: 4px; background: var(--raised); border: 1px solid var(--edge); border-radius: 6px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.5); }
 .menu > div button { display: flex; justify-content: space-between; gap: 24px; width: 100%; background: none; border: 0; padding: 5px 8px; }
 .menu > div button:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
@@ -436,10 +438,12 @@ label.bar { display: flex; }
 .board-tabs [aria-pressed="true"] { background: var(--field); border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor; }
 .board-folders { flex: 1; min-height: 0; display: flex; align-items: stretch; gap: 16px; overflow: auto; }
 .board-folders section { flex: none; display: flex; flex-direction: column; gap: 6px; min-height: calc(var(--row) + 30px); }
-.board-folders h3 { margin: 0; padding-bottom: 3px; border-bottom: 2px solid hsl(var(--hue) 60% 58%); color: hsl(var(--hue) 75% 76%); font-size: 13px; }
+/* Scenes without a folder are almost gray. */
+[data-folder=""] { --tint: 0.2; }
+.board-folders h3 { margin: 0; padding-bottom: 3px; border-bottom: 2px solid hsl(var(--hue) calc(60% * var(--tint, 1)) 58%); color: hsl(var(--hue) calc(75% * var(--tint, 1)) 76%); font-size: 13px; }
 /* Fills a column from top to bottom, then starts the next one. */
 .board-folders section > div:not(.folder-name) { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-template-rows: repeat(var(--rows), var(--row)); grid-auto-columns: var(--card); gap: 6px; }
-.scene-card { display: flex; min-width: 0; border: 1px solid hsl(var(--hue) 30% 45%); border-radius: 5px; background: hsl(var(--hue) 28% 19%); overflow: hidden; }
+.scene-card { display: flex; min-width: 0; border: 1px solid hsl(var(--hue) calc(30% * var(--tint, 1)) 45%); border-radius: 5px; background: hsl(var(--hue) calc(28% * var(--tint, 1)) 19%); overflow: hidden; }
 .scene-card button { border: 0; border-radius: 0; background: none; }
 .scene-card .play { position: relative; flex: 1; display: flex; align-items: center; gap: 9px; min-width: 0; padding: 4px 8px 6px; text-align: left; }
 .scene-card .about { display: grid; gap: 1px; min-width: 0; }
@@ -451,8 +455,8 @@ label.bar { display: flex; }
 .scene-card small span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scene-card svg { flex: none; }
 .scene-card .play i { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--good); }
-.scene-card .side { display: grid; place-items: center; padding: 0 8px; border-left: 1px solid hsl(var(--hue) 30% 36%); background: hsl(var(--hue) 22% 25%); }
-.scene-card button:hover:not(:disabled) { background-color: hsl(var(--hue) 30% 30%); }
+.scene-card .side { display: grid; place-items: center; padding: 0 8px; border-left: 1px solid hsl(var(--hue) calc(30% * var(--tint, 1)) 36%); background: hsl(var(--hue) calc(22% * var(--tint, 1)) 25%); }
+.scene-card button:hover:not(:disabled) { background-color: hsl(var(--hue) calc(30% * var(--tint, 1)) 30%); }
 .scene-card.on { border-color: var(--good); background: #1f5a3b; box-shadow: 0 0 0 1px var(--good); }
 .scene-card.on .side { border-left-color: var(--good); }
 .scene-card.on small { color: var(--text); }
