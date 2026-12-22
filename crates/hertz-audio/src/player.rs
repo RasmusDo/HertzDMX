@@ -20,7 +20,10 @@ const TICK: Duration = Duration::from_millis(5);
 const IDLE: Duration = Duration::from_secs(30);
 /// A sound card that has not asked for sound for this long has stopped working.
 const STALLED: Duration = Duration::from_millis(700);
-/// Time between attempts to find a sound card that is missing.
+/// Some sound cards fail right after they open and work the next time, so the first attempts follow
+/// each other at once.
+const QUICK_TRIES: u32 = 3;
+/// Time between attempts after that, for a sound card that is missing.
 const RETRY: Duration = Duration::from_secs(2);
 
 /// Settings of this computer. They do not belong in the project file.
@@ -147,6 +150,8 @@ struct Session {
     /// It joins a timeline that is already running, so the lights do not wait for it.
     joins: bool,
     begun: bool,
+    /// Failed attempts to open the sound card just before this one.
+    failures: u32,
     asked_at: Instant,
 }
 
@@ -160,7 +165,7 @@ impl SoundPlayer {
         }
     }
 
-    fn play(&mut self, playing: &Playing, joins: bool) {
+    fn play(&mut self, playing: &Playing, joins: bool, failures: u32) {
         self.sessions += 1;
         self.shared.session.store(self.sessions, Ordering::Release);
         let _ = self.messages.send(Message::Play {
@@ -175,6 +180,7 @@ impl SoundPlayer {
             from_ms: playing.position_ms,
             joins,
             begun: false,
+            failures,
             asked_at: Instant::now(),
         });
     }
@@ -231,11 +237,15 @@ impl SoundOutput for SoundPlayer {
         match &mut self.now {
             Some(session) if session.start == playing.start => {
                 if session.number <= failed {
-                    // Tries again now and then, in case the sound card comes back.
-                    if session.asked_at.elapsed() > RETRY {
-                        self.play(&playing, true);
+                    let waited = session.asked_at.elapsed() > RETRY;
+                    let failures = if waited { 1 } else { session.failures + 1 };
+                    if failures >= QUICK_TRIES {
+                        return Heard::Nothing;
                     }
-                    return Heard::Nothing;
+                    // Lights that went on without the sound do not stop for it.
+                    let joins = session.joins || session.begun || waited;
+                    self.play(&playing, joins, failures);
+                    return self.heard(Instant::now());
                 }
                 if session.timeline != *playing.timeline {
                     session.timeline = playing.timeline.clone();
@@ -243,7 +253,7 @@ impl SoundOutput for SoundPlayer {
                     let _ = self.messages.send(edit);
                 }
             }
-            _ => self.play(&playing, false),
+            _ => self.play(&playing, false, 0),
         }
         self.heard(Instant::now())
     }
@@ -678,13 +688,27 @@ mod tests {
 
         playing.timeline = &timeline_with_sound;
         assert_eq!(rig.player.follow(Some(Playing { ..playing })), Heard::Soon);
-        rig.worker.handle(Message::Lost("Unplugged".into()));
-        rig.player.shared.failed.store(1, Ordering::Release);
-        assert_eq!(
-            rig.player.follow(Some(Playing { ..playing })),
-            Heard::Nothing
-        );
+        // It fails for good, so the lights go on after a few quick attempts.
+        for attempt in 1..=QUICK_TRIES {
+            rig.worker.handle(Message::Lost("Unplugged".into()));
+            let session = u64::from(attempt);
+            rig.player.shared.failed.store(session, Ordering::Release);
+            let expected = if attempt < QUICK_TRIES {
+                Heard::Soon
+            } else {
+                Heard::Nothing
+            };
+            let heard = rig.player.follow(Some(Playing { ..playing }));
+            assert_eq!(heard, expected);
+        }
         assert_eq!(rig.worker.status.error.as_deref(), Some("Unplugged"));
+
+        // Later attempts leave the lights alone, whether they work or not.
+        let session = rig.player.now.as_mut().unwrap();
+        session.asked_at -= RETRY * 2;
+        let heard = rig.player.follow(Some(Playing { ..playing }));
+        assert_eq!(heard, Heard::Nothing);
+        assert_eq!(rig.player.sessions, u64::from(QUICK_TRIES) + 1);
     }
 
     #[test]
