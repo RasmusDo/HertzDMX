@@ -13,6 +13,7 @@ hertz-model.workspace = true
 hertz-fixtures.workspace = true
 hertz-engine.workspace = true
 hertz-control.workspace = true
+hertz-audio.workspace = true
 hertz-output.workspace = true
 hertz-project.workspace = true
 serde.workspace = true

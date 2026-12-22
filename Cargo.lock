@@ -1384,6 +1384,7 @@ dependencies = [
 name = "hertz-desktop"
 version = "0.1.0"
 dependencies = [
+ "hertz-audio",
  "hertz-control",
  "hertz-engine",
  "hertz-fixtures",

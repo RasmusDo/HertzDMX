@@ -1,5 +1,5 @@
 use crate::midi::{self, Message, MAX_FINE};
-use hertz_engine::{Command, LiveBeat, LiveScene, Phase, Snapshot};
+use hertz_engine::{Command, LiveBeat, LiveScene, LiveTimeline, Phase, Snapshot};
 use hertz_model::{
     Action, ActionShape, ButtonMode, Control, ControlKind, Feedback, FixtureId, GroupId, LayerId,
     Mapping, MappingId, MasterId, MidiAddress, PresetKind, SceneId, MAIN_MASTER,
@@ -23,14 +23,25 @@ const FIRST_NUMBER: u64 = 1 << 63;
 /// The show as the engine last reported it.
 pub struct Stage {
     pub show: Arc<Snapshot>,
-    /// Scenes and tempos change without a new snapshot.
+    pub live: Live,
+}
+
+/// What changes without a new snapshot.
+#[derive(Default)]
+pub struct Live {
     pub scenes: Vec<LiveScene>,
+    pub timelines: Vec<LiveTimeline>,
     pub beats: Vec<LiveBeat>,
 }
 
 impl Stage {
     fn scene(&self, id: SceneId) -> Option<&LiveScene> {
-        self.scenes.iter().find(|s| s.scene == id)
+        self.live.scenes.iter().find(|s| s.scene == id)
+    }
+
+    /// The timeline that plays or is paused. Others may still be fading out.
+    fn timeline(&self) -> Option<&LiveTimeline> {
+        self.live.timelines.iter().find(|t| !t.fading_out)
     }
 
     fn members(&self, fixtures: &[FixtureId], groups: &[GroupId]) -> BTreeSet<FixtureId> {
@@ -480,6 +491,11 @@ impl Mapper {
             }
             Action::PauseScene { scene } => switch(stage.scene(*scene)?.paused),
             Action::SceneLevel { scene } => Some(stage.scene(*scene)?.level),
+            Action::Timeline { timeline } => {
+                show.project.timeline(*timeline)?;
+                switch(stage.timeline().is_some_and(|t| t.timeline == *timeline))
+            }
+            Action::PauseTimeline => switch(stage.timeline()?.paused),
             Action::GrandMaster => Some(show.grand_master),
             Action::GroupMaster { master } => show.group_masters.get(master).copied(),
             Action::Speed { master } => show.speeds.get(master).map(|s| speed_position(*s)),
@@ -567,6 +583,20 @@ impl Mapper {
             Action::SceneLevel { scene } => Command::SetSceneLevel {
                 scene: *scene,
                 value: level,
+            },
+            Action::Timeline { timeline } if on => Command::PlayTimeline {
+                timeline: *timeline,
+                from_ms: None,
+            },
+            Action::Timeline { timeline } => {
+                // Another timeline may have taken over while the button was held.
+                stage.timeline().filter(|t| t.timeline == *timeline)?;
+                Command::StopTimeline
+            }
+            Action::PauseTimeline if on => Command::PauseTimeline,
+            Action::PauseTimeline => Command::PlayTimeline {
+                timeline: stage.timeline()?.timeline,
+                from_ms: None,
             },
             Action::GrandMaster => Command::SetGrandMaster { value: level },
             Action::GroupMaster { master } => Command::SetGroupMaster {
@@ -691,7 +721,7 @@ fn on_the_beat(action: &Action, stage: &Stage) -> bool {
     let Action::TapTempo { master } = action else {
         return false;
     };
-    let beat = stage.beats.iter().find(|b| b.master == *master);
+    let beat = stage.live.beats.iter().find(|b| b.master == *master);
     beat.is_some_and(|b| b.beat.rem_euclid(1.0) < 0.25)
 }
 
@@ -828,7 +858,7 @@ fn signal(control: &Control, input: Input, high_byte: Option<u8>) -> Option<Sign
 mod tests {
     use super::*;
     use hertz_engine::Show;
-    use hertz_model::{Attribute, ControlMap, EncoderSteps, Layer};
+    use hertz_model::{Attribute, Automation, Clip, ClipContent, ControlMap, EncoderSteps, Layer};
 
     /// A mapper and a real show, joined the way the control thread joins them.
     struct Desk {
@@ -884,8 +914,11 @@ mod tests {
             let rendered = self.show.render();
             Stage {
                 show: Arc::new(self.show.snapshot()),
-                scenes: rendered.scenes,
-                beats: rendered.beats,
+                live: Live {
+                    scenes: rendered.scenes,
+                    timelines: rendered.timelines,
+                    beats: rendered.beats,
+                },
             }
         }
 
@@ -1278,6 +1311,35 @@ mod tests {
             });
             self.apply(Command::ClearProgrammer);
         }
+
+        /// Adds timelines 1 and 2, each with a long clip.
+        fn add_timelines(&mut self) {
+            self.add_scene();
+            for timeline in [1, 2] {
+                self.apply(Command::CreateTimeline {
+                    name: format!("Timeline {timeline}"),
+                });
+                let clip = Clip {
+                    id: 0,
+                    lane: 1,
+                    start_ms: 0.0,
+                    length_ms: 60_000.0,
+                    offset_ms: 0.0,
+                    content: ClipContent::Scene {
+                        scene: 1,
+                        timing: Vec::new(),
+                        opacity: Automation::default(),
+                        speed: Automation::default(),
+                    },
+                };
+                self.apply(Command::SaveClips {
+                    timeline,
+                    clips: vec![clip],
+                    media: Vec::new(),
+                    gesture: None,
+                });
+            }
+        }
     }
 
     #[test]
@@ -1300,11 +1362,11 @@ mod tests {
         desk.midi([0xB0, 7, 0]);
 
         desk.midi([0x90, 5, 127]);
-        assert_eq!(desk.stage().scenes.len(), 1);
+        assert_eq!(desk.stage().live.scenes.len(), 1);
         assert_eq!(desk.feedback(), [[0x90, 5, 9]]);
         desk.midi([0xB0, 7, 127]);
         desk.midi([0xB0, 7, 0]);
-        assert_eq!(desk.stage().scenes[0].level, 0.0);
+        assert_eq!(desk.stage().live.scenes[0].level, 0.0);
 
         desk.midi([0x90, 5, 0]);
         desk.midi([0x90, 5, 127]);
@@ -1313,6 +1375,58 @@ mod tests {
         desk.midi([0x90, 5, 0]);
         desk.midi([0x90, 5, 127]);
         assert_eq!(desk.feedback(), [[0x90, 5, 9]]);
+    }
+
+    #[test]
+    fn timeline_buttons_start_stop_and_pause_and_their_lights_follow() {
+        let light = |mut mapping: Mapping| {
+            mapping.feedback = Some(Feedback {
+                off: 0,
+                on: 9,
+                blink: false,
+            });
+            mapping
+        };
+        let mut desk = Desk::new(vec![
+            light(mapping(1, pad(5), Action::Timeline { timeline: 1 })),
+            light(mapping(2, pad(6), Action::PauseTimeline)),
+        ]);
+        let mut held = mapping(3, key("KeyA"), Action::Timeline { timeline: 1 });
+        held.button = ButtonMode::Hold;
+        desk.add_timelines();
+        // Nothing plays, so there is nothing to pause.
+        desk.midi([0x90, 6, 127]);
+        assert!(desk.stage().live.timelines.is_empty());
+
+        desk.midi([0x90, 5, 127]);
+        assert!(!desk.stage().timeline().unwrap().paused);
+        assert!(desk.feedback().contains(&[0x90, 5, 9]));
+        desk.midi([0x90, 6, 0]);
+        desk.midi([0x90, 6, 127]);
+        assert!(desk.stage().timeline().unwrap().paused);
+        assert!(desk.feedback().contains(&[0x90, 6, 9]));
+        desk.midi([0x90, 6, 0]);
+        desk.midi([0x90, 6, 127]);
+        assert!(!desk.stage().timeline().unwrap().paused);
+
+        desk.midi([0x90, 5, 0]);
+        desk.midi([0x90, 5, 127]);
+        assert!(desk.stage().timeline().is_none());
+        assert!(desk.feedback().contains(&[0x90, 5, 0]));
+
+        // Letting go of a held key leaves a timeline alone that took over in the meantime.
+        let mut desk = Desk::new(vec![held]);
+        desk.add_timelines();
+        desk.key("KeyA", true);
+        desk.apply(Command::PlayTimeline {
+            timeline: 2,
+            from_ms: None,
+        });
+        desk.key("KeyA", false);
+        assert_eq!(desk.stage().timeline().unwrap().timeline, 2);
+
+        desk.apply(Command::DeleteTimeline { timeline: 1 });
+        assert!(desk.show.project().controls.mappings.is_empty());
     }
 
     #[test]
@@ -1435,7 +1549,7 @@ mod tests {
             desk.midi([0x90, 5, 127]);
             desk.midi([0x90, 5, 0]);
         }
-        assert_eq!(desk.stage().beats[0].bpm.round(), 150.0);
+        assert_eq!(desk.stage().live.beats[0].bpm.round(), 150.0);
         let mut changes = 0;
         for step in 0..80 {
             desk.show.advance(Duration::from_millis(1200 + step * 25));

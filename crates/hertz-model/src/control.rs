@@ -1,6 +1,6 @@
 //! Links from controls, such as a MIDI fader or a key, to actions. They are part of the show.
 
-use crate::{Attribute, FixtureId, GroupId, MasterId, PresetId, SceneId};
+use crate::{Attribute, FixtureId, GroupId, MasterId, PresetId, SceneId, TimelineId};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -192,6 +192,12 @@ pub enum Action {
         scene: SceneId,
     },
     StopAll,
+    /// Starts and stops a timeline.
+    Timeline {
+        timeline: TimelineId,
+    },
+    /// Pauses whichever timeline is playing, and carries on.
+    PauseTimeline,
     GroupMaster {
         master: MasterId,
     },
@@ -263,6 +269,8 @@ impl Action {
             | Self::Preset { .. }
             | Self::Scene { .. }
             | Self::PauseScene { .. }
+            | Self::Timeline { .. }
+            | Self::PauseTimeline
             | Self::Layer { .. } => ActionShape::Switch,
             Self::GrandMaster
             | Self::Level { .. }
@@ -323,6 +331,11 @@ impl ControlMap {
             | Action::SceneLevel { scene } => scene != gone,
             _ => true,
         });
+    }
+
+    pub fn forget_timeline(&mut self, gone: TimelineId) {
+        self.mappings
+            .retain(|m| !matches!(m.action, Action::Timeline { timeline } if timeline == gone));
     }
 
     pub fn forget_master(&mut self, gone: MasterId) {

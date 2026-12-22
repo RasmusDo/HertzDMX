@@ -47,18 +47,19 @@ export function actionFrom(value: string, fixtures: number[], attribute: Attribu
   const [type, id] = value.split(" ");
   if (type === "level") return { type: "level", fixtures, groups: [], attribute };
   if (id === undefined) return { type } as Action;
-  const target = type === "layer" ? "layer" : ["scene", "nextStep", "pauseScene", "sceneLevel"].includes(type!) ? "scene" : "master";
+  const target = type === "layer" || type === "timeline" ? type : ["scene", "nextStep", "pauseScene", "sceneLevel"].includes(type!) ? "scene" : "master";
   return { type, [target]: Number(id) } as Action;
 }
 
 export function actionValue(action: Action) {
   if ("layer" in action) return `layer ${action.layer}`;
   if ("scene" in action) return `${action.type} ${action.scene}`;
+  if ("timeline" in action) return `timeline ${action.timeline}`;
   if ("master" in action) return `${action.type} ${action.master}`;
   return action.type;
 }
 
-const SWITCHES: Action["type"][] = ["blackout", "blind", "preset", "scene", "pauseScene", "layer"];
+const SWITCHES: Action["type"][] = ["blackout", "blind", "preset", "scene", "pauseScene", "timeline", "pauseTimeline", "layer"];
 const LEVELS: Action["type"][] = ["grandMaster", "level", "sceneLevel", "groupMaster", "speed"];
 
 /** What kind of control suits an action, as in `Action::shape` in hertz-model. */

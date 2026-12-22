@@ -76,7 +76,7 @@ function Row({ map, mapping }: { map: ControlMap; mapping: Mapping }) {
             <option value="speed 0">Effect speed</option>
           </optgroup>
           <optgroup label="Scenes">
-            <option value="stopAll">Stop all scenes</option>
+            <option value="stopAll">Stop all scenes and timelines</option>
             {project.scenes.flatMap((s) => [
               <option key={`scene ${s.id}`} value={`scene ${s.id}`}>Start {s.name}</option>,
               <option key={`nextStep ${s.id}`} value={`nextStep ${s.id}`}>Next step in {s.name}</option>,
@@ -84,6 +84,12 @@ function Row({ map, mapping }: { map: ControlMap; mapping: Mapping }) {
               <option key={`sceneLevel ${s.id}`} value={`sceneLevel ${s.id}`}>Level of {s.name}</option>,
             ])}
           </optgroup>
+          {project.timelines.length > 0 && (
+            <optgroup label="Timelines">
+              <option value="pauseTimeline">Pause the timeline</option>
+              {project.timelines.map((t) => <option key={t.id} value={`timeline ${t.id}`}>Start {t.name}</option>)}
+            </optgroup>
+          )}
           {map.layers.length > 0 && (
             <optgroup label="Layers">
               {map.layers.map((l) => <option key={l.id} value={`layer ${l.id}`}>Switch {l.name}</option>)}
