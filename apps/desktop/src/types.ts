@@ -213,17 +213,49 @@ export interface LiveFixture {
 export interface LiveFrame {
   fixtures: LiveFixture[];
   universes: Record<string, number[]>;
-  outputs: { label: string; universe: number; error: string | null }[];
+  /** Only outputs that are on, in the order of the settings. */
+  outputs: OutputStatus[];
   scenes: LiveScene[];
   /** `beat` counts up, and its fraction is how far into the beat it is. */
   beats: { master: number; bpm: number; beat: number }[];
 }
 
-export interface ArtNetConfig {
-  enabled: boolean;
-  ip: string;
+export interface OutputStatus {
+  label: string;
   universe: number;
+  state: "connecting" | "sending" | "warning" | "error";
+  message: string;
+}
+
+interface OutputBase {
+  enabled: boolean;
+  /** Show universe, from 1. */
+  universe: number;
+}
+
+export interface ArtNetConfig extends OutputBase {
+  protocol: "artNet";
+  ip: string;
+  /** From 0. */
   portAddress: number;
+}
+
+export interface SacnConfig extends OutputBase {
+  protocol: "sacn";
+  /** From 1. */
+  sacnUniverse: number;
+  priority: number;
+  /** Null sends to every device that listens. */
+  ip: string | null;
+  /** This computer's address on the network to use. Null uses all networks. */
+  network: string | null;
+}
+
+export type OutputConfig = ArtNetConfig | SacnConfig;
+
+export interface NetworkInfo {
+  name: string;
+  address: string;
 }
 
 export type Command =

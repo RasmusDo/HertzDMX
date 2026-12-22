@@ -1,74 +1,188 @@
 import { invoke } from "@tauri-apps/api/core";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import type { ArtNetConfig } from "./types";
+import { following, PROTOCOLS, withProtocol } from "./outputs";
+import { useApp } from "./store";
+import type { ArtNetConfig, NetworkInfo, OutputConfig, SacnConfig } from "./types";
 
-const blank = (universe: number): ArtNetConfig => ({ enabled: true, ip: "", universe, portAddress: universe - 1 });
+interface Row {
+  key: number;
+  config: OutputConfig;
+  /** Place among the running outputs, until the row is edited. */
+  running: number | null;
+}
+
+let lastKey = 0;
+const newRow = (config: OutputConfig): Row => ({ key: ++lastKey, config, running: null });
+
+/** Only outputs that are on run, in the same order. */
+function asRunning(rows: Row[]): Row[] {
+  let next = 0;
+  return rows.map((row) => ({ ...row, running: row.config.enabled ? next++ : null }));
+}
+
+const BYTE = "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)";
+const IP = `${BYTE}(\\.${BYTE}){3}`;
 
 export function OutputDialog({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [outputs, setOutputs] = useState<ArtNetConfig[] | null>(null);
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [networks, setNetworks] = useState<NetworkInfo[]>([]);
+  const [count, setCount] = useState(1);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
-    invoke<ArtNetConfig[]>("outputs")
-      .then((saved) => setOutputs(saved.length ? saved : [blank(1)]))
-      .catch((reason) => { setError(String(reason)); setOutputs([blank(1)]); });
+    const fresh = [newRow(PROTOCOLS.artNet.blank)];
+    invoke<OutputConfig[]>("output_settings")
+      .then((saved) => setRows(saved.length ? asRunning(saved.map(newRow)) : fresh))
+      .catch((reason) => { setError(String(reason)); setRows(fresh); });
+    // Without the list, sACN can still use all networks.
+    invoke<NetworkInfo[]>("output_networks").then(setNetworks).catch(() => {});
   }, []);
 
-  const edit = (index: number, change: Partial<ArtNetConfig>) =>
-    setOutputs((all) => all?.map((o, i) => (i === index ? { ...o, ...change } : o)) ?? null);
+  const configs = rows?.map((row) => row.config) ?? [];
+  const change = (index: number, config: OutputConfig) =>
+    setRows((all) => all?.map((row, i) => (i === index ? { ...row, config, running: null } : row)) ?? null);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (!rows) return;
     try {
-      await invoke("set_outputs", { outputs });
-      onClose();
+      await invoke("set_output_settings", { settings: configs });
+      setRows(asRunning(rows));
+      setError(null);
     } catch (reason) {
       setError(String(reason));
     }
   };
 
   return (
-    <dialog ref={dialog} onClose={onClose}>
+    <dialog ref={dialog} className="outputs" onClose={onClose}>
       <form onSubmit={submit}>
-        <h2>Art-Net output</h2>
+        <h2>DMX output</h2>
         <p className="hint">
-          Use the IP address and universe shown on your Art-Net device. This computer must be on the same network.
-          These settings stay on this computer.
+          Each output sends one universe over the network. Use the settings shown on your Art-Net or sACN device.
+          They stay on this computer.
         </p>
-        {outputs?.map((output, i) => (
-          <fieldset key={i}>
-            <label className="check">
-              <input type="checkbox" checked={output.enabled} onChange={(e) => edit(i, { enabled: e.target.checked })} />
-              On
-            </label>
-            <label>
-              Show universe
-              <input type="number" min={1} max={256} required value={output.universe || ""}
-                onChange={(e) => edit(i, { universe: e.target.valueAsNumber || 0 })} />
-            </label>
-            <label>
-              Device IP address
-              <input required placeholder="2.0.0.10" pattern="\d{1,3}(\.\d{1,3}){3}" title="Four numbers with dots, such as 2.0.0.10"
-                value={output.ip} onChange={(e) => edit(i, { ip: e.target.value.trim() })} />
-            </label>
-            <label title="Net x 256 + subnet x 16 + universe">
-              Art-Net universe
-              <input type="number" min={0} max={32767} required value={Number.isNaN(output.portAddress) ? "" : output.portAddress}
-                onChange={(e) => edit(i, { portAddress: e.target.valueAsNumber })} />
-            </label>
-            <button type="button" onClick={() => setOutputs(outputs.filter((_, at) => at !== i))}>Remove</button>
-          </fieldset>
-        ))}
+        <div className="rows">
+          {rows?.map((row, i) => (
+            <fieldset key={row.key}>
+              <Fields config={row.config} networks={networks} onChange={(config) => change(i, config)} />
+              <button type="button" onClick={() => setRows(rows.filter((other) => other !== row))}>Remove</button>
+              <Status row={row} />
+            </fieldset>
+          ))}
+        </div>
         {error && <p className="error" role="alert">{error}</p>}
         <footer>
-          <button type="button" onClick={() => setOutputs([...(outputs ?? []), blank((outputs?.length ?? 0) + 1)])}>Add universe</button>
+          <button type="button" disabled={!rows}
+            onClick={() => setRows([...(rows ?? []), ...following(configs, count || 1).map(newRow)])}>
+            {count > 1 ? "Add universes" : "Add universe"}
+          </button>
+          <input type="number" min={1} max={256} aria-label="How many universes to add" value={count || ""}
+            onChange={(e) => setCount(e.target.valueAsNumber || 0)} />
           <span />
-          <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
-          <button className="primary" disabled={!outputs}>Save</button>
+          <button type="button" onClick={() => dialog.current?.close()}>Close</button>
+          <button className="primary" disabled={!rows}>Save</button>
         </footer>
       </form>
     </dialog>
+  );
+}
+
+function Status({ row }: { row: Row }) {
+  const { running, config } = row;
+  // Read one at a time, because the list is new on every frame.
+  const state = useApp((s) => (running === null ? null : s.live?.outputs[running]?.state ?? null));
+  const message = useApp((s) => (running === null ? null : s.live?.outputs[running]?.message ?? null));
+  return (
+    <p className={`status ${state ?? ""}`}>
+      <i />{message ?? (config.enabled ? "Not saved yet" : "Off")}
+    </p>
+  );
+}
+
+interface FieldsProps<T> { config: T; networks: NetworkInfo[]; onChange: (config: OutputConfig) => void }
+
+function Fields({ config, networks, onChange }: FieldsProps<OutputConfig>) {
+  return (
+    <>
+      <label className="check">
+        <input type="checkbox" checked={config.enabled} onChange={(e) => onChange({ ...config, enabled: e.target.checked })} />
+        On
+      </label>
+      <label>
+        Protocol
+        <select value={config.protocol}
+          onChange={(e) => onChange(withProtocol(config, e.target.value as OutputConfig["protocol"]))}>
+          {Object.entries(PROTOCOLS).map(([id, { name }]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </label>
+      <Whole label="Show universe" min={1} max={256} value={config.universe}
+        onChange={(universe) => onChange({ ...config, universe })} />
+      {config.protocol === "artNet"
+        ? <ArtNetFields config={config} onChange={onChange} />
+        : <SacnFields config={config} networks={networks} onChange={onChange} />}
+    </>
+  );
+}
+
+function ArtNetFields({ config, onChange }: Omit<FieldsProps<ArtNetConfig>, "networks">) {
+  return (
+    <>
+      <Address value={config.ip} onChange={(ip) => onChange({ ...config, ip })} />
+      <Whole label="Art-Net universe" title="Net x 256 + subnet x 16 + universe, counted from 0" min={0} max={32767}
+        value={config.portAddress} onChange={(portAddress) => onChange({ ...config, portAddress })} />
+    </>
+  );
+}
+
+const DEVICE = "device";
+
+function SacnFields({ config, networks, onChange }: FieldsProps<SacnConfig>) {
+  const { ip, network } = config;
+  // A saved network stays in the list while it is unplugged.
+  const missing = network !== null && !networks.some((n) => n.address === network);
+  const send = (to: string) =>
+    onChange({ ...config, ip: to === DEVICE ? "" : null, network: to === DEVICE ? null : to || null });
+  return (
+    <>
+      <label>
+        Send to
+        <select value={ip === null ? network ?? "" : DEVICE} onChange={(e) => send(e.target.value)}>
+          <option value="">All networks</option>
+          {networks.map((n) => <option key={n.address} value={n.address}>{n.name} ({n.address})</option>)}
+          {missing && <option value={network}>{network} (not connected)</option>}
+          <option value={DEVICE}>One device</option>
+        </select>
+      </label>
+      {ip !== null && <Address value={ip} onChange={(value) => onChange({ ...config, ip: value })} />}
+      <Whole label="sACN universe" min={1} max={63999} value={config.sacnUniverse}
+        onChange={(sacnUniverse) => onChange({ ...config, sacnUniverse })} />
+      <Whole label="Priority" title="When several computers send the same universe, devices follow the highest priority"
+        min={0} max={200} value={config.priority} onChange={(priority) => onChange({ ...config, priority })} />
+    </>
+  );
+}
+
+function Address({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <label>
+      Device IP address
+      <input required placeholder="2.0.0.10" pattern={IP} title="Four numbers from 0 to 255 with dots, such as 2.0.0.10"
+        value={value} onChange={(e) => onChange(e.target.value.trim())} />
+    </label>
+  );
+}
+
+interface WholeProps { label: string; title?: string; min: number; max: number; value: number; onChange: (value: number) => void }
+
+function Whole({ label, value, onChange, ...limits }: WholeProps) {
+  return (
+    <label>
+      {label}
+      <input type="number" required {...limits} value={Number.isNaN(value) ? "" : value}
+        onChange={(e) => onChange(e.target.valueAsNumber)} />
+    </label>
   );
 }
