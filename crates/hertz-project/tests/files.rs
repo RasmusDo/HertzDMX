@@ -1,10 +1,11 @@
 use hertz_model::{Fixture, Project, PROJECT_VERSION};
 use hertz_project::{load, save, MediaStore, ProjectError};
+use serde_json::Value;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
 use tempfile::{tempdir, TempDir};
-use zip::{write::SimpleFileOptions, ZipWriter};
+use zip::{write::SimpleFileOptions, ZipArchive, ZipWriter};
 
 /// A folder for the show and the media store of one computer.
 struct Computer {
@@ -181,4 +182,36 @@ fn the_first_build_keeps_its_16_bit_channels() {
     let mode = project.mode_of(&project.fixtures[1]).unwrap();
     let fine: Vec<u8> = mode.channels.iter().map(|channel| channel.fine).collect();
     assert_eq!(fine, [0, 1, 0, 1, 0, 0, 0, 0, 0]);
+}
+
+#[test]
+fn a_show_with_scenes_and_mappings_loses_nothing() {
+    let pc = Computer::new();
+    let path = Path::new("tests/shows/version-1-scenes.hertz");
+    let mut zip = ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
+    let before: Value = serde_json::from_reader(zip.by_name("show.json").unwrap()).unwrap();
+    let after = serde_json::to_value(load(path, &pc.media).unwrap().project).unwrap();
+    for (key, value) in before.as_object().unwrap() {
+        if key != "version" {
+            holds(&after[key], value, key);
+        }
+    }
+}
+
+/// New versions may add to a show, but everything that was in it must still be there.
+fn holds(after: &Value, before: &Value, place: &str) {
+    match before {
+        Value::Object(fields) => {
+            for (key, value) in fields {
+                holds(&after[key], value, &format!("{place}.{key}"));
+            }
+        }
+        Value::Array(items) => {
+            assert_eq!(after.as_array().map(Vec::len), Some(items.len()), "{place}");
+            for (index, value) in items.iter().enumerate() {
+                holds(&after[index], value, &format!("{place}[{index}]"));
+            }
+        }
+        _ => assert_eq!(after, before, "{place}"),
+    }
 }

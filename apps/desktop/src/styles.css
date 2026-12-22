@@ -207,3 +207,8 @@ input.number { width: 52px; padding-inline: 6px; }
 .panel .patch-form { grid-template-columns: repeat(6, 1fr); }
 .patch-form label { grid-column: span 2; }
 .patch-form .half { grid-column: span 3; }
+
+.backups { width: 460px; }
+.backups > div { display: grid; gap: 14px; }
+.backups .scroll { max-height: 50vh; overflow-y: auto; }
+.backups td:last-child { text-align: right; }
