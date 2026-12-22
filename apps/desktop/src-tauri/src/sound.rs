@@ -2,7 +2,7 @@
 
 use crate::projects::Projects;
 use crate::{read_settings, settings_file, write_settings};
-use hertz_audio::{Loudness, Sound, SoundDevice, SoundSettings, SoundStatus, Waveforms};
+use hertz_audio::{Beat, Loudness, Sound, SoundDevice, SoundSettings, SoundStatus, Waveforms};
 use hertz_engine::Engine;
 use hertz_model::{MediaFile, MediaId};
 use hertz_project::MediaStore;
@@ -113,6 +113,13 @@ pub fn waveform(
         .ok_or("Waveforms have 200, 40 or 5 slices per second.")?;
     let bytes: Vec<u8> = peaks.iter().flatten().map(|peak| *peak as u8).collect();
     Ok(Response::new(bytes))
+}
+
+/// Finds the tempo of a song and its first bar, or nothing when it has no steady beat.
+#[tauri::command(async)]
+pub fn find_tempo(sounds: State<Sounds>, media: MediaId) -> Result<Option<Beat>, String> {
+    let file = sounds.media.path(&media).ok_or(MISSING)?;
+    Beat::of(&file).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]

@@ -7,7 +7,7 @@ import { fromHex, type Rgb, toHex } from "../effects/shapes";
 import { FolderButton, NumberField, TextField, useClosed } from "../fields";
 import { attempt, useApp } from "../store";
 import type { Palette, Project, Timeline } from "../types";
-import { clock } from "../timeline";
+import { beatLater, faster, findTempo, setTempo } from "../tempo";
 import { showPanel } from "../workspace";
 import "./autoscript.css";
 import { Music } from "./Music";
@@ -96,6 +96,7 @@ function OwnScheme({ scheme, onChange, onDelete }: { scheme: Scheme; onChange: (
 function MusicSettings({ timelines, song }: { timelines: Timeline[]; song: Song | null }) {
   const update = (part: Partial<Song>) => song && change({ song: { ...song, ...part } });
   const timeline = timelines.find((t) => t.id === song?.timeline);
+  const [listening, setListening] = useState(false);
   return (
     <>
       <h3>Along a song</h3>
@@ -123,7 +124,15 @@ function MusicSettings({ timelines, song }: { timelines: Timeline[]; song: Song 
             <span className="hint">Change the look every</span>
             {BARS.map((bars) => <button key={bars} aria-pressed={song.bars === bars} onClick={() => update({ bars })}>{bars} bars</button>)}
           </div>
-          <span className="hint">The bars follow the timeline: {Math.round(timeline.bpm * 10) / 10} BPM with the first beat at {clock(timeline.firstBeatMs)}. If that does not fit the song, set it there first.</span>
+          <div className="bar song-tempo">
+            <NumberField label="Beats per minute" min={1} max={360} value={timeline.bpm} onChange={(bpm) => setTempo(timeline, { bpm, firstBeatMs: timeline.firstBeatMs })} />
+            <span className="hint">BPM</span>
+            <button title="Half the tempo" onClick={() => setTempo(timeline, faster(timeline, 1 / 2))}>½</button>
+            <button title="Double the tempo" onClick={() => setTempo(timeline, faster(timeline, 2))}>×2</button>
+            <button title="Moves the start of every bar, for when looks change on the wrong beat" onClick={() => setTempo(timeline, beatLater(timeline))}>One beat later</button>
+            <button disabled={listening} onClick={async () => { setListening(true); await findTempo(timeline); setListening(false); }}>{listening ? "Listening" : "Find tempo"}</button>
+          </div>
+          <span className="hint">Looks change on the bars of the timeline, so the tempo has to fit the song.</span>
         </>
       )}
     </>

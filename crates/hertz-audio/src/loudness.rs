@@ -65,14 +65,14 @@ impl Loudness {
 }
 
 /// A Butterworth filter of the second order.
-struct LowPass {
+pub(crate) struct LowPass {
     /// For the sample and the two before it, then for the two results before.
     factors: [f64; 5],
     past: [f64; 4],
 }
 
 impl LowPass {
-    fn new(hz: f64, rate: f64) -> Self {
+    pub fn new(hz: f64, rate: f64) -> Self {
         let (sin, cos) = (TAU * hz / rate).sin_cos();
         let alpha = sin * FRAC_1_SQRT_2;
         let whole = 1.0 + alpha;
@@ -89,7 +89,7 @@ impl LowPass {
         }
     }
 
-    fn next(&mut self, sample: f64) -> f64 {
+    pub fn next(&mut self, sample: f64) -> f64 {
         let [x1, x2, y1, y2] = self.past;
         let terms = [sample, x1, x2, y1, y2];
         let result = terms.iter().zip(self.factors).map(|(t, f)| t * f).sum();
