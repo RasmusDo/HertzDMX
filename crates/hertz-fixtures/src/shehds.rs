@@ -87,7 +87,8 @@ fn laser_mode() -> Channel {
                 program(126, 167, "Auto beams"),
                 program(168, 209, "Sound beams"),
                 program(210, 251, "Sound animations"),
-                range(252, 255, "On (2)"),
+                // The same as 42 to 83, so it needs no choice of its own.
+                range(252, 255, ""),
             ],
         )
     }

@@ -197,15 +197,16 @@ td { font-variant-numeric: tabular-nums; }
 .card h3 i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; color: #fff; }
 .card > div { flex: 1; display: flex; gap: 10px; min-height: 0; }
 .card input[type="color"] { width: 90px; height: 90px; padding: 2px; }
-.fader { display: grid; grid-template-columns: 26px auto; grid-template-rows: 150px auto; gap: 6px; justify-items: center; align-content: start; }
+.fader { --length: 150px; display: grid; grid-template-columns: 26px auto; grid-template-rows: var(--length) auto; gap: 6px; justify-items: center; align-content: start; }
 .fader .ends { display: grid; gap: 4px; align-content: start; }
 .fader .ends button { padding: 4px; display: grid; background: var(--hover); }
 .fader .value { grid-column: 1 / -1; width: 52px; text-align: center; padding: 2px; }
 /* Turned with a transform because WebKit on macOS and Linux does not draw vertical sliders reliably. */
-.track { width: 26px; height: 150px; position: relative; }
-.track input { width: 150px; height: 26px; margin: 0; padding: 0; position: absolute; left: 50%; top: 50%; translate: -50% -50%; rotate: -90deg; appearance: none; background: none; border: 0; }
+.track { width: 26px; height: var(--length); position: relative; }
+.track input { width: var(--length); height: 26px; margin: 0; padding: 0; position: absolute; left: 50%; top: 50%; translate: -50% -50%; rotate: -90deg; appearance: none; background: none; border: 0; }
 .track input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--accent) var(--level), var(--edge) var(--level)); }
 .track input::-webkit-slider-thumb { appearance: none; width: 18px; height: 14px; margin-top: -5px; border-radius: 3px; background: var(--text); }
+.track.limited::before { content: ""; position: absolute; left: 0; width: 4px; border-radius: 2px; background: var(--good); bottom: calc(7px + (100% - 14px) * var(--low)); height: calc((100% - 14px) * (var(--high) - var(--low))); }
 .pad { position: relative; width: 170px; height: 170px; flex: none; touch-action: none; border: 1px solid var(--line); background: var(--field) repeating-linear-gradient(to right, transparent 0 33px, var(--line) 33px 34px); }
 .pad::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(to bottom, transparent 0 33px, var(--line) 33px 34px); }
 .pad i { position: absolute; width: 14px; height: 14px; border-radius: 50%; background: var(--text); translate: -50% -50%; }
@@ -542,6 +543,19 @@ label.bar { display: flex; }
 .laser-limits .sides { display: grid; gap: 4px; align-content: start; }
 .laser-limits .sides label { grid-template-columns: 52px 56px; align-items: center; }
 .choices option:disabled { opacity: 0.45; }
+.laser-functions { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.laser-functions .card-group { display: contents; }
+/* The line above the cards needs some of their height. */
+.laser-functions .fader { --length: 118px; }
+.laser-functions .choices { height: 152px; }
+.laser-functions .pad { width: 152px; height: 152px; }
+.laser-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 26px; }
+.laser-state button { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; }
+.laser-state p { color: var(--warn); }
+.laser-state p.quiet { color: var(--quiet); }
+.segments { display: inline-flex; gap: 2px; }
+.segments [aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.locked { width: 130px; display: grid; gap: 8px; align-content: start; color: var(--quiet); }
 .laser-switch { position: relative; overflow: hidden; touch-action: none; }
 .laser-switch.on { background: var(--warn); color: var(--on-accent); }
 .laser-switch.holding::after { content: ""; position: absolute; left: 0; bottom: 0; height: 4px; width: 100%; background: var(--warn); animation: hold 0.8s linear; }
