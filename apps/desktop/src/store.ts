@@ -4,7 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { createQueue } from "./queue";
-import type { Backup, ControlStatus, EffectTemplate, LiveFrame, Planned, ShowUpdate, Snapshot } from "./types";
+import type { Backup, ControlStatus, EffectTemplate, LiveFrame, Planned, ShowUpdate, Snapshot, SoundStatus } from "./types";
 
 interface AppState {
   show: Snapshot | null;
@@ -15,6 +15,9 @@ interface AppState {
   selection: number[];
   /** The scene open in the Scene panel. */
   scene: number | null;
+  /** The timeline open in the Timeline panel. Empty shows the first one. */
+  timeline: number | null;
+  sound: SoundStatus;
   /** Lights about to be added or moved, for the universe panel. */
   planned: Planned[];
   path: string | null;
@@ -24,7 +27,7 @@ interface AppState {
 }
 
 export const useApp = create<AppState>(() => ({
-  show: null, live: null, templates: [], controls: null, selection: [], scene: null, planned: [], path: null, recovered: null, error: null,
+  show: null, live: null, templates: [], controls: null, selection: [], scene: null, timeline: null, sound: { device: null, error: null }, planned: [], path: null, recovered: null, error: null,
 }));
 
 const set = useApp.setState;
@@ -40,6 +43,12 @@ let gesture = Date.now();
 /** Every change made with the same number becomes one undo step. */
 export const newGesture = () => ++gesture;
 
+/** A new scene or timeline opens right away. A removed one closes. */
+function stillOpen(open: number | null, before: { id: number }[] | undefined, now: { id: number }[]) {
+  const added = before && now.length === before.length + 1 ? now.find((item) => !before.some((b) => b.id === item.id)) : undefined;
+  return added?.id ?? (now.some((item) => item.id === open) ? open : null);
+}
+
 function receive(update: ShowUpdate) {
   const project = update.project ?? useApp.getState().show?.project;
   // Only before the first complete show, which is on its way.
@@ -47,12 +56,10 @@ function receive(update: ShowUpdate) {
   const show = { ...update, project };
   const ids = new Set(show.project.fixtures.map((f) => f.id));
   set((old) => {
-    const { scenes } = show.project;
-    const known = new Set(old.show?.project.scenes.map((s) => s.id));
-    const added = old.show && scenes.length === known.size + 1 ? scenes.find((s) => !known.has(s.id)) : undefined;
-    // A new scene opens right away. A removed one closes.
-    const scene = added?.id ?? (scenes.some((s) => s.id === old.scene) ? old.scene : null);
-    return { show, scene, selection: old.selection.filter((id) => ids.has(id)) };
+    const before = old.show?.project;
+    const scene = stillOpen(old.scene, before?.scenes, show.project.scenes);
+    const timeline = stillOpen(old.timeline, before?.timelines, show.project.timelines);
+    return { show, scene, timeline, selection: old.selection.filter((id) => ids.has(id)) };
   });
 }
 
@@ -60,7 +67,8 @@ export async function start() {
   await listen<ShowUpdate>("show-changed", (event) => receive(event.payload));
   await listen<LiveFrame>("live-frame", (event) => set({ live: event.payload }));
   await listen<ControlStatus>("control-changed", (event) => set({ controls: event.payload }));
-  set({ controls: await invoke<ControlStatus>("control_status") });
+  await listen<SoundStatus>("sound-changed", (event) => set({ sound: event.payload }));
+  set({ controls: await invoke<ControlStatus>("control_status"), sound: await invoke<SoundStatus>("sound_status") });
   set({ templates: await invoke<EffectTemplate[]>("effect_templates") });
   const first = await invoke<ShowUpdate>("snapshot");
   // A complete show that already arrived is newer than this one.

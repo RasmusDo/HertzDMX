@@ -316,6 +316,8 @@ export interface LiveTimeline {
 }
 
 /** What the engine sends after a change. The project is null when it is still the same. */
+export type Project = Snapshot["project"];
+
 export type ShowUpdate = Omit<Snapshot, "project"> & { project: Snapshot["project"] | null };
 
 export interface Snapshot {

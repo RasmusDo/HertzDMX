@@ -11,6 +11,7 @@ import { Properties } from "./Properties";
 import { SceneList } from "./SceneList";
 import { SceneSteps } from "./SceneSteps";
 import { StageView } from "./StageView";
+import { TimelinePanel } from "./TimelinePanel";
 import { UniverseGrid } from "./UniverseGrid";
 
 const components = {
@@ -26,6 +27,7 @@ const components = {
   effects: Effects,
   presets: Presets,
   masters: Masters,
+  timeline: TimelinePanel,
 };
 export type PanelId = keyof typeof components;
 
@@ -42,10 +44,11 @@ export const PANELS: Record<PanelId, string> = {
   effects: "Effects",
   presets: "Presets",
   masters: "Masters",
+  timeline: "Timeline",
 };
 
-export type LayoutName = "Patch" | "Scenes" | "Stage" | "Controls";
-export const LAYOUTS: LayoutName[] = ["Patch", "Scenes", "Stage", "Controls"];
+export type LayoutName = "Patch" | "Scenes" | "Timeline" | "Stage" | "Controls";
+export const LAYOUTS: LayoutName[] = ["Patch", "Scenes", "Timeline", "Stage", "Controls"];
 
 const STORAGE = "hertz.workspace";
 const theme: DockviewTheme = { name: "hertz", className: "dockview-theme-hertz", colorScheme: "dark", gap: 4 };
@@ -79,6 +82,11 @@ export function applyLayout(name: LayoutName) {
     add("masters", { referencePanel: "scene", direction: "within" });
     api.getPanel("effects")?.api.setActive();
     api.getPanel("scene")?.api.setActive();
+  } else if (name === "Timeline") {
+    add("timeline");
+    add("stage", { referencePanel: "timeline", direction: "below" }, { initialHeight: Math.min(290, height / 2) });
+    add("scenes", { referencePanel: "stage", direction: "right" }, { initialWidth: width * 0.6 });
+    add("scene", { referencePanel: "scenes", direction: "right" }, { initialWidth: width * 0.4 });
   } else if (name === "Controls") {
     add("controls");
     add("stage", { referencePanel: "controls", direction: "below" }, { initialHeight: 290 });

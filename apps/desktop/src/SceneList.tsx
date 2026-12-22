@@ -3,6 +3,7 @@ import { useState } from "react";
 import { openContextMenu } from "./ContextMenu";
 import { byFolder, FolderButton, useClosed } from "./fields";
 import { isProgrammerEmpty, send, useApp } from "./store";
+import { SCENE_DRAG } from "./timeline";
 import { showPanel } from "./workspace";
 
 export function SceneList() {
@@ -31,7 +32,8 @@ export function SceneList() {
             {inside.map((s) => {
               const on = running.includes(String(s.id));
               return (
-                <li key={s.id} className={open === s.id ? "selected" : ""} onContextMenu={(e) => openContextMenu(e, [
+                <li key={s.id} className={open === s.id ? "selected" : ""} draggable title="Drag it onto a timeline to use it there"
+                  onDragStart={(e) => { e.dataTransfer.setData(SCENE_DRAG, String(s.id)); e.dataTransfer.effectAllowed = "copy"; }} onContextMenu={(e) => openContextMenu(e, [
                   on ? { label: "Stop", run: () => send({ type: "stop", scene: s.id }) } : { label: "Start", run: () => send({ type: "go", scene: s.id }) },
                   { label: "Open and rename", run: () => { useApp.setState({ scene: s.id }); showPanel("scene"); } },
                   { label: "Add the programmer as a step", disabled: empty, run: () => send({ type: "addStep", scene: s.id }) },
