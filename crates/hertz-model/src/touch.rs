@@ -128,7 +128,10 @@ impl Project {
             self.masters.iter().any(|m| m.id == id && right(&m.kind))
         };
         let lights = |fixtures: &[FixtureId], groups: &[GroupId]| {
-            fixtures.iter().all(|id| self.fixture(*id).is_some())
+            // A zone that the light has no longer, after a change of its mode, can come back.
+            fixtures
+                .iter()
+                .all(|id| self.fixture(crate::fixture_of(*id)).is_some())
                 && groups
                     .iter()
                     .all(|id| self.groups.iter().any(|g| g.id == *id))

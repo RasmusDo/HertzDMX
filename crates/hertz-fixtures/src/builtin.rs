@@ -16,6 +16,7 @@ pub fn builtin() -> Vec<FixtureProfile> {
         ),
         moving_head(),
         crate::shehds::laser_3w(),
+        crate::varytec::nerve_strobe(),
     ]
 }
 

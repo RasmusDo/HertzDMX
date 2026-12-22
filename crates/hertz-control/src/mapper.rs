@@ -1,8 +1,8 @@
 use crate::midi::{self, Message, MAX_FINE};
 use hertz_engine::{Command, LiveBeat, LiveScene, LiveTimeline, Phase, Snapshot};
 use hertz_model::{
-    Action, ActionShape, ButtonMode, Control, ControlKind, Feedback, FixtureId, GroupId, LayerId,
-    Mapping, MappingId, MasterId, MidiAddress, PresetKind, SceneId, MAIN_MASTER,
+    fixture_of, Action, ActionShape, ButtonMode, Control, ControlKind, Feedback, FixtureId,
+    GroupId, LayerId, Mapping, MappingId, MasterId, MidiAddress, PresetKind, SceneId, MAIN_MASTER,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -510,9 +510,11 @@ impl Mapper {
                 groups,
                 attribute,
             } => stage.members(fixtures, groups).iter().find_map(|id| {
-                let mode = show.project.mode_of(show.project.fixture(*id)?)?;
-                let resting = *mode.defaults().get(attribute)?;
-                let programmed = show.programmer.get(id).and_then(|v| v.get(attribute));
+                let resting = *show.project.resting(*id)?.get(attribute)?;
+                // A zone follows its light until it has a value of its own.
+                let own = [*id, fixture_of(*id)].into_iter();
+                let mut own = own.filter_map(|id| show.programmer.get(&id));
+                let programmed = own.find_map(|values| values.get(attribute));
                 Some(programmed.copied().unwrap_or(resting))
             }),
             Action::ClearProgrammer

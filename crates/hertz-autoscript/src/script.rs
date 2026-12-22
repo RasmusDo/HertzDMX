@@ -332,6 +332,7 @@ impl<'a> Maker<'a> {
             id: 0,
             groups: group.into_iter().copied().collect(),
             fixtures: if group.is_some() { vec![] } else { fixtures },
+            zones: false,
             pattern: Default::default(),
             phase: Phase {
                 start: start.rem_euclid(360.0),

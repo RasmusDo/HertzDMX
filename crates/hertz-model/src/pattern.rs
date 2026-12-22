@@ -66,10 +66,11 @@ pub struct Steps {
 
 impl Pattern {
     /// The drawing side of this is `steps` in `apps/desktop/src/effects/pattern.ts`. Both are tested
-    /// with `tests/patterns.json`.
-    pub fn steps(&self, lights: &[(FixtureId, [f32; 2])]) -> Steps {
+    /// with `tests/patterns.json`. Zones sit closer to each other than lights, by `closeness`.
+    pub fn steps(&self, lights: &[(FixtureId, [f32; 2])], closeness: f32) -> Steps {
         let keys = self.direction.keys(lights);
-        let mut at = in_steps(&keys, self.direction.tolerance());
+        let tolerance = self.direction.tolerance() * f64::from(closeness);
+        let mut at = in_steps(&keys, tolerance);
         let mut total = at.iter().max().map_or(1, |last| last + 1);
         if self.mirror {
             at.iter_mut()
@@ -170,8 +171,16 @@ mod tests {
     struct Case {
         name: String,
         pattern: Pattern,
+        /// Other lights than the usual ones.
+        lights: Option<Vec<(FixtureId, [f32; 2])>>,
+        #[serde(default = "apart")]
+        closeness: f32,
         steps: Vec<usize>,
         total: usize,
+    }
+
+    fn apart() -> f32 {
+        1.0
     }
 
     #[derive(Deserialize)]
@@ -184,7 +193,9 @@ mod tests {
     fn lights_take_their_steps_by_where_they_are() {
         let cases: Cases = serde_json::from_str(include_str!("../tests/patterns.json")).unwrap();
         for case in cases.cases {
-            let steps = case.pattern.steps(&cases.lights);
+            let steps = case
+                .pattern
+                .steps(&case.lights.unwrap_or(cases.lights.clone()), case.closeness);
             let expected = Steps {
                 at: case.steps,
                 total: case.total,
@@ -203,7 +214,7 @@ mod tests {
                 together: 0,
                 repeat: 3,
             };
-            assert_eq!(pattern.steps(&[]).total, 1);
+            assert_eq!(pattern.steps(&[], 1.0).total, 1);
         }
         assert!(around(-1e-12, -1.0) < 1.0);
     }
