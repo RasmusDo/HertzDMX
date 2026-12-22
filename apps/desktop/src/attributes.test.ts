@@ -37,5 +37,6 @@ test("a movement that shares the channel of a position becomes a named choice", 
   const [pan, movement] = controlsOf(mode);
   expect(pan?.choices).toEqual([]);
   expect(movement?.label).toBe("Horizontal movement");
+  expect(movement?.sharesWith).toBe("pan");
   expect(movement?.choices.map(({ from, to, label }) => [from, to, label])).toEqual([[0, 0, "Off"], [128, 255, "Moving"]]);
 });
