@@ -50,7 +50,9 @@ left out. Lights with several pixels get one color for the whole light.
 
 ### Along a song
 
-1. Add a sound file to a timeline. Set its tempo and first beat, because every change lands on a bar of that grid.
+1. Add a sound file to a new timeline. Hertz finds the tempo and the first bar by itself, for music with a steady beat.
+   If it counts wrong, correct it under **Along a song** in Autoscript: half or double the tempo, or start the
+   bars one beat later. You can also type the tempo or tap along on the timeline.
 2. In **Autoscript**, choose the timeline under **Along a song**. Hertz listens for the quiet and the loud parts and
    chooses calm, groove or peak looks for each.
 3. Press a part to give it another energy, or a look below it to see it. A strobe leads into the loud parts only when you
@@ -135,7 +137,7 @@ installation, and a laser must never point at people. When the DMX signal is los
 | `crates/hertz-fixtures` | Fixture library, imports and GDTF Share |
 | `crates/hertz-engine` | Owns the show, plays scenes and effects and renders DMX on its own thread |
 | `crates/hertz-autoscript` | Makes looks from the lights and where they stand |
-| `crates/hertz-audio` | Plays the sound of timelines, draws waveforms and measures loudness |
+| `crates/hertz-audio` | Plays the sound of timelines, draws waveforms, measures loudness and finds the tempo |
 | `crates/hertz-output` | Art-Net and sACN |
 | `crates/hertz-control` | MIDI controllers and keyboard: learning, mappings, layers and controller lights |
 | `crates/hertz-sync` | Follows DJ players over PRO DJ LINK |

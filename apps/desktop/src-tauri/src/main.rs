@@ -171,6 +171,7 @@ fn main() {
             autoscript::autoscript_add,
             sound::import_sound,
             sound::waveform,
+            sound::find_tempo,
             sound::sound_status,
             sound::sound_devices,
             sound::sound_settings,
