@@ -37,6 +37,37 @@ pub struct Fixture {
     /// Position on the 2D stage view, in grid units.
     pub x: f32,
     pub y: f32,
+    #[serde(default)]
+    pub orientation: Orientation,
+}
+
+/// How a moving light hangs. Everything else in Hertz works as if it stood upright.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Orientation {
+    pub invert_pan: bool,
+    pub invert_tilt: bool,
+    /// Pan does what tilt normally does, before either is inverted.
+    pub swap: bool,
+}
+
+impl Orientation {
+    pub fn apply(self, values: &mut Values) {
+        let (pan, tilt) = (values.get(&Attribute::Pan), values.get(&Attribute::Tilt));
+        let (pan, tilt) = if self.swap { (tilt, pan) } else { (pan, tilt) };
+        let turn = |value: Option<&f32>, inverted: bool| {
+            value.map(|value| if inverted { 1.0 - value } else { *value })
+        };
+        let new = [
+            (Attribute::Pan, turn(pan, self.invert_pan)),
+            (Attribute::Tilt, turn(tilt, self.invert_tilt)),
+        ];
+        for (attribute, value) in new {
+            if let Some(value) = value {
+                values.insert(attribute, value);
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

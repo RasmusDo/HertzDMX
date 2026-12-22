@@ -847,8 +847,12 @@ mod tests {
                 mode: 0,
                 name: String::new(),
                 count: 2,
-                universe: 1,
-                address: Some(1),
+                place: hertz_engine::Place {
+                    universe: 1,
+                    address: Some(1),
+                    gap: 0,
+                    overflow: false,
+                },
             })
             .unwrap();
             let layers = [1, 2].map(|id| Layer {

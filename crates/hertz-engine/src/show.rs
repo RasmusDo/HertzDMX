@@ -1,11 +1,12 @@
 use crate::clock::{Clocks, LiveBeat, Origin, Passed};
 use crate::effects::Masters;
 use crate::layers::{blend, cover, render_look, EffectKey, Frame, Layer};
+use crate::patch::Place;
 use crate::playback::{LiveScene, Player};
 use hertz_model::{
-    Attribute, ControlMap, Effect, EffectId, Fixture, FixtureId, FixtureProfile, Group, GroupId,
-    Look, Master, MasterId, MasterKind, Mode, Preset, PresetId, PresetKind, PresetUse, Project,
-    SceneId, SceneSettings, StepId, StepTiming, Time, Universe, Values, MAIN_MASTER, MAX_UNIVERSE,
+    Attribute, ControlMap, Effect, EffectId, FixtureId, FixtureProfile, Group, GroupId, Look,
+    Master, MasterId, MasterKind, Mode, Orientation, Preset, PresetId, PresetKind, PresetUse,
+    Project, SceneId, SceneSettings, StepId, StepTiming, Time, Universe, Values, MAIN_MASTER,
     UNIVERSE_SIZE,
 };
 use serde::{Deserialize, Serialize};
@@ -13,8 +14,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 const HISTORY_LIMIT: usize = 200;
-const MAX_BATCH: u16 = 512;
-const STAGE_COLUMNS: u32 = 12;
+/// How much light is left on the other lights with lowlight on.
+const LOWLIGHT: f32 = 0.1;
 
 /// Every change to a show, whether it comes from the screen, MIDI or the keyboard.
 #[derive(Debug, Clone, Deserialize)]
@@ -29,9 +30,8 @@ pub enum Command {
         mode: usize,
         name: String,
         count: u16,
-        universe: u16,
-        /// Uses the first free block when empty.
-        address: Option<u16>,
+        #[serde(flatten)]
+        place: Place,
     },
     Unpatch {
         fixtures: BTreeSet<FixtureId>,
@@ -41,10 +41,33 @@ pub enum Command {
         universe: u16,
         address: u16,
     },
+    /// Gives several fixtures new addresses, in this order.
+    ReaddressAll {
+        fixtures: Vec<FixtureId>,
+        #[serde(flatten)]
+        place: Place,
+    },
+    /// Numbers the names when there are several fixtures.
+    Rename {
+        fixtures: Vec<FixtureId>,
+        name: String,
+    },
+    SetMode {
+        fixtures: Vec<FixtureId>,
+        mode: usize,
+    },
+    SetOrientation {
+        fixtures: Vec<FixtureId>,
+        orientation: Orientation,
+    },
     MoveFixtures {
         fixtures: BTreeSet<FixtureId>,
         dx: f32,
         dy: f32,
+    },
+    /// Puts fixtures at exact places on the stage view: number, x and y.
+    PlaceFixtures {
+        positions: Vec<(FixtureId, f32, f32)>,
     },
     SetValues {
         fixtures: BTreeSet<FixtureId>,
@@ -62,6 +85,10 @@ pub enum Command {
     /// Shows these fixtures at full white without changing the show.
     SetHighlight {
         fixtures: BTreeSet<FixtureId>,
+    },
+    /// Dims every fixture that is not highlighted, while others are.
+    SetLowlight {
+        on: bool,
     },
     /// Replaces every MIDI and keyboard mapping.
     SetControls {
@@ -295,6 +322,7 @@ pub struct Snapshot {
     pub grand_master: f32,
     pub blackout: bool,
     pub highlight: BTreeSet<FixtureId>,
+    pub lowlight: bool,
     pub can_undo: bool,
     pub can_redo: bool,
     pub unsaved: bool,
@@ -333,6 +361,7 @@ pub struct Show {
     grand_master: f32,
     blackout: bool,
     highlight: BTreeSet<FixtureId>,
+    lowlight: bool,
     undo: Vec<State>,
     redo: Vec<State>,
     gesture: Option<u64>,
@@ -367,6 +396,7 @@ impl Show {
             grand_master: 1.0,
             blackout: false,
             highlight: BTreeSet::new(),
+            lowlight: false,
             undo: Vec::new(),
             redo: Vec::new(),
             gesture: None,
@@ -419,6 +449,7 @@ impl Show {
             grand_master: self.grand_master,
             blackout: self.blackout,
             highlight: self.highlight.clone(),
+            lowlight: self.lowlight,
             can_undo: !self.undo.is_empty(),
             can_redo: !self.redo.is_empty(),
             unsaved: self.state.project != self.saved,
@@ -431,6 +462,7 @@ impl Show {
             Command::SetGrandMaster { value } => self.grand_master = value.clamp(0.0, 1.0),
             Command::SetBlackout { on } => self.blackout = on,
             Command::SetHighlight { fixtures } => self.highlight = fixtures,
+            Command::SetLowlight { on } => self.lowlight = on,
             Command::Undo => {
                 let previous = self.undo.pop().ok_or("There is nothing to undo.")?;
                 self.redo.push(std::mem::replace(&mut self.state, previous));
@@ -727,6 +759,10 @@ impl Show {
                 mode.highlight(&mut values);
             }
             let mut master = masters.get(&fixture.id).copied().unwrap_or(1.0);
+            let highlighting = !self.highlight.is_empty();
+            if self.lowlight && highlighting && !self.highlight.contains(&fixture.id) {
+                master *= LOWLIGHT;
+            }
             if !mode.has(Attribute::Dimmer) {
                 master *= values.remove(&Attribute::Dimmer).unwrap_or(1.0);
             }
@@ -734,6 +770,7 @@ impl Show {
                 .fixtures
                 .push(live(fixture.id, mode, &values, master));
             mode.apply_master(&mut values, master);
+            fixture.orientation.apply(&mut values);
 
             let universe = rendered
                 .universes
@@ -768,9 +805,16 @@ impl State {
                 mode,
                 name,
                 count,
-                universe,
-                address,
-            } => self.patch(*profile, mode, name.trim(), count, universe, address)?,
+                place,
+            } => self.patch(*profile, mode, name.trim(), count, place)?,
+            Command::ReaddressAll { fixtures, place } => self.readdress(&fixtures, place)?,
+            Command::Rename { fixtures, name } => self.rename(&fixtures, &name)?,
+            Command::SetMode { fixtures, mode } => self.set_mode(&fixtures, mode)?,
+            Command::SetOrientation {
+                fixtures,
+                orientation,
+            } => self.set_orientation(&fixtures, orientation)?,
+            Command::PlaceFixtures { positions } => self.place_on_stage(&positions)?,
             Command::Unpatch { fixtures } => {
                 self.project.fixtures.retain(|f| !fixtures.contains(&f.id));
                 self.forget_fixtures(&fixtures);
@@ -869,6 +913,7 @@ impl State {
             Command::SetGrandMaster { .. }
             | Command::SetBlackout { .. }
             | Command::SetHighlight { .. }
+            | Command::SetLowlight { .. }
             | Command::Undo
             | Command::Redo
             | Command::Go { .. }
@@ -892,75 +937,6 @@ impl State {
         }
         Ok(())
     }
-
-    fn patch(
-        &mut self,
-        profile: FixtureProfile,
-        mode: usize,
-        name: &str,
-        count: u16,
-        universe: u16,
-        address: Option<u16>,
-    ) -> Result<(), String> {
-        if !(1..=MAX_BATCH).contains(&count) {
-            return Err(format!("Add between 1 and {MAX_BATCH} fixtures at a time."));
-        }
-        if !(1..=MAX_UNIVERSE).contains(&universe) {
-            return Err(format!("Universe must be between 1 and {MAX_UNIVERSE}."));
-        }
-        let footprint = profile
-            .modes
-            .get(mode)
-            .ok_or("That fixture mode does not exist.")?
-            .footprint();
-        let needed = u32::from(footprint) * u32::from(count);
-        let too_long =
-            || format!("{count} fixtures need {needed} channels, which do not fit there.");
-        if needed == 0 || needed > u32::from(UNIVERSE_SIZE) {
-            return Err(too_long());
-        }
-        let start = match address {
-            Some(address) => address,
-            None => self
-                .project
-                .next_free_address(universe, needed as u16)
-                .ok_or_else(too_long)?,
-        };
-        if start == 0 || u32::from(start) + needed - 1 > u32::from(UNIVERSE_SIZE) {
-            return Err(too_long());
-        }
-
-        let name = if name.is_empty() { &profile.name } else { name }.to_owned();
-        let first_id = self
-            .project
-            .fixtures
-            .iter()
-            .map(|f| f.id)
-            .max()
-            .unwrap_or(0)
-            + 1;
-        for i in 0..count {
-            let slot = self.project.fixtures.len() as u32;
-            self.project.fixtures.push(Fixture {
-                id: first_id + u32::from(i),
-                name: if count == 1 {
-                    name.clone()
-                } else {
-                    format!("{name} {}", i + 1)
-                },
-                profile_id: profile.id.clone(),
-                mode,
-                universe,
-                address: start + i * footprint,
-                x: (slot % STAGE_COLUMNS) as f32,
-                y: (slot / STAGE_COLUMNS) as f32,
-            });
-        }
-        if !self.project.profiles.iter().any(|p| p.id == profile.id) {
-            self.project.profiles.push(profile);
-        }
-        self.project.validate().map_err(|e| e.to_string())
-    }
 }
 
 #[cfg(test)]
@@ -978,8 +954,12 @@ mod tests {
             mode: 0,
             name: "Par".into(),
             count,
-            universe: 1,
-            address,
+            place: Place {
+                universe: 1,
+                address,
+                gap: 0,
+                overflow: false,
+            },
         })
     }
 
@@ -1003,6 +983,55 @@ mod tests {
         set(&mut show, 2, &[(Red, 1.0), (Blue, 0.5), (Dimmer, 1.0)], 1);
         assert_eq!(channels(&show, 9..15), [0, 0, 0, 255, 0, 128]);
         assert_eq!(show.project().fixtures[1].name, "Par 2");
+    }
+
+    #[test]
+    fn lights_continue_in_the_next_universe_with_gaps() {
+        let mut show = Show::default();
+        patch(&mut show, "generic/rgb", 3, Some(1)).unwrap();
+        let place = Place {
+            universe: 1,
+            address: Some(505),
+            gap: 2,
+            overflow: true,
+        };
+        let fixtures = vec![3, 1, 2];
+        show.apply(Command::ReaddressAll { fixtures, place })
+            .unwrap();
+        let at = |show: &Show| {
+            let fixtures = &show.project().fixtures;
+            let place = fixtures.iter().map(|f| (f.id, f.universe, f.address));
+            place.collect::<Vec<_>>()
+        };
+        assert_eq!(at(&show), [(1, 1, 510), (2, 2, 1), (3, 1, 505)]);
+        // Free addresses are found again, also those that the lights leave themselves.
+        let place = Place {
+            address: None,
+            ..place
+        };
+        let fixtures = vec![1, 2, 3];
+        show.apply(Command::ReaddressAll { fixtures, place })
+            .unwrap();
+        assert_eq!(at(&show), [(1, 1, 1), (2, 1, 6), (3, 1, 11)]);
+    }
+
+    #[test]
+    fn a_light_hung_upside_down_moves_the_other_way() {
+        let mut show = Show::default();
+        patch(&mut show, "generic/moving-head-rgbw", 1, Some(1)).unwrap();
+        set(&mut show, 1, &[(Pan, 1.0), (Tilt, 0.25)], 1);
+        let orientation = Orientation {
+            swap: true,
+            invert_pan: true,
+            invert_tilt: false,
+        };
+        show.apply(Command::SetOrientation {
+            fixtures: vec![1],
+            orientation,
+        })
+        .unwrap();
+        assert_eq!(channels(&show, 0..4), [191, 255, 255, 255]);
+        assert_eq!(show.render().fixtures[0].pan, Some(1.0));
     }
 
     #[test]

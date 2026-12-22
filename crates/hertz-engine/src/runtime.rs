@@ -262,8 +262,12 @@ mod tests {
                 mode: 0,
                 name: String::new(),
                 count: 1,
-                universe: 1,
-                address: Some(1),
+                place: crate::Place {
+                    universe: 1,
+                    address: Some(1),
+                    gap: 0,
+                    overflow: false,
+                },
             })
             .unwrap();
         engine

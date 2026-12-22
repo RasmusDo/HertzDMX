@@ -82,6 +82,7 @@ mod tests {
                 address: 10,
                 x: 2.0,
                 y: 3.5,
+                orientation: Default::default(),
             }],
             ..Default::default()
         }
