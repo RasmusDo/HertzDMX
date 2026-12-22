@@ -11,6 +11,7 @@ import { Properties } from "./Properties";
 import { SceneList } from "./SceneList";
 import { SceneSteps } from "./SceneSteps";
 import { StageView } from "./StageView";
+import { TimelinePanel } from "./TimelinePanel";
 import { UniverseGrid } from "./UniverseGrid";
 
 const components = {
@@ -26,6 +27,7 @@ const components = {
   effects: Effects,
   presets: Presets,
   masters: Masters,
+  timeline: TimelinePanel,
 };
 export type PanelId = keyof typeof components;
 
@@ -42,10 +44,11 @@ export const PANELS: Record<PanelId, string> = {
   effects: "Effects",
   presets: "Presets",
   masters: "Masters",
+  timeline: "Timeline",
 };
 
-export type LayoutName = "Patch" | "Scenes" | "Stage" | "Controls";
-export const LAYOUTS: LayoutName[] = ["Patch", "Scenes", "Stage", "Controls"];
+export type LayoutName = "Patch" | "Scenes" | "Timeline" | "Stage" | "Controls";
+export const LAYOUTS: LayoutName[] = ["Patch", "Scenes", "Timeline", "Stage", "Controls"];
 
 const STORAGE = "hertz.workspace";
 const theme: DockviewTheme = { name: "hertz", className: "dockview-theme-hertz", colorScheme: "dark", gap: 4 };
@@ -73,12 +76,17 @@ export function applyLayout(name: LayoutName) {
     add("effects");
     add("stage", { referencePanel: "effects", direction: "below" }, { initialHeight: 290 });
     add("functions", { referencePanel: "stage", direction: "right" }, { initialWidth: width * 0.58 });
-    add("scenes", { referencePanel: "effects", direction: "right" }, { initialWidth: width * 0.62 });
-    add("scene", { referencePanel: "scenes", direction: "right" }, { initialWidth: width * 0.43 });
+    add("scenes", { referencePanel: "effects", direction: "right" }, { initialWidth: width * 0.55 });
+    add("scene", { referencePanel: "scenes", direction: "right" }, { initialWidth: width * 0.39 });
     add("presets", { referencePanel: "effects", direction: "within" });
     add("masters", { referencePanel: "scene", direction: "within" });
     api.getPanel("effects")?.api.setActive();
     api.getPanel("scene")?.api.setActive();
+  } else if (name === "Timeline") {
+    add("timeline");
+    add("stage", { referencePanel: "timeline", direction: "below" }, { initialHeight: Math.min(290, height / 2) });
+    add("scenes", { referencePanel: "stage", direction: "right" }, { initialWidth: width * 0.6 });
+    add("scene", { referencePanel: "scenes", direction: "right" }, { initialWidth: width * 0.4 });
   } else if (name === "Controls") {
     add("controls");
     add("stage", { referencePanel: "controls", direction: "below" }, { initialHeight: 290 });
@@ -91,6 +99,40 @@ export function applyLayout(name: LayoutName) {
     add("patchlist", { referencePanel: "presets", direction: "within" });
     add("properties", { referencePanel: "presets", direction: "within" });
     api.getPanel("presets")?.api.setActive();
+  }
+}
+
+const OWN = "hertz.layouts";
+type OwnLayouts = Record<string, ReturnType<DockviewApi["toJSON"]>>;
+
+/** Layouts saved on this computer, by name. */
+export function ownLayouts(): OwnLayouts {
+  try {
+    return JSON.parse(localStorage.getItem(OWN) ?? "{}") as OwnLayouts;
+  } catch {
+    return {};
+  }
+}
+
+/** Saves how the panels are arranged now. The same name replaces the layout. */
+export function saveLayout(name: string) {
+  if (api) localStorage.setItem(OWN, JSON.stringify({ ...ownLayouts(), [name]: api.toJSON() }));
+}
+
+export function deleteLayout(name: string) {
+  const { [name]: _, ...rest } = ownLayouts();
+  localStorage.setItem(OWN, JSON.stringify(rest));
+}
+
+export function openLayout(name: string) {
+  const layout = ownLayouts()[name];
+  if (!api || !layout) return;
+  try {
+    api.fromJSON(layout);
+  } catch {
+    // Saved by a version with other panels.
+    applyLayout("Patch");
+    throw new Error(`The layout ${name} does not fit this version of Hertz.`);
   }
 }
 

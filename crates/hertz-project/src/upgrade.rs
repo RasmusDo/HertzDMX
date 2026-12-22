@@ -8,7 +8,8 @@ use serde_json::Value;
 /// The first step takes version 1 to 2, the next one 2 to 3, and so on. Leave a step empty when old
 /// projects already fit. Never change a step once it is in use, because shows on disk rely on it.
 /// Before raising the version, save a show with the old one in `tests/shows`.
-const STEPS: [fn(&mut Value); PROJECT_VERSION as usize - 1] = [count_fine_bytes];
+const STEPS: [fn(&mut Value); PROJECT_VERSION as usize - 1] =
+    [count_fine_bytes, timelines_are_new, palettes_are_new];
 
 pub fn upgrade(show: &mut Value) -> Result<(), ProjectError> {
     let version = show["version"]
@@ -39,6 +40,12 @@ fn count_fine_bytes(show: &mut Value) {
         }
     }
 }
+
+/// Version 3 added timelines, and older shows have none.
+fn timelines_are_new(_: &mut Value) {}
+
+/// Version 4 added palettes, and older shows have none.
+fn palettes_are_new(_: &mut Value) {}
 
 fn items(list: &mut Value) -> impl Iterator<Item = &mut Value> {
     let objects = list.as_array_mut().into_iter().flatten();

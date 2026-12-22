@@ -189,13 +189,20 @@ fn the_first_build_keeps_its_16_bit_channels() {
 #[test]
 fn a_show_with_scenes_and_mappings_loses_nothing() {
     let pc = Computer::new();
-    let path = Path::new("tests/shows/version-1-scenes.hertz");
-    let mut zip = ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
-    let before: Value = serde_json::from_reader(zip.by_name("show.json").unwrap()).unwrap();
-    let after = serde_json::to_value(load(path, &pc.media).unwrap().project).unwrap();
-    for (key, value) in before.as_object().unwrap() {
-        if key != "version" {
-            holds(&after[key], value, key);
+    for name in [
+        "version-1-scenes",
+        "version-2-folders",
+        "version-3-timeline",
+    ] {
+        let path = format!("tests/shows/{name}.hertz");
+        let path = Path::new(&path);
+        let mut zip = ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
+        let before: Value = serde_json::from_reader(zip.by_name("show.json").unwrap()).unwrap();
+        let after = serde_json::to_value(load(path, &pc.media).unwrap().project).unwrap();
+        for (key, value) in before.as_object().unwrap() {
+            if key != "version" {
+                holds(&after[key], value, key);
+            }
         }
     }
 }

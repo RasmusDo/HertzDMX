@@ -75,6 +75,24 @@ impl Default for Clocks {
 }
 
 impl Clocks {
+    /// A clock on its own that has run for `ms`. Every master follows it.
+    pub fn at(ms: f64, bpm: f32) -> Self {
+        let beat = Beat {
+            bpm,
+            position: ms * f64::from(bpm) / 60_000.0,
+            taps: VecDeque::new(),
+        };
+        let speed = Speed {
+            value: 1.0,
+            position: ms,
+        };
+        Self {
+            now: None,
+            beats: BTreeMap::from([(MAIN_MASTER, beat)]),
+            speeds: BTreeMap::from([(MAIN_MASTER, speed)]),
+        }
+    }
+
     /// Moves to `now` and returns the milliseconds that passed.
     pub fn advance(&mut self, now: Duration) -> f64 {
         let before = self.now.unwrap_or(now);

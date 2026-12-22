@@ -1,0 +1,119 @@
+/* The colors of the three kinds of effects, on top of the ones in styles.css. */
+.effects { --kind: var(--accent); height: 100%; display: flex; flex-direction: column; overflow-y: auto; container: effects / inline-size; }
+.effects .colour { --kind: #d59bff; }
+.effects .curve { --kind: #f2c063; }
+.effects .position { --kind: #4fd183; }
+.effects, .effects [tabindex="-1"] { outline: none; }
+.effects h3 { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.effects [aria-pressed="true"] { background: var(--selected); border-color: var(--accent); }
+
+.preview { display: block; width: 100%; aspect-ratio: 2; overflow: hidden; background: var(--field); border-radius: 3px; }
+.preview i { display: block; width: 200%; height: 100%; }
+.preview path { fill: none; stroke: var(--kind); stroke-width: 2.5; stroke-linejoin: round; }
+.preview .fill { fill: var(--kind); fill-opacity: 0.2; stroke: none; }
+.preview circle { fill: var(--text); }
+
+.gallery { padding: 10px; display: grid; gap: 14px; }
+.gallery h3 svg { color: var(--kind); }
+.gallery h3 .hint { font-weight: 400; }
+.gallery section { display: grid; gap: 6px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
+.tile { display: grid; gap: 4px; padding: 4px; text-align: center; background: var(--header); }
+.tile:hover:not(:disabled) { background: var(--hover); border-color: var(--kind); }
+.tile span:last-child { overflow: hidden; text-overflow: ellipsis; }
+
+.effect-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.effect-tabs > div { display: flex; max-width: 220px; border: 1px solid var(--edge); border-radius: 4px; background: var(--raised); }
+.effect-tabs > .open { border-color: var(--accent); background: var(--selected); }
+.effect-tabs > div button { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 3px 4px; border: 0; background: none; }
+.effect-tabs > div button:hover { background: var(--hover); }
+.effect-tabs > div span { overflow: hidden; text-overflow: ellipsis; }
+.effect-tabs .preview { flex: none; width: 44px; }
+.effect-tabs .preview path { stroke-width: 4; }
+.effect-tabs .close { flex: none; color: var(--quiet); }
+.add-effect { display: flex; align-items: center; gap: 4px; }
+
+.editor { flex: 1 0 auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
+.editor .bar button { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; }
+.editor .empty { background: var(--bad); color: var(--on-accent); }
+.columns { flex: 1 0 300px; height: 300px; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) 236px; gap: 12px; }
+.settings { display: grid; gap: 10px; align-content: start; overflow-y: auto; }
+.settings .check { height: auto; font-weight: 400; }
+.settings section { display: grid; gap: 8px; padding: 10px; background: var(--header); border: 1px solid var(--line); border-radius: 6px; }
+.settings .bar { gap: 6px; }
+.slide input[type="range"] { flex: 1; min-width: 60px; padding: 0; accent-color: var(--accent); }
+.fields { display: grid; grid-template-columns: auto auto 1fr; gap: 6px 8px; align-items: center; justify-content: start; }
+.settings .fields:has(.time) { grid-template-columns: auto 1fr; }
+.choice { display: inline-flex; }
+.choice button { display: grid; place-items: center; min-width: 32px; min-height: 28px; padding: 3px 6px; border-radius: 0; margin-left: -1px; }
+.choice button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
+.choice button:last-child { border-radius: 0 4px 4px 0; }
+.choice [aria-pressed="true"] { position: relative; }
+
+.lights { display: grid; gap: 8px; padding: 10px; background: var(--header); border: 1px solid var(--line); border-radius: 6px; }
+.editor .menu > button { background: var(--raised); border-color: var(--edge); padding: 4px 10px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; max-height: 120px; overflow-y: auto; }
+.chips button { padding: 2px 8px; }
+.chips b { margin-right: 6px; }
+
+.graph { display: block; background: var(--field); border: 1px solid var(--edge); border-radius: 6px; touch-action: none; -webkit-user-select: none; }
+.graph .grid { stroke: var(--line); fill: none; }
+.graph .grid.middle { stroke: var(--edge); }
+.graph .scale { fill: var(--quiet); font-size: 11px; }
+.graph .line { fill: none; stroke: var(--kind); stroke-width: 2.5; stroke-linejoin: round; }
+.graph .other { fill: none; stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.graph .fill { fill: var(--kind); fill-opacity: 0.15; }
+.graph .point { fill: var(--field); stroke: var(--kind); stroke-width: 2; cursor: grab; }
+.graph .point.picked { fill: var(--accent); stroke: var(--text); }
+.graph .handle path { stroke: var(--quiet); fill: none; }
+.graph .handle :is(circle, rect) { fill: var(--accent); stroke: var(--field); stroke-width: 2; cursor: grab; }
+.graph .frame { fill: none; stroke: var(--edge); stroke-dasharray: 3 4; }
+.graph .center { cursor: move; }
+.graph .center circle { fill: var(--accent); }
+.graph .center path { stroke: var(--on-accent); stroke-width: 2; }
+.marker { pointer-events: none; }
+.marker circle { fill: var(--text); stroke: var(--field); stroke-width: 1.5; }
+.marker text { fill: var(--field); font-size: 10px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+
+.curve-editor { min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.curve-editor .graph { flex: 1; min-height: 0; width: 100%; }
+.curve-editor .bar { min-height: 30px; }
+.curve-editor .function { background: var(--selected); border-color: var(--accent); }
+.line-icon path { fill: none; stroke: currentColor; stroke-width: 2; }
+
+.path-editor { min-height: 0; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 128px; gap: 8px 12px; }
+.path-editor .bar { grid-column: 1 / -1; }
+.path-editor .graph { max-width: 100%; max-height: 100%; aspect-ratio: 1; justify-self: end; }
+.path-settings { display: grid; gap: 10px; align-content: start; overflow-y: auto; }
+.path-settings .check { height: auto; align-items: start; white-space: normal; }
+.path-settings .check input { flex: none; }
+
+.colour-editor { display: grid; gap: 8px; align-content: start; overflow-y: auto; }
+.strip { height: 56px; border: 1px solid var(--edge); border-radius: 6px; overflow: hidden; }
+.strip svg { display: block; width: 100%; height: 100%; }
+.stops { display: grid; gap: 4px; }
+.stops button { display: grid; gap: 2px; padding: 3px; text-align: center; cursor: grab; }
+.stops i { height: 26px; border-radius: 3px; border: 1px solid var(--line); }
+.paint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; background: var(--header); border: 1px solid var(--line); border-radius: 6px; }
+.paint button { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding-inline: 7px; }
+.paint > input[type="color"] { width: 64px; height: 44px; padding: 3px; }
+.paint > input:not([type="color"]) { width: 84px; }
+.quick { display: grid; grid-template-columns: repeat(7, 22px); gap: 4px; max-height: 68px; overflow-y: auto; padding-right: 10px; }
+.quick button { width: 22px; min-height: 20px; height: 20px; padding: 0; }
+
+.effects .palettes { display: grid; gap: 6px; padding: 8px; background: var(--header); border: 1px solid var(--line); border-radius: 6px; }
+.effects .palettes input { width: 150px; }
+.effects .saved { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 6px; }
+.effects .saved:empty { display: none; }
+.effects .saved input { width: 100%; }
+.effects .saved button { display: grid; gap: 3px; padding: 4px; text-align: center; }
+.effects .saved i { display: flex; height: 18px; border-radius: 3px; overflow: hidden; }
+.effects .saved b { flex: 1; }
+.effects .saved span { overflow: hidden; text-overflow: ellipsis; }
+
+@container effects (max-width: 620px) {
+  .columns { flex: none; height: auto; grid-template: auto auto / minmax(0, 1fr); }
+  .curve-editor { height: 290px; }
+  .path-editor { height: 290px; }
+  .settings { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+}

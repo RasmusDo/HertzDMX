@@ -1,4 +1,4 @@
-import { Cable, CirclePlus, Clapperboard, Eraser, EyeOff, Grid3x3, Keyboard, LayoutDashboard, Lightbulb, type LucideIcon, Moon, OctagonX, Redo2, Save, SlidersVertical, Undo2, Waves } from "lucide-react";
+import { AudioLines, Cable, CirclePlus, Clapperboard, Eraser, EyeOff, Grid3x3, Keyboard, LayoutDashboard, Lightbulb, type LucideIcon, Moon, OctagonX, Redo2, Save, SlidersVertical, Undo2, Waves } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AboutDialog } from "./AboutDialog";
 import { BackupsDialog, RecoveryDialog } from "./Backups";
@@ -7,15 +7,21 @@ import { forwardKeys, stopLearning } from "./keys";
 import { Menu } from "./Menu";
 import { OutputDialog } from "./OutputDialog";
 import { summarize } from "./outputs";
-import { fileName, isProgrammerEmpty, newProject, openProject, saveProject, select, send, useApp } from "./store";
-import { applyLayout, LAYOUTS, PANELS, type PanelId, showPanel, Workspace } from "./workspace";
+import { attempt, fileName, isProgrammerEmpty, newProject, openProject, saveProject, select, send, useApp } from "./store";
+import { LayoutsDialog } from "./LayoutsDialog";
+import { applyLayout, LAYOUTS, openLayout, ownLayouts, PANELS, type PanelId, showPanel, Workspace } from "./workspace";
 
 const selectAll = () => select(useApp.getState().show?.project.fixtures.map((f) => f.id) ?? []);
 const SNEAK_MS = 2000;
 const MOD = navigator.userAgent.includes("Mac") ? "Cmd+" : "Ctrl+";
 
+/** Only here does Delete mean the selected lights. After a click in the scene list, for example, it must not touch the patch. */
+const SHOWS_LIGHTS = ".stage, .patch-list, .universe";
+
 function useShortcuts() {
   useEffect(() => {
+    let atLights = false;
+    const onPress = (event: PointerEvent) => { atLights = !!(event.target as Element).closest(SHOWS_LIGHTS); };
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
       const typing = target.matches("input:not([type=range]), select, textarea");
@@ -36,12 +42,16 @@ function useShortcuts() {
         event.preventDefault();
       } else if (!typing && event.key === "Escape") {
         select([]);
-      } else if (!typing && event.key === "Delete" && selection.length) {
+      } else if (!typing && event.key === "Delete" && selection.length && (target.closest(SHOWS_LIGHTS) || (atLights && target === document.body))) {
         send({ type: "unpatch", fixtures: selection });
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onPress, true);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onPress, true);
+    };
   }, []);
 }
 
@@ -55,7 +65,7 @@ function Tool({ icon: Icon, label, onClick, disabled, pressed, title }: {
   );
 }
 
-function MenuBar({ onOutputs, onBackups, onAbout }: { onOutputs: () => void; onBackups: () => void; onAbout: () => void }) {
+function MenuBar({ onOutputs, onBackups, onAbout, onLayouts }: { onOutputs: () => void; onBackups: () => void; onAbout: () => void; onLayouts: () => void }) {
   const show = useApp((s) => s.show);
   const path = useApp((s) => s.path);
   const selection = useApp((s) => s.selection);
@@ -77,7 +87,11 @@ function MenuBar({ onOutputs, onBackups, onAbout }: { onOutputs: () => void; onB
         { label: show?.lowlight ? "Highlight without dimming the others" : "Highlight and dim the others", run: () => send({ type: "setLowlight", on: !show?.lowlight }) },
         { label: "Delete selected lights", shortcut: "Delete", disabled: !selection.length, run: () => send({ type: "unpatch", fixtures: selection }) },
       ]} />
-      <Menu label="Layout" items={LAYOUTS.map((name) => ({ label: name, run: () => applyLayout(name) }))} />
+      <Menu label="Layout" items={[
+        ...LAYOUTS.map((name) => ({ label: name, run: () => applyLayout(name) })),
+        ...Object.keys(ownLayouts()).map((name) => ({ label: name, run: () => void attempt(async () => openLayout(name)) })),
+        { label: "Save or delete layouts", run: onLayouts },
+      ]} />
       <Menu label="Window" items={(Object.keys(PANELS) as PanelId[]).map((id) => ({ label: PANELS[id], run: () => showPanel(id) }))} />
       <Menu label="Help" items={[{ label: "About Hertz", run: onAbout }]} />
       <span className="project-name">{fileName(path)}{show?.unsaved && " (unsaved)"}</span>
@@ -110,6 +124,7 @@ function Toolbar({ onOutputs }: { onOutputs: () => void }) {
       <hr />
       <Tool icon={Grid3x3} label="Patch" title="Layout for adding and addressing lights" onClick={() => applyLayout("Patch")} />
       <Tool icon={Clapperboard} label="Scenes" title="Layout for building scenes and effects" onClick={() => applyLayout("Scenes")} />
+      <Tool icon={AudioLines} label="Timeline" title="Layout for scenes along music" onClick={() => applyLayout("Timeline")} />
       <Tool icon={LayoutDashboard} label="Stage" title="Layout with a large stage view" onClick={() => applyLayout("Stage")} />
       <Tool icon={Keyboard} label="Controls" title="Layout for MIDI and keyboard mappings" onClick={() => applyLayout("Controls")} />
       <hr />
@@ -123,7 +138,7 @@ function Toolbar({ onOutputs }: { onOutputs: () => void }) {
         <output>{Math.round(show.grandMaster * 100)}%</output>
       </label>
       <Tool icon={Moon} label="Blackout" pressed={show.blackout} onClick={() => send({ type: "setBlackout", on: !show.blackout })} />
-      <Tool icon={OctagonX} label="Stop all" title="Stops every running scene" onClick={() => send({ type: "stopAll" })} />
+      <Tool icon={OctagonX} label="Stop all" title="Stops every running scene and timeline" onClick={() => send({ type: "stopAll" })} />
     </div>
   );
 }
@@ -179,11 +194,12 @@ export function App() {
   const [outputsOpen, setOutputsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [backupsOpen, setBackupsOpen] = useState(false);
+  const [layoutsOpen, setLayoutsOpen] = useState(false);
   const openOutputs = () => setOutputsOpen(true);
   const error = useApp((s) => s.error);
   return (
     <div className="app">
-      <MenuBar onOutputs={openOutputs} onBackups={() => setBackupsOpen(true)} onAbout={() => setAboutOpen(true)} />
+      <MenuBar onOutputs={openOutputs} onBackups={() => setBackupsOpen(true)} onAbout={() => setAboutOpen(true)} onLayouts={() => setLayoutsOpen(true)} />
       <Toolbar onOutputs={openOutputs} />
       {error && (
         <div className="error" role="alert">
@@ -196,6 +212,7 @@ export function App() {
       <ContextMenu />
       <RecoveryDialog />
       {backupsOpen && <BackupsDialog onClose={() => setBackupsOpen(false)} />}
+      {layoutsOpen && <LayoutsDialog onClose={() => setLayoutsOpen(false)} />}
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
       {outputsOpen && <OutputDialog onClose={() => setOutputsOpen(false)} />}
     </div>

@@ -1,115 +1,19 @@
 //! Plays whole shows against a clock the test controls. Commands are written as JSON, exactly as
 //! the interface sends them.
 
-use hertz_engine::{Phase, Rendered, Show};
+mod stage;
+
+use hertz_engine::Phase;
 use hertz_model::{effect_templates, Project};
 use serde_json::{json, Value};
-use std::time::Duration;
-
-struct Stage {
-    show: Show,
-    now: u64,
-}
-
-impl Stage {
-    /// Fixtures get the numbers 1, 2, 3 and so on, and follow each other from channel 1.
-    fn new(profiles: &[&str]) -> Self {
-        let mut stage = Self {
-            show: Show::default(),
-            now: 0,
-        };
-        stage.show.advance(Duration::ZERO);
-        let library = hertz_fixtures::builtin();
-        for id in profiles {
-            let id = format!("generic/{id}");
-            let profile = library.iter().find(|p| p.id == id).unwrap();
-            stage.send(json!({
-                "type": "patch", "profile": profile, "mode": 0, "name": "", "count": 1,
-                "universe": 1, "address": null,
-            }));
-        }
-        stage
-    }
-
-    fn dimmers(count: usize) -> Self {
-        Self::new(&vec!["dimmer"; count])
-    }
-
-    fn try_send(&mut self, command: Value) -> Result<(), String> {
-        self.show.apply(serde_json::from_value(command).unwrap())
-    }
-
-    fn send(&mut self, command: Value) {
-        self.try_send(command.clone())
-            .unwrap_or_else(|error| panic!("{command}: {error}"));
-    }
-
-    fn set(&mut self, fixture: u32, values: Value) {
-        self.send(
-            json!({ "type": "setValues", "fixtures": [fixture], "values": values, "gesture": 0 }),
-        );
-    }
-
-    fn effect(&mut self, effect: Value) {
-        self.send(json!({ "type": "saveEffect", "effect": effect }));
-    }
-
-    /// Stores a scene from levels of fixture 1, with a fade and a wait for each step, and leaves
-    /// the programmer empty.
-    fn scene(&mut self, settings: Value, steps: &[(f32, Value, Value)]) {
-        let scene = self.show.project().scenes.len() + 1;
-        for (i, (level, fade, wait)) in steps.iter().enumerate() {
-            self.set(1, json!({ "dimmer": level }));
-            let timing = json!({ "fade": fade, "wait": wait });
-            if i == 0 {
-                self.send(json!({ "type": "createScene", "name": "Scene" }));
-                self.send(
-                    json!({ "type": "setStepTiming", "scene": scene, "step": 1, "timing": timing }),
-                );
-            } else {
-                self.send(json!({ "type": "addStep", "scene": scene, "timing": timing }));
-            }
-        }
-        let mut all = json!({ "name": "Scene", "loop": true, "fadeOut": ms(0) });
-        for (key, value) in settings.as_object().unwrap() {
-            all[key] = value.clone();
-        }
-        self.send(json!({ "type": "setSceneSettings", "scene": scene, "settings": all }));
-        self.send(json!({ "type": "clearProgrammer" }));
-    }
-
-    /// Moves on in frames of 25 ms, like the real engine.
-    fn wait(&mut self, ms: u64) {
-        let end = self.now + ms;
-        while self.now < end {
-            self.now = (self.now + 25).min(end);
-            self.show.advance(Duration::from_millis(self.now));
-        }
-    }
-
-    fn frame(&self) -> Rendered {
-        self.show.render()
-    }
-
-    fn dmx<const N: usize>(&self) -> [u8; N] {
-        self.frame().universes[&1][..N].try_into().unwrap()
-    }
-
-    fn bpm(&self) -> f32 {
-        self.frame().beats[0].bpm
-    }
-}
-
-fn ms(value: u32) -> Value {
-    json!({ "unit": "ms", "value": value })
-}
-
-fn beats(value: f32) -> Value {
-    json!({ "unit": "beats", "value": value })
-}
+use stage::{beats, ms, Stage};
 
 fn user() -> Value {
     json!({ "unit": "user" })
+}
+
+fn bpm(stage: &Stage) -> f32 {
+    stage.frame().beats[0].bpm
 }
 
 fn go(scene: u32) -> Value {
@@ -309,25 +213,25 @@ fn taps_set_the_tempo_and_sync_moves_the_beat() {
     let tap = json!({ "type": "tapTempo", "sync": true });
     let near = |a: f32, b: f32| assert!((a - b).abs() < 0.01, "{a} is not {b}");
     stage.send(tap.clone());
-    near(stage.bpm(), 120.0);
+    near(bpm(&stage), 120.0);
     for _ in 0..4 {
         stage.wait(400);
         stage.send(tap.clone());
     }
-    near(stage.bpm(), 150.0);
+    near(bpm(&stage), 150.0);
     assert_eq!(stage.frame().beats[0].beat.fract(), 0.0);
     // After a break only new taps count.
     stage.wait(10_000);
     stage.send(tap.clone());
-    near(stage.bpm(), 150.0);
+    near(bpm(&stage), 150.0);
     stage.wait(600);
     stage.send(tap);
-    near(stage.bpm(), 100.0);
+    near(bpm(&stage), 100.0);
     let double = json!({ "type": "scaleTempo", "factor": 2.0 });
     stage.send(double.clone());
-    near(stage.bpm(), 200.0);
+    near(bpm(&stage), 200.0);
     stage.send(double);
-    near(stage.bpm(), 360.0);
+    near(bpm(&stage), 360.0);
 }
 
 #[test]
@@ -348,6 +252,47 @@ fn a_curve_travels_over_the_fixtures_in_the_order_they_were_picked() {
         assert_eq!(lit, [expected]);
         stage.wait(100);
     }
+}
+
+#[test]
+fn the_interface_hears_how_far_each_effect_is() {
+    let mut stage = Stage::dimmers(2);
+    stage.effect(json!({ "fixtures": [1], "kind": dimmer_curve(ramp(), ms(400)) }));
+    stage.effect(json!({ "fixtures": [2], "kind": {
+        "type": "colour", "colours": [[1, 0, 0], [0, 0, 1]], "delay": ms(100), "fade": ms(300),
+    } }));
+    stage.wait(200);
+    let frame = stage.frame();
+    let at: Vec<_> = frame.effects.iter().map(|e| (e.effect, e.cycles)).collect();
+    assert_eq!(at, [(1, 0.5), (2, 0.25)]);
+}
+
+#[test]
+fn palettes_are_kept_in_the_project_and_can_be_undone() {
+    let mut stage = Stage::dimmers(1);
+    let save = |id: u32, name: &str| json!({ "type": "savePalette", "palette": { "id": id, "name": name, "colours": [[1, 0, 0], [0, 0, 1]] } });
+    let names = |stage: &Stage| -> Vec<_> {
+        let palettes = stage.show.project().palettes.iter();
+        palettes.map(|p| (p.id, p.name.clone())).collect()
+    };
+    stage.send(save(0, "Warm"));
+    stage.send(save(0, "Cold"));
+    stage.send(save(1, "Sunset"));
+    assert_eq!(names(&stage), [(1, "Sunset".into()), (2, "Cold".into())]);
+    stage.send(json!({ "type": "deletePalette", "palette": 1 }));
+    assert_eq!(names(&stage), [(2, "Cold".into())]);
+    stage.send(json!({ "type": "undo" }));
+    assert_eq!(names(&stage), [(1, "Sunset".into()), (2, "Cold".into())]);
+
+    let empty = json!({ "type": "savePalette", "palette": { "name": "Empty", "colours": [] } });
+    assert!(stage.try_send(empty).is_err());
+    assert!(stage.try_send(save(9, "Gone")).is_err());
+
+    // Shows from before palettes still open.
+    let mut old = serde_json::to_value(stage.show.project()).unwrap();
+    old.as_object_mut().unwrap().remove("palettes");
+    let old: Project = serde_json::from_value(old).unwrap();
+    assert!(old.palettes.is_empty() && old.validate().is_ok());
 }
 
 #[test]
@@ -670,7 +615,7 @@ fn playback_and_masters_are_not_saved_or_undone() {
     // Undo went back past the last scene edit, and the live controls stayed.
     let snapshot = stage.show.snapshot();
     assert_eq!(snapshot.speeds[&0], 2.0);
-    assert_eq!(stage.bpm(), 90.0);
+    assert_eq!(bpm(&stage), 90.0);
     stage.send(json!({ "type": "redo" }));
     assert!(!stage.show.snapshot().unsaved);
 }
