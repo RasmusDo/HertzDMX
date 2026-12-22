@@ -98,7 +98,7 @@ export function SceneArranger({ rows, setArea }: { rows: number; setArea: (area:
     <>
       <div className="bar">
         {scene ? <Settings scene={scene} folders={folders.map(([name]) => name)} /> : (
-          <p className="hint">Drag scenes to move them, also to another folder. Press one to rename or delete it. To place buttons anywhere you like, make your own page with + Page.</p>
+          <p className="hint">Drag scenes to move them, also to another folder. Press one to rename or delete it. To place buttons anywhere you like, press New page.</p>
         )}
       </div>
       <div className="board-folders arranging" ref={setArea} style={{ "--rows": rows } as CSSProperties}>

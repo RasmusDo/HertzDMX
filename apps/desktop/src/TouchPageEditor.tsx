@@ -4,8 +4,10 @@ import { TextField } from "./fields";
 import { shape, words } from "./mappings";
 import { send, showError, useApp } from "./store";
 import { isFader, levelsOf, lightsOf, nameOf } from "./touchActions";
-import { COLUMNS, freePlace, moved, reshaped, resized, ROWS } from "./touchLayout";
+import { COLUMNS, moved, reshaped, resized, ROWS } from "./touchLayout";
 import { placeOf, TouchContent } from "./TouchPageView";
+import { TouchPieces, TouchStarts } from "./TouchPieces";
+import { addPieces, control, type Piece, startItems } from "./touchStarts";
 import type { Action, Attribute, Snapshot, TouchItem, TouchPage } from "./types";
 
 type Content = TouchItem["content"];
@@ -17,13 +19,13 @@ const HUES = [0, 28, 52, 130, 175, 210, 260, 310];
 const sizeOf = (content: Content): [number, number] =>
   content.type === "stage" ? [6, 5] : content.type === "text" ? [3, 1] : isFader(content.action) ? [1, 4] : [2, 1];
 
-const control = (action: Action): Content => ({ type: "control", action, button: "toggle" });
-
 /** The page with everything on it standing still, so that it can be moved without changing the lights. */
 export function TouchPageEditor({ page }: { page: TouchPage }) {
   const [picked, setPicked] = useState<number | null>(null);
   /** Shown until the engine has answered. */
   const [draft, setDraft] = useState<TouchItem[] | null>(null);
+  /** Where a new item would land. */
+  const [ghost, setGhost] = useState<Pick<TouchItem, "x" | "y" | "width" | "height"> | null>(null);
   const error = useApp((s) => s.error);
   const grid = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -42,11 +44,18 @@ export function TouchPageEditor({ page }: { page: TouchPage }) {
     setPicked(null);
   };
   /** Leaves the list open, because people add several things in a row. */
-  const add = (content: Content) => {
-    const place = freePlace(items, ...sizeOf(content)) ?? freePlace(items, 1, 1);
-    if (!place) return showError("This page is full. Remove something first, or make another page.");
-    const id = Math.max(0, ...items.map((i) => i.id)) + 1;
-    save([...items, { id, ...place, label: "", hue: null, content }]);
+  const add = (pieces: Piece[]) => {
+    const { items: next, left } = addPieces(items, pieces, sizeOf);
+    save(next);
+    if (left) showError(left === 1 && pieces.length === 1 ? "There is no room for this. Move or remove something first, or make another page." : `There was no room for ${left} of these. Make another page for them.`);
+  };
+  const dragNew = ({ content, hue, label = "" }: Piece, x: number, y: number, drop: boolean) => {
+    const box = grid.current!.getBoundingClientRect(), [width, height] = sizeOf(content);
+    const inside = x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+    const cell = (at: number, size: number, most: number) => Math.round(Math.min(most - size, Math.max(0, at * most - size / 2)));
+    const place = inside ? { x: cell((x - box.left) / box.width, width, COLUMNS), y: cell((y - box.top) / box.height, height, ROWS), width, height } : null;
+    setGhost(drop ? null : place);
+    if (drop && place) save([...items, { id: Math.max(0, ...items.map((i) => i.id)) + 1, ...place, label, hue, content }]);
   };
 
   const down = (event: PointerEvent, id: number, resize: boolean) => {
@@ -87,8 +96,8 @@ export function TouchPageEditor({ page }: { page: TouchPage }) {
 
   return (
     <div className="touch-editor">
-      <div className="touch-page editing" ref={grid} onPointerDown={() => setPicked(null)}>
-        {!items.length && <p className="hint">Choose what to add on the right. Then drag it where you want it.</p>}
+      <div className="touch-page editing" ref={grid} onPointerDown={(e) => { if (e.target === e.currentTarget) setPicked(null); }}>
+        {!items.length && !ghost && <TouchStarts editing onStart={(start) => save(startItems(start, useApp.getState().show!.project))} />}
         {items.map((i) => (
           <div key={i.id} className={i.id === picked ? "touch-item picked" : "touch-item"} style={placeOf(i)} tabIndex={0} role="group"
             aria-label={`${i.label || (i.content.type === "control" ? nameOf(i.content.action, useApp.getState().show!.project) : i.content.type)}. Arrow keys move it, and with Shift change its size.`}
@@ -98,55 +107,23 @@ export function TouchPageEditor({ page }: { page: TouchPage }) {
             {i.id === picked && <b title="Drag to change the size" onPointerDown={(e) => down(e, i.id, true)} onPointerMove={(e) => { e.stopPropagation(); move(e); }} onPointerUp={(e) => { e.stopPropagation(); up(e); }} />}
           </div>
         ))}
+        {ghost && <div className="touch-ghost" style={placeOf(ghost)} />}
       </div>
       <aside className="panel touch-tools">
-        {item ? <Settings item={item} others={items.filter((i) => i !== item)} onChange={(part) => change(item.id, part)} onRemove={() => remove(item.id)} onClose={() => setPicked(null)} /> : <Add onAdd={add} page={page} />}
+        {item ? <Settings item={item} others={items.filter((i) => i !== item)} onChange={(part) => change(item.id, part)} onRemove={() => remove(item.id)} onClose={() => setPicked(null)} /> : <TouchPieces onAdd={add} onDrag={dragNew}><ThisPage page={page} /></TouchPieces>}
       </aside>
     </div>
   );
 }
 
-function Add({ page, onAdd }: { page: TouchPage; onAdd: (content: Content) => void }) {
-  const { scenes, presets, masters, timelines, controls } = useApp((s) => s.show!.project);
-  const selection = useApp((s) => s.selection);
-  const named = (list: { id: number; name: string }[], action: (id: number) => Action) => list.map(({ id, name }) => [name, action(id)] as const);
-  const lists: [string, (readonly [string, Action])[]][] = [
-    ["Scenes", named(scenes, (scene) => ({ type: "scene", scene }))],
-    ["Presets", named(presets, (preset) => ({ type: "preset", preset, fixtures: [], groups: [] }))],
-    ["Timelines", named(timelines, (timeline) => ({ type: "timeline", timeline }))],
-    ["Faders", [
-      ["Grand master", { type: "grandMaster" }],
-      ...named(masters.filter((m) => m.kind.type === "group"), (master) => ({ type: "groupMaster", master })),
-      ["Speed", { type: "speed", master: 0 }],
-      ...named(masters.filter((m) => m.kind.type === "speed"), (master) => ({ type: "speed", master })),
-    ]],
-    ["Buttons", [
-      ["Blackout", { type: "blackout" }], ["Stop all", { type: "stopAll" }], ["Tap tempo", { type: "tapTempo", master: 0 }], ["Clear", { type: "clearProgrammer" }],
-      ["Blind", { type: "blind" }], ["Pause timeline", { type: "pauseTimeline" }], ...named(controls.layers, (layer) => ({ type: "layer", layer })),
-    ]],
-  ];
+/** The page itself: its name, and the way to get rid of it. */
+function ThisPage({ page }: { page: TouchPage }) {
   return (
-    <>
-      <div className="bar">
-        <TextField label="Page name" value={page.name} onChange={(name) => send({ type: "saveTouchPage", page: { ...page, name } })} />
-        <button title="Undo brings it back" onClick={() => send({ type: "deleteTouchPage", page: page.id })}><Trash2 size={13} /> Delete page</button>
-      </div>
-      <h3>Add to the page</h3>
-      <div className="touch-add">
-        <button onClick={() => onAdd({ type: "stage" })}>Stage</button>
-        <button onClick={() => onAdd({ type: "text" })}>Text</button>
-        <button disabled={!selection.length} title={selection.length ? undefined : "Select lights first, for example on a Stage in the Overview"}
-          onClick={() => onAdd(control({ type: "level", fixtures: selection, groups: [], attribute: levelsOf(useApp.getState().show!.project, selection)[0] ?? "dimmer" }))}>
-          Fader for selected lights
-        </button>
-      </div>
-      {lists.map(([title, list]) => list.length > 0 && (
-        <section key={title}>
-          <h3>{title}</h3>
-          <div className="touch-add">{list.map(([name, action], i) => <button key={i} onClick={() => onAdd(control(action))}>{name}</button>)}</div>
-        </section>
-      ))}
-    </>
+    <section>
+      <h3>This page</h3>
+      <label>Name<TextField label="Page name" value={page.name} onChange={(name) => send({ type: "saveTouchPage", page: { ...page, name } })} /></label>
+      <button title="Undo brings it back" onClick={() => send({ type: "deleteTouchPage", page: page.id })}><Trash2 size={13} /> Delete page</button>
+    </section>
   );
 }
 
@@ -166,7 +143,7 @@ function Settings({ item, others, onChange, onRemove, onClose }: { item: TouchIt
   };
   return (
     <>
-      <div className="bar"><h3>{action ? nameOf(action, project) : words(content.type)}</h3><span className="space" /><button onClick={onClose}>Close</button></div>
+      <div className="bar"><h3>{action ? nameOf(action, project) : words(content.type)}</h3><span className="space" /><button onClick={onClose}>Done</button></div>
       {content.type !== "stage" && <label>Label<TextField empty label="Label" placeholder={action ? nameOf(action, project) : "Text"} value={label} onChange={(text) => onChange({ label: text })} /></label>}
       {content.type !== "stage" && (
         <div className="touch-hues" role="group" aria-label="Color">

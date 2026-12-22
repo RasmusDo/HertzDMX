@@ -32,11 +32,11 @@ export function Touch() {
       <nav className="board-tabs" aria-label="Touch pages">
         <button aria-pressed={!page} onClick={() => useOpen.setState({ page: null, editing: false })}>Overview</button>
         {pages.map((p) => <button key={p.id} aria-pressed={p === page} onClick={() => useOpen.setState({ page: p.id })}>{p.name}</button>)}
-        <button title="Makes a page where you place your own buttons and faders" onClick={add}><Plus size={13} /> Page</button>
+        <button title="Makes a page where you place your own buttons and faders" onClick={add}><Plus size={13} /> New page</button>
         <span className="space" />
         {/* The overview has its own. A page can not leave it out. */}
         {page && <LaserSwitch className="" size={16} />}
-        {(page || !!show.project.scenes.length) && <button aria-pressed={editing} title={page ? "Add, move and remove what is on this page" : "Move scenes and sort them into folders"} onClick={() => useOpen.setState({ editing: !editing })}><Pencil size={13} /> {editing ? "Done" : "Edit"}</button>}
+        {(page || !!show.project.scenes.length) && <button aria-pressed={editing} title={page ? "Add, move and remove what is on this page" : "Move scenes and sort them into folders"} onClick={() => useOpen.setState({ editing: !editing })}><Pencil size={13} /> {editing ? "Done" : page ? "Edit page" : "Sort scenes"}</button>}
       </nav>
       {!page ? <Overview show={show} editing={editing} /> : editing ? <TouchPageEditor key={page.id} page={page} /> : <TouchPageView page={page} />}
     </main>

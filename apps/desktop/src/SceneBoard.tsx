@@ -1,5 +1,5 @@
 import { Pencil, Play, Repeat, SkipForward, Square } from "lucide-react";
-import { type CSSProperties, type DragEvent, useLayoutEffect, useState } from "react";
+import { type CSSProperties, type DragEvent, useLayoutEffect, useMemo, useState } from "react";
 import { openContextMenu } from "./ContextMenu";
 import { folderHues } from "./folderHues";
 import { NewScene } from "./NewScene";
@@ -87,7 +87,8 @@ export function SceneBoard({ large = false, editing = false }: { large?: boolean
 function Card({ scene, large, mark }: { scene: Scene; large: boolean; mark: string }) {
   const { id, name, steps, loop } = scene;
   const run = useApp((s) => s.live?.scenes.find((r) => r.scene === id && r.phase !== "fadeOut"));
-  const lights = useApp((s) => lightsText(sceneLights(scene, s.show!.project), s.show!.project));
+  const project = useApp((s) => s.show!.project);
+  const lights = useMemo(() => lightsText(sceneLights(scene, project), project), [scene, project]);
   const picked = useApp((s) => !large && s.scene === id);
   const at = steps.findIndex((step) => step.id === run?.step) + 1;
   const many = steps.length > 1;
