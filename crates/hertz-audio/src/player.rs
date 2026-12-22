@@ -225,10 +225,9 @@ impl SoundPlayer {
         session.joins = false;
         Heard::At(at_ms)
     }
-}
 
-impl SoundOutput for SoundPlayer {
-    fn follow(&mut self, playing: Option<Playing>) -> Heard {
+    /// The same as `follow` at a moment of choice, so that tests do not depend on a fast computer.
+    fn follow_at(&mut self, playing: Option<Playing>, now: Instant) -> Heard {
         let Some(playing) = playing.filter(|p| has_sound(p.timeline)) else {
             self.stop();
             return Heard::Nothing;
@@ -245,7 +244,7 @@ impl SoundOutput for SoundPlayer {
                     // Lights that went on without the sound do not stop for it.
                     let joins = session.joins || session.begun || waited;
                     self.play(&playing, joins, failures);
-                    return self.heard(Instant::now());
+                    return self.heard(now);
                 }
                 if session.timeline != *playing.timeline {
                     session.timeline = playing.timeline.clone();
@@ -255,7 +254,13 @@ impl SoundOutput for SoundPlayer {
             }
             _ => self.play(&playing, false, 0),
         }
-        self.heard(Instant::now())
+        self.heard(now)
+    }
+}
+
+impl SoundOutput for SoundPlayer {
+    fn follow(&mut self, playing: Option<Playing>) -> Heard {
+        self.follow_at(playing, Instant::now())
     }
 }
 
@@ -606,8 +611,7 @@ mod tests {
         }
 
         fn follow(&mut self, playing: &Playing, now: Instant) -> Heard {
-            self.player.follow(Some(Playing { ..*playing }));
-            self.player.heard(now)
+            self.player.follow_at(Some(Playing { ..*playing }), now)
         }
     }
 
