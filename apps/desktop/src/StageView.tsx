@@ -20,11 +20,20 @@ const START: View = { scale: 72, x: 56, y: 56 };
 /** Views that the user zoomed or moved. They stay when another tab opens. Any other view shows every light by itself. */
 const views = new Map<string, View>();
 
+/** The room that a light needs around it. A small one still has its name. */
+const around = ({ size }: Fixture) => Math.max(1, size);
+
+/** From back to front. Small lights are in front, so that a large one never hides them. */
+const layered = (fixtures: Fixture[]) => [...fixtures].sort((a, b) => b.size - a.size);
+
+/** In pixels from the middle. However small a light is drawn, it can still be clicked. */
+const EASY = 9;
+
 /** A view with every light in it, above the buttons along the bottom. */
 function fit(fixtures: Fixture[], width: number, room: number): View {
   if (!fixtures.length || !width || room < 1) return { ...START };
-  const [left, right] = [Math.min(...fixtures.map((f) => f.x)) - 0.6, Math.max(...fixtures.map((f) => f.x)) + 0.6];
-  const [top, bottom] = [Math.min(...fixtures.map((f) => f.y)) - 0.5, Math.max(...fixtures.map((f) => f.y)) + 0.6];
+  const [left, right] = [Math.min(...fixtures.map((f) => f.x - 0.6 * around(f))), Math.max(...fixtures.map((f) => f.x + 0.6 * around(f)))];
+  const [top, bottom] = [Math.min(...fixtures.map((f) => f.y - 0.5 * around(f))), Math.max(...fixtures.map((f) => f.y + 0.6 * around(f)))];
   const scale = Math.min(80, Math.max(20, Math.min(width / (right - left), room / (bottom - top))));
   return { scale, x: (width - (left + right) * scale) / 2, y: (room - (top + bottom) * scale) / 2 };
 }
@@ -163,7 +172,7 @@ export function StageView({ touch = false }: { touch?: boolean }) {
 
       const moving = drag.current?.kind === "move" ? drag.current : null;
       const picked = new Set(selection);
-      const lights = fixtures.map((fixture) => {
+      const lights = layered(fixtures).map((fixture) => {
         const selected = picked.has(fixture.id);
         const state = states.get(fixture.id) ?? OFF;
         const look: Look = {
@@ -174,24 +183,27 @@ export function StageView({ touch = false }: { touch?: boolean }) {
           gobo: goboOf(show!.project.profiles, fixture, state.gobo),
         };
         return {
-          fixture, selected, look, symbol: symbolOf(show!.project.profiles, fixture),
+          fixture, selected, look, size: scale * fixture.size, symbol: symbolOf(show!.project.profiles, fixture),
           x: left + (fixture.x + (moving && selected ? moving.dx : 0)) * scale,
           y: top + (fixture.y + (moving && selected ? moving.dy : 0)) * scale,
         };
-      }).filter(({ x, y }) => x > -scale * 3 && y > -scale * 3 && x < width + scale * 3 && y < height + scale * 3);
+      }).filter(({ x, y, fixture }) => {
+        const room = scale * 3 * around(fixture);
+        return x > -room && y > -room && x < width + room && y < height + room;
+      });
 
-      for (const { symbol, look, x, y } of lights) drawBeam(context, symbol, look, x, y, scale);
-      for (const { symbol, look, selected, x, y } of lights) drawBody(context, symbol, look, selected ? accent : null, x, y, scale);
+      for (const { symbol, look, x, y, size } of lights) drawBeam(context, symbol, look, x, y, size);
+      for (const { symbol, look, selected, x, y, size } of lights) drawBody(context, symbol, look, selected ? accent : null, x, y, size);
 
       context.textAlign = "center";
       context.font = `${scale < 60 ? 11 : 12}px system-ui, sans-serif`;
       context.lineWidth = 3;
       context.lineJoin = "round";
       context.strokeStyle = "rgb(20 22 26 / 0.85)";
-      for (const { fixture, symbol, selected, x, y } of lights) {
+      for (const { fixture, symbol, selected, x, y, size } of lights) {
         if (scale <= 45) continue;
-        const name = shorten(context, fixture.name, scale * 0.98);
-        const below = y + extent(symbol)[1] * scale + (selected ? 18 : 14);
+        const name = shorten(context, fixture.name, scale * around(fixture) * 0.98);
+        const below = y + extent(symbol)[1] * size + (selected ? 18 : 14);
         // An outline keeps the name readable on top of a beam.
         context.strokeText(name, x, below);
         context.fillStyle = "#d6dae0";
@@ -218,10 +230,10 @@ export function StageView({ touch = false }: { touch?: boolean }) {
         context.strokeStyle = "#f2c063";
         context.lineWidth = 2;
         context.setLineDash([6, 4]);
-        for (const { fixture, symbol, x, y } of lights) {
+        for (const { fixture, symbol, x, y, size } of lights) {
           if (!inside.has(fixture.id)) continue;
           context.beginPath();
-          context.arc(x, y, Math.max(...extent(symbol)) * scale + 5, 0, 2 * Math.PI);
+          context.arc(x, y, Math.max(...extent(symbol)) * size + 5, 0, 2 * Math.PI);
           context.stroke();
         }
         context.setLineDash([]);
@@ -263,10 +275,10 @@ export function StageView({ touch = false }: { touch?: boolean }) {
     y: view.current.y + f.y * view.current.scale,
   });
 
-  const lightAt = (x: number, y: number) => useApp.getState().show?.project.fixtures.findLast((f) => {
+  const lightAt = (x: number, y: number) => layered(useApp.getState().show?.project.fixtures ?? []).findLast((f) => {
     const at = screen(f);
-    const [width, height] = extent(symbolOf(useApp.getState().show!.project.profiles, f));
-    return Math.abs(at.x - x) <= (width + 0.05) * view.current.scale && Math.abs(at.y - y) <= (height + 0.05) * view.current.scale;
+    const [width, height] = extent(symbolOf(useApp.getState().show!.project.profiles, f)).map((half) => Math.max(EASY, (half + 0.05) * f.size * view.current.scale)) as [number, number];
+    return Math.abs(at.x - x) <= width && Math.abs(at.y - y) <= height;
   });
 
   const down = (event: PointerEvent<HTMLCanvasElement>) => {

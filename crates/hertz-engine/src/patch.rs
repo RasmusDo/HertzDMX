@@ -3,7 +3,7 @@
 use crate::show::{Command, State};
 use hertz_model::{
     Fixture, FixtureId, FixtureProfile, LaserLimits, Look, Orientation, Project, MAX_UNIVERSE,
-    UNIVERSE_SIZE,
+    STAGE_SIZES, UNIVERSE_SIZE,
 };
 use serde::{Deserialize, Serialize};
 
@@ -112,6 +112,7 @@ impl State {
                 address,
                 x: (slot % STAGE_COLUMNS) as f32,
                 y: (slot / STAGE_COLUMNS) as f32,
+                size: 1.0,
                 orientation: Orientation::default(),
                 folder: String::new(),
                 limits: None,
@@ -216,6 +217,16 @@ impl State {
         for (id, x, y) in positions {
             let fixture = self.fixture_mut(*id)?;
             (fixture.x, fixture.y) = (*x, *y);
+        }
+        Ok(())
+    }
+
+    pub fn set_size(&mut self, ids: &[FixtureId], size: f32) -> Result<(), String> {
+        if !STAGE_SIZES.contains(&size) {
+            return Err("A light can be drawn from half to four times its normal size.".into());
+        }
+        for id in ids {
+            self.fixture_mut(*id)?.size = size;
         }
         Ok(())
     }

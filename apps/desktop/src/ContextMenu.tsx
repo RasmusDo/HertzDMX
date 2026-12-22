@@ -1,9 +1,9 @@
-import { Fragment, type KeyboardEvent, type SyntheticEvent, useEffect, useLayoutEffect, useRef } from "react";
+import { Fragment, type KeyboardEvent, type ReactNode, type SyntheticEvent, useEffect, useLayoutEffect, useRef } from "react";
 import { create } from "zustand";
 import type { MenuItem } from "./Menu";
 
-/** `null` draws a line between two parts of the menu. */
-export type ContextItem = MenuItem | null;
+/** `null` draws a line between two parts of the menu. A `node` leaves the menu open while it is used. */
+export type ContextItem = MenuItem | { node: ReactNode } | null;
 
 const useMenu = create<{ items: ContextItem[]; x: number; y: number; at: Element | null }>(() => ({ items: [], x: 0, y: 0, at: null }));
 const close = () => useMenu.setState({ items: [] });
@@ -74,8 +74,8 @@ export function ContextMenu() {
     const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
     if (!step) return;
     event.preventDefault();
-    const buttons = [...root.current!.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
-    const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const buttons = [...root.current!.querySelectorAll<HTMLElement>("button:not(:disabled), input")];
+    const at = buttons.indexOf(document.activeElement as HTMLElement);
     buttons[at < 0 ? (step > 0 ? 0 : buttons.length - 1) : (at + step + buttons.length) % buttons.length]?.focus();
   };
 
@@ -84,7 +84,7 @@ export function ContextMenu() {
     <div className="context-menu" role="menu" tabIndex={-1} ref={root} onKeyDown={onKeyDown}>
       {items.map((item, i) => (
         <Fragment key={i}>
-          {item ? (
+          {item && "node" in item ? item.node : item ? (
             <button role="menuitem" className={item.danger ? "danger" : undefined} disabled={item.disabled} onClick={(event) => { close(); item.run(event); }}>
               <span>{item.label}</span><kbd>{item.shortcut}</kbd>
             </button>

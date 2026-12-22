@@ -107,6 +107,8 @@ export interface Fixture {
   address: number;
   x: number;
   y: number;
+  /** How large it is drawn on the stage, where 1 is normal. */
+  size: number;
   orientation: Orientation;
   /** Where it is listed. Empty is the top of the list. */
   folder: string;
@@ -630,6 +632,7 @@ export type Command =
   | { type: "unpatch"; fixtures: number[] }
   | { type: "readdress"; fixture: number; universe: number; address: number }
   | { type: "moveFixtures"; fixtures: number[]; dx: number; dy: number }
+  | { type: "setSize"; fixtures: number[]; size: number; gesture: number | null }
   | { type: "setValues"; fixtures: number[]; values: Values; gesture: number }
   | { type: "setEach"; values: [fixture: number, values: Values][]; gesture: number }
   | { type: "clearProgrammer" }

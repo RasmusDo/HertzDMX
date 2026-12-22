@@ -20,6 +20,9 @@ Autoscript uses these places to make its looks.
 
 Turn the mouse wheel to zoom, and drag with the right mouse button to move around. **Fit** shows every light again.
 
+Right-click a light and drag **Size** to draw it larger or smaller, for example to tell a big blinder from a small spot. It works for
+all selected lights at once, and **Reset** makes them normal again. Only the drawing changes, never the light itself.
+
 ## Groups
 
 Select lights and press **Group** above the stage. Give the group a name, such as "Truss/Left" for the group Left in the folder

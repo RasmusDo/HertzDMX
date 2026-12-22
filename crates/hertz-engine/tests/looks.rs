@@ -1355,3 +1355,24 @@ fn storing_the_same_again_keeps_the_history() {
     assert!(stage.show.snapshot().project.scenes.is_empty());
     assert!(stage.show.snapshot().can_undo);
 }
+
+#[test]
+fn lights_are_drawn_larger_together_and_one_undo_takes_it_back() {
+    let mut stage = Stage::dimmers(3);
+    let sizes = |stage: &Stage| -> Vec<f32> {
+        let fixtures = &stage.show.project().fixtures;
+        fixtures.iter().map(|f| f.size).collect()
+    };
+    let size =
+        |size: f32| json!({ "type": "setSize", "fixtures": [1, 3], "size": size, "gesture": 7 });
+    for step in [1.2, 1.6, 2.0] {
+        stage.send(size(step));
+    }
+    assert_eq!(sizes(&stage), [2.0, 1.0, 2.0]);
+    // Too small to click, and larger than any stage.
+    for wrong in [0.0, 0.4, 5.0] {
+        assert!(stage.try_send(size(wrong)).is_err());
+    }
+    stage.send(json!({ "type": "undo" }));
+    assert_eq!(sizes(&stage), [1.0, 1.0, 1.0]);
+}

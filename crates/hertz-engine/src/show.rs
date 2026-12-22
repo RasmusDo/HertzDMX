@@ -97,6 +97,12 @@ pub enum Command {
     PlaceFixtures {
         positions: Vec<(FixtureId, f32, f32)>,
     },
+    /// Draws fixtures larger or smaller on the stage view.
+    SetSize {
+        fixtures: Vec<FixtureId>,
+        size: f32,
+        gesture: Option<u64>,
+    },
     SetValues {
         fixtures: BTreeSet<FixtureId>,
         values: Values,
@@ -829,7 +835,8 @@ impl Show {
             Command::SavePreset { gesture, .. }
             | Command::SaveEffect { gesture, .. }
             | Command::SaveClips { gesture, .. }
-            | Command::SaveTouchPage { gesture, .. } => *gesture,
+            | Command::SaveTouchPage { gesture, .. }
+            | Command::SetSize { gesture, .. } => *gesture,
             _ => None,
         };
         let fade = match &edit {
@@ -1332,6 +1339,7 @@ impl State {
             } => self.set_orientation(&fixtures, orientation)?,
             Command::SetFolder { fixtures, folder } => self.set_folder(&fixtures, &folder)?,
             Command::PlaceFixtures { positions } => self.place_on_stage(&positions)?,
+            Command::SetSize { fixtures, size, .. } => self.set_size(&fixtures, size)?,
             Command::Unpatch { fixtures } => {
                 self.project.fixtures.retain(|f| !fixtures.contains(&f.id));
                 self.forget_fixtures(&fixtures);

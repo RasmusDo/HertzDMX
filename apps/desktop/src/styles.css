@@ -113,6 +113,10 @@ td { font-variant-numeric: tabular-nums; }
 .context-menu button:is(:hover, :focus):not(:disabled) { background: var(--accent); color: var(--on-accent); }
 .context-menu .danger { color: var(--bad); }
 .context-menu .danger:is(:hover, :focus):not(:disabled) { background: var(--bad); }
+.context-menu .stage-size { display: flex; align-items: center; gap: 8px; padding: 3px 8px; }
+.context-menu .stage-size input { width: 130px; }
+.context-menu .stage-size output { min-width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
+.context-menu .stage-size button { width: auto; padding: 3px 8px; background: var(--raised); border: 1px solid var(--edge); }
 .context-menu hr { border: 0; border-top: 1px solid var(--edge); margin: 4px 0; }
 .context-menu kbd { font: inherit; opacity: 0.75; }
 

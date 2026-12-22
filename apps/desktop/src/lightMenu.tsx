@@ -1,4 +1,5 @@
 import type { ContextItem } from "./ContextMenu";
+import { StageSize } from "./StageSize";
 import { select, send, useApp } from "./store";
 import { isStageWindow } from "./windows";
 import { showPanel } from "./workspace";
@@ -15,6 +16,8 @@ export function lightMenu(id: number): ContextItem[] {
   const shared: ContextItem[] = [
     { label: lit ? "Stop highlight" : "Highlight", run: () => send({ type: "setHighlight", fixtures: lit ? [] : ids }) },
     { label: "Select all of this type", disabled: same.length === lights.length, run: () => select(same.map((f) => f.id)) },
+    null,
+    { node: <StageSize ids={ids} /> },
   ];
   // The other panels are in the main window, and so is deleting.
   if (isStageWindow) return shared;

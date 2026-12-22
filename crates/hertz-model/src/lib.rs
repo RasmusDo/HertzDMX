@@ -34,7 +34,10 @@ pub const MAX_UNIVERSE: u16 = 256;
 /// Raise this in every build that saves something new, even when old projects still open. An older
 /// Hertz would otherwise open the project, drop what it does not know and lose it on the next save.
 /// Each new version needs an upgrade step in `hertz-project`.
-pub const PROJECT_VERSION: u32 = 8;
+pub const PROJECT_VERSION: u32 = 9;
+
+/// The smallest and largest that a light can be drawn, so that it can always be seen and clicked.
+pub const STAGE_SIZES: std::ops::RangeInclusive<f32> = 0.5..=4.0;
 
 pub type FixtureId = u32;
 pub type Universe = [u8; UNIVERSE_SIZE as usize];
@@ -53,6 +56,9 @@ pub struct Fixture {
     /// Position on the 2D stage view, in grid units.
     pub x: f32,
     pub y: f32,
+    /// How large it is drawn on the stage view, where 1.0 is normal. Its place stays the same.
+    #[serde(default = "normal_size")]
+    pub size: f32,
     #[serde(default)]
     pub orientation: Orientation,
     /// Where it is listed. Empty is the top of the list.
@@ -61,6 +67,10 @@ pub struct Fixture {
     /// Makes this fixture a laser. The engine adds them to every light that its profile calls one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<LaserLimits>,
+}
+
+fn normal_size() -> f32 {
+    1.0
 }
 
 /// How a moving light hangs. Everything else in Hertz works as if it stood upright.
