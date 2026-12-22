@@ -12,6 +12,7 @@ tauri-build = { version = "2", features = [] }
 hertz-model.workspace = true
 hertz-fixtures.workspace = true
 hertz-engine.workspace = true
+hertz-autoscript.workspace = true
 hertz-control.workspace = true
 hertz-audio.workspace = true
 hertz-output.workspace = true

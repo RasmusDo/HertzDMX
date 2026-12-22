@@ -1,0 +1,170 @@
+//! How an effect runs over the lights, and the shapes of the effects themselves.
+
+use crate::rig::{halves, ids, lines, Light};
+use hertz_model::{
+    Attribute, Blend, Curve, CurvePoint, EffectKind, FixtureId, Line, Path, Shape, Time,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Travel {
+    Across,
+    Back,
+    CenterOut,
+    OutsideIn,
+}
+
+/// Lights that one effect runs over. All runs of a journey together keep the same distance between
+/// neighbours, also when one half has a light more than the other.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Run {
+    pub fixtures: Vec<FixtureId>,
+    /// Where the first light is, and how many lights the longest run has.
+    pub from: usize,
+    pub length: usize,
+    /// On the far side of the middle, so that a movement there goes the other way.
+    pub mirrored: bool,
+}
+
+impl Run {
+    /// Start and spread in degrees, when `spread` runs over the longest run.
+    pub fn phase(&self, spread: f32) -> (f32, f32) {
+        let each = spread / self.length as f32;
+        (each * self.from as f32, each * self.fixtures.len() as f32)
+    }
+}
+
+/// Fewer lights than this have no middle worth showing.
+pub const HAS_MIDDLE: usize = 4;
+
+pub fn travel(lights: &[&Light], how: Travel) -> Vec<Run> {
+    let whole = |mut fixtures: Vec<FixtureId>, back: bool| {
+        if back {
+            fixtures.reverse();
+        }
+        vec![Run {
+            from: 0,
+            length: fixtures.len(),
+            fixtures,
+            mirrored: false,
+        }]
+    };
+    let runs = lines(lights).into_iter().flat_map(|line| {
+        let how = match how {
+            Travel::CenterOut | Travel::OutsideIn if line.len() < HAS_MIDDLE => Travel::Across,
+            other => other,
+        };
+        match how {
+            Travel::Across | Travel::Back => whole(ids(&line), how == Travel::Back),
+            Travel::CenterOut | Travel::OutsideIn => mirror(&line, how == Travel::OutsideIn),
+        }
+    });
+    runs.collect()
+}
+
+/// Both halves of a line, starting together in the middle or at the ends.
+pub fn mirror(line: &[&Light], inwards: bool) -> Vec<Run> {
+    let halves = halves(line).map(|half| ids(&half));
+    let length = halves[0].len();
+    let uneven = length - halves[1].len();
+    let runs = halves.into_iter().enumerate().map(|(side, mut fixtures)| {
+        if inwards {
+            fixtures.reverse();
+        }
+        Run {
+            // The light in the middle belongs to the first half, so the other half starts later.
+            from: if side == 1 && !inwards { uneven } else { 0 },
+            length,
+            fixtures,
+            mirrored: side == 1,
+        }
+    });
+    runs.filter(|run| !run.fixtures.is_empty()).collect()
+}
+
+fn dimmer(points: &[(f32, f32, Line)], beats: f32) -> EffectKind {
+    let points = points.iter().map(|&(x, y, line)| CurvePoint { x, y, line });
+    EffectKind::Curve {
+        curves: vec![Curve {
+            attribute: Attribute::Dimmer,
+            points: points.collect(),
+        }],
+        duration: Time::Beats(beats),
+        looped: true,
+        blend: Blend::Replace,
+    }
+}
+
+/// Swells and fades between `low` and full.
+pub fn swell(low: f32, beats: f32) -> EffectKind {
+    let points = [
+        (0.0, low, Line::Smooth),
+        (0.5, 1.0, Line::Smooth),
+        (1.0, low, Line::Linear),
+    ];
+    dimmer(&points, beats)
+}
+
+/// Hits at full, then falls to `low`.
+pub fn hit(low: f32, beats: f32) -> EffectKind {
+    let fall = Line::Bezier {
+        from: [0.2, 0.8],
+        to: [0.4, 1.0],
+    };
+    dimmer(&[(0.0, 1.0, fall), (1.0, low, Line::Linear)], beats)
+}
+
+/// Full for the first `part` of the time, then dark.
+pub fn blink(part: f32, beats: f32) -> EffectKind {
+    dimmer(&[(0.0, 1.0, Line::Hold), (part, 0.0, Line::Hold)], beats)
+}
+
+/// Flashes and dies away within the first `part` of the time.
+pub fn spark(part: f32, beats: f32) -> EffectKind {
+    dimmer(&[(0.0, 1.0, Line::Linear), (part, 0.0, Line::Hold)], beats)
+}
+
+pub fn colours(colours: &[[f32; 3]], hold: f32, fade: f32) -> EffectKind {
+    EffectKind::Colour {
+        colours: colours.to_vec(),
+        delay: Time::Beats(hold),
+        fade: Time::Beats(fade),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Motion {
+    Circle,
+    Eight,
+    Sides,
+    UpDown,
+}
+
+impl Motion {
+    /// Moves around the position that the light already has.
+    pub fn kind(self, size: [f32; 2], beats: f32) -> EffectKind {
+        let line = |from, to| Shape::Points {
+            points: vec![from, to],
+        };
+        let shape = match self {
+            Self::Circle => Shape::Circle,
+            Self::Eight => Shape::Eight,
+            Self::Sides => line([-0.5, 0.0], [0.5, 0.0]),
+            Self::UpDown => line([0.0, -0.5], [0.0, 0.5]),
+        };
+        EffectKind::Position {
+            path: Path {
+                shape,
+                size,
+                center: [0.5, 0.5],
+                rotation: 0.0,
+            },
+            duration: Time::Beats(beats),
+            relative: true,
+        }
+    }
+
+    /// Half a round later, these two do the same thing with left and right swapped.
+    pub fn mirrors(self) -> bool {
+        matches!(self, Self::Eight | Self::Sides)
+    }
+}

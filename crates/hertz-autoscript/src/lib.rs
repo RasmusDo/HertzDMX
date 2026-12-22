@@ -1,0 +1,15 @@
+//! Makes groups, presets, palettes and scenes from the lights in a show: what they can do and where
+//! they stand on the stage view. The results are ordinary parts of a show, to change like any
+//! other. Everything is timed in beats, so it follows whatever sets the tempo.
+
+mod colours;
+mod preview;
+mod random;
+mod rig;
+mod script;
+mod travel;
+
+pub use colours::{schemes, Scheme};
+pub use preview::{preview, Preview};
+pub use rig::{LeftOut, Reason};
+pub use script::{script, Choices, Energy, Made, Script};

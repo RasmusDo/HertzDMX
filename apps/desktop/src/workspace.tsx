@@ -1,6 +1,7 @@
 import { type DockviewApi, DockviewReact, type DockviewReadyEvent, type DockviewTheme } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
 import { AddFixtures } from "./AddFixtures";
+import { Autoscript } from "./autoscript/Autoscript";
 import { ControlMapping } from "./ControlMapping";
 import { Effects } from "./Effects";
 import { Functions } from "./Functions";
@@ -28,6 +29,7 @@ const components = {
   presets: Presets,
   masters: Masters,
   timeline: TimelinePanel,
+  autoscript: Autoscript,
 };
 export type PanelId = keyof typeof components;
 
@@ -45,6 +47,7 @@ export const PANELS: Record<PanelId, string> = {
   presets: "Presets",
   masters: "Masters",
   timeline: "Timeline",
+  autoscript: "Autoscript",
 };
 
 export type LayoutName = "Patch" | "Scenes" | "Timeline" | "Stage" | "Controls";

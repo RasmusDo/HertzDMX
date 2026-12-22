@@ -1,0 +1,96 @@
+//! Plays a new look on a copy of the show, so that it can be seen before it is added.
+
+use crate::rig::{full, Rig};
+use hertz_engine::{Command, NewLooks, Show};
+use hertz_model::{
+    FixtureId, Look, Project, Scene, SceneId, SceneSettings, Step, StepTiming, Time, Wait,
+    MAIN_MASTER,
+};
+use serde::Serialize;
+use std::collections::BTreeSet;
+use std::time::Duration;
+
+const FRAMES_PER_SECOND: u32 = 20;
+const BEATS: f32 = 16.0;
+
+/// Frames for the interface to play in a loop.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Preview {
+    pub frames_per_second: u32,
+    pub fixtures: Vec<FixtureId>,
+    /// For every fixture in turn: red, green, blue, pan, tilt and strobe from 0 to 255. The colour
+    /// includes the intensity.
+    pub frames: Vec<Vec<u8>>,
+}
+
+/// `on_top` shows the look over lights that are on, for loops that only change part of a look.
+pub fn preview(
+    project: Project,
+    mut looks: NewLooks,
+    scene: SceneId,
+    on_top: bool,
+    bpm: f32,
+) -> Result<Preview, String> {
+    let everything = BTreeSet::new();
+    let left_out = Rig::new(&project, &everything).left_out;
+    let left_out: BTreeSet<_> = left_out.iter().map(|light| light.fixture).collect();
+    let mut below = None;
+    if on_top {
+        let old = project.scenes.iter().map(|s| s.id);
+        let id = hertz_model::next_id(old.chain(looks.scenes.iter().map(|s| s.id)));
+        let rig = Rig::new(&project, &everything);
+        let mut look = Look::default();
+        for light in &rig.lights {
+            look.values.insert(light.id, full(light));
+        }
+        looks.scenes.push(Scene {
+            id,
+            settings: SceneSettings::new(String::new()),
+            steps: vec![Step {
+                id: 1,
+                timing: StepTiming {
+                    name: String::new(),
+                    fade: Time::Ms(0.0),
+                    wait: Wait::User,
+                },
+                look,
+            }],
+        });
+        below = Some(id);
+    }
+    let mut show = Show::new(project);
+    show.advance(Duration::ZERO);
+    show.apply(Command::AddLooks { looks })?;
+    show.apply(Command::SetTempo {
+        master: MAIN_MASTER,
+        bpm,
+    })?;
+    for scene in below.into_iter().chain([scene]) {
+        show.apply(Command::Go { scene, step: None })?;
+    }
+
+    let seconds = BEATS * 60.0 / bpm.max(1.0);
+    // Slow tempos would make the preview long to wait for and large to send.
+    let count = ((seconds * FRAMES_PER_SECOND as f32).round() as u32).clamp(1, 320);
+    let mut preview = Preview {
+        frames_per_second: FRAMES_PER_SECOND,
+        fixtures: show.project().fixtures.iter().map(|f| f.id).collect(),
+        frames: Vec::with_capacity(count as usize),
+    };
+    let byte = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+    for frame in 0..count {
+        show.advance(Duration::from_secs(1) * frame / FRAMES_PER_SECOND);
+        let lights = show.render().fixtures.into_iter().flat_map(|light| {
+            // A smoke machine, for example, has no dimmer and would look like a light that is on.
+            let used = !left_out.contains(&light.id);
+            let level = if used { light.intensity } else { 0.0 };
+            let [red, green, blue] = light.colour.map(|part| byte(part * level));
+            let aim = |value: Option<f32>| byte(value.unwrap_or(0.5));
+            let (pan, tilt) = (aim(light.pan), aim(light.tilt));
+            [red, green, blue, pan, tilt, byte(light.strobe)]
+        });
+        preview.frames.push(lights.collect());
+    }
+    Ok(preview)
+}
