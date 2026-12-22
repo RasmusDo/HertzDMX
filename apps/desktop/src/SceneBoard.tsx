@@ -65,7 +65,7 @@ export function SceneBoard({ large = false, editing = false }: { large?: boolean
         <div className="board-tabs">
           {folders.length > 1 && <button aria-pressed={open === null} onClick={() => setFolder(null)}>All</button>}
           {folders.length > 1 && folders.map(([name]) => (
-            <button key={name} style={hue(name)} aria-pressed={open === name} onClick={() => setFolder(name)}>{name || "Scenes"}</button>
+            <button key={name} style={name ? hue(name) : undefined} aria-pressed={open === name} onClick={() => setFolder(name)}>{name || "Scenes"}</button>
           ))}
           <span className="space" />
           {!large && <NewScene />}
