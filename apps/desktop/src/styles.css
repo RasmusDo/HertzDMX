@@ -175,6 +175,8 @@ td { font-variant-numeric: tabular-nums; }
 
 /* Dark, so that the light of the lamps stands out. */
 .stage { position: relative; height: 100%; overflow: hidden; background: var(--field); }
+.stage-window { height: 100vh; display: flex; flex-direction: column; }
+.stage-window .stage { flex: 1; min-height: 0; }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 .stage > .hint { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .stage-tools { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 4px; }

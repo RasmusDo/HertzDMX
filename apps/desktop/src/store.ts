@@ -85,6 +85,8 @@ export async function start() {
   const first = await invoke<ShowUpdate>("snapshot");
   // A complete show that already arrived is newer than this one.
   if (!useApp.getState().show) receive(first);
+  // The rest is about the project file, which belongs to the main window.
+  if (getCurrentWindow().label !== "main") return;
   await listen<string>("backup-failed", (event) => showError(`Hertz could not back up your work. Save it yourself. ${event.payload}`));
   set(await invoke<ProjectStatus>("project_status"));
   const problems = await invoke<string[]>("library_problems");

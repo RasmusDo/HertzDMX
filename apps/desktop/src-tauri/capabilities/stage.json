@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "stage",
+  "description": "What the window with only the stage view may do",
+  "windows": ["stage"],
+  "permissions": ["core:default"]
+}
