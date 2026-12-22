@@ -1203,6 +1203,9 @@ impl State {
             Command::ClearProgrammer => self.programmer = Look::default(),
             Command::SetControls { controls } => {
                 controls.validate().map_err(|e| e.to_string())?;
+                for page in &mut self.project.touch_pages {
+                    page.keep_layers(&controls.layers);
+                }
                 self.project.controls = controls;
             }
             Command::AddLooks { looks, lane } => {

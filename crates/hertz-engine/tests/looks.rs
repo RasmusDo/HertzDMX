@@ -308,6 +308,26 @@ fn touch_pages_are_kept_and_follow_what_they_control() {
 }
 
 #[test]
+fn a_touch_button_goes_with_its_mapping_layer() {
+    let mut stage = Stage::dimmers(1);
+    let controls = |ids: &[u32]| {
+        let layers: Vec<_> = ids
+            .iter()
+            .map(|id| json!({ "id": id, "name": "Layer" }))
+            .collect();
+        json!({ "type": "setControls", "controls": { "layers": layers, "mappings": [] } })
+    };
+    let button = |layer: u32| json!({ "id": layer, "x": 0, "y": 0, "width": 2, "height": 1, "content": { "type": "control", "action": { "type": "layer", "layer": layer } } });
+    stage.send(controls(&[1, 2]));
+    stage.send(json!({ "type": "saveTouchPage", "page": { "name": "Main", "items": [button(1), button(2)] } }));
+    stage.send(controls(&[2]));
+    let page = stage.show.project().touch_pages[0].clone();
+    assert_eq!(page.items.iter().map(|i| i.id).collect::<Vec<_>>(), [2]);
+    // The page can still be changed.
+    stage.send(json!({ "type": "saveTouchPage", "page": page }));
+}
+
+#[test]
 fn palettes_are_kept_in_the_project_and_can_be_undone() {
     let mut stage = Stage::dimmers(1);
     let save = |id: u32, name: &str| json!({ "type": "savePalette", "palette": { "id": id, "name": name, "colours": [[1, 0, 0], [0, 0, 1]] } });
