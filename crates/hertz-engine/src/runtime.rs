@@ -1,10 +1,10 @@
 use crate::clock::LiveBeat;
+use crate::lasers::Left;
+use crate::outputs::Open;
 use crate::playback::LiveScene;
 use crate::show::{Command, LiveEffect, LiveFixture, Show, Snapshot};
 use crate::timeline::LiveTimeline;
-use hertz_model::{
-    DmxOutput, Look, OutputHealth, Project, SoundOutput, TempoSource, Universe, UNIVERSE_SIZE,
-};
+use hertz_model::{DmxOutput, Look, OutputHealth, Project, SoundOutput, TempoSource, Universe};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -54,6 +54,7 @@ enum Message {
     Project(Sender<Project>),
     Snapshot(Sender<Snapshot>),
     SetOutputs(Vec<Box<dyn DmxOutput>>),
+    CloseOutputs(Sender<()>),
     SetSound(Box<dyn SoundOutput>),
     SetTempoSource(Box<dyn TempoSource>),
 }
@@ -124,6 +125,13 @@ impl Engine {
         self.tell(Message::MarkSaved(Box::new(project)))
     }
 
+    /// Turns the lasers off and closes every output. Returns once that has been sent. Other lights
+    /// keep the values they have.
+    pub fn close_outputs(&self) -> Result<(), String> {
+        self.ask(Message::CloseOutputs)
+    }
+
+    /// Outputs that are gone or go somewhere else get a few frames with the lasers off first.
     pub fn set_outputs(&self, outputs: Vec<Box<dyn DmxOutput>>) -> Result<(), String> {
         self.tell(Message::SetOutputs(outputs))
     }
@@ -156,7 +164,8 @@ impl Engine {
 fn run(inbox: Receiver<Message>, events: Sender<Event>, preview_waiting: Arc<AtomicBool>) {
     ask_for_exact_timing();
     let mut show = Show::default();
-    let mut outputs: Vec<Box<dyn DmxOutput>> = Vec::new();
+    let mut outputs = Open::default();
+    let mut left = Left::default();
     let mut sound: Option<Box<dyn SoundOutput>> = None;
     let mut tempo: Option<Box<dyn TempoSource>> = None;
     let start = Instant::now();
@@ -188,17 +197,15 @@ fn run(inbox: Receiver<Message>, events: Sender<Event>, preview_waiting: Arc<Ato
         if let Some(sound) = &mut sound {
             show.follow_sound(&mut **sound);
         }
-        let rendered = show.render();
-        for output in &mut outputs {
-            let empty = [0; UNIVERSE_SIZE as usize];
-            output.send(rendered.universes.get(&output.universe()).unwrap_or(&empty));
-        }
+        let mut rendered = show.render();
+        left.follow(&mut rendered.universes, &rendered.lasers, show.project());
+        outputs.send(&rendered);
         // Skip the preview while the screen is still busy with the last one.
         if frame.is_multiple_of(PREVIEW_EVERY) && !preview_waiting.swap(true, Ordering::AcqRel) {
             let universes = rendered.universes.iter();
             let digits = |slots: &Universe| slots.iter().map(|s| char::from(b'0' + s)).collect();
             let sources = rendered.sources.iter();
-            let statuses = outputs.iter().map(|output| OutputStatus {
+            let statuses = outputs.current.iter().map(|output| OutputStatus {
                 label: output.label(),
                 universe: output.universe(),
                 health: output.status(),
@@ -247,7 +254,7 @@ fn ask_for_exact_timing() {}
 fn handle(
     message: Message,
     show: &mut Show,
-    outputs: &mut Vec<Box<dyn DmxOutput>>,
+    outputs: &mut Open,
     sound: &mut Option<Box<dyn SoundOutput>>,
     tempo: &mut Option<Box<dyn TempoSource>>,
 ) -> bool {
@@ -275,7 +282,11 @@ fn handle(
             false
         }
         Message::SetOutputs(new) => {
-            *outputs = new;
+            outputs.replace(new);
+            false
+        }
+        Message::CloseOutputs(reply) => {
+            outputs.close(reply);
             false
         }
         Message::SetSound(new) => {

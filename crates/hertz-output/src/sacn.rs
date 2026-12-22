@@ -215,6 +215,16 @@ impl DmxOutput for SacnOutput {
         }
     }
 
+    fn target(&self) -> String {
+        // The label leaves out the network of a multicast.
+        let Stream {
+            universe,
+            destination,
+            ..
+        } = &*self.stream;
+        format!("sACN {destination:?} {universe}")
+    }
+
     fn universe(&self) -> u16 {
         self.show_universe
     }

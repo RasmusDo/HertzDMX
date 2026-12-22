@@ -1,9 +1,10 @@
+import { ask } from "@tauri-apps/plugin-dialog";
 import { type FormEvent, useState } from "react";
 import { controlsOf } from "./attributes";
 import { FolderField, TextField } from "./fields";
 import { LaserLimits } from "./LaserLimits";
 import { Plan } from "./Plan";
-import { send, useApp } from "./store";
+import { send, showError, useApp } from "./store";
 import type { Command, Fixture, LaserLimits as Limits, Orientation } from "./types";
 
 function Readdress({ fixtures }: { fixtures: Fixture[] }) {
@@ -49,6 +50,14 @@ function Readdress({ fixtures }: { fixtures: Fixture[] }) {
 
 /** The same as the engine gives to a new laser. */
 const NEW_LIMITS: Limits = { size: 0.5, sizeDirection: "unknown", brightness: 0.5, pan: [0.25, 0.75], tilt: [0.25, 0.75], programs: false };
+
+async function treatAsLaser(fixtures: Fixture[], laser: boolean) {
+  const sure = laser || await ask("It loses its limits and lights up at once if the show has it on, even while the lasers are cut. Only do this if it is not a laser.", {
+    title: "Stop treating it as a laser?", kind: "warning", okLabel: "Not a laser", cancelLabel: "Keep as laser",
+  });
+  if (!sure) return;
+  for (const f of fixtures) if (!!f.limits !== laser) send({ type: "setLimits", fixtures: [f.id], limits: laser ? NEW_LIMITS : null });
+}
 
 const TURNS: [keyof Orientation, string][] = [["invertPan", "Invert pan"], ["invertTilt", "Invert tilt"], ["swap", "Swap pan and tilt"]];
 
@@ -107,7 +116,7 @@ export function Properties() {
       {!alwaysLaser && (
         <label className="check" title="Gives it limits, and keeps it off until you turn the lasers on">
           <input type="checkbox" checked={lasers.length === fixtures.length}
-            onChange={(e) => { for (const f of fixtures) if (!!f.limits !== e.target.checked) send({ type: "setLimits", fixtures: [f.id], limits: e.target.checked ? NEW_LIMITS : null }); }} />Treat as a laser
+            onChange={(e) => void treatAsLaser(fixtures, e.target.checked).catch(showError)} />Treat as a laser
         </label>
       )}
       {lasers.length > 0 && <LaserLimits lasers={lasers} modes={lasers.flatMap((f) => modeOf(f) ?? [])} />}

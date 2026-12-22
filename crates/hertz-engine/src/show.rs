@@ -1,13 +1,14 @@
 use crate::clock::{Clocks, LiveBeat, Origin, Passed};
 use crate::edit::NewLooks;
 use crate::effects::{cycles, Masters};
+use crate::lasers::LaserSlots;
 use crate::layers::{blend, cover, mark, render_look, EffectKey, Frame, Layer, Source, Sources};
 use crate::patch::Place;
 use crate::playback::{LiveScene, Player};
 use crate::timeline::{LiveTimeline, Timelines};
 use hertz_model::{
-    Attribute, Clip, ClipId, ControlMap, Effect, EffectId, FixtureId, FixtureProfile, Group,
-    GroupId, Lane, LaneId, LaserLimits, Look, Master, MasterId, MasterKind, MediaFile, Mode,
+    Attribute, Clip, ClipId, ControlMap, Effect, EffectId, Fixture, FixtureId, FixtureProfile,
+    Group, GroupId, Lane, LaneId, LaserLimits, Look, Master, MasterId, MasterKind, MediaFile, Mode,
     Orientation, OutsideBeat, Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Project,
     SceneId, SceneSettings, SoundOutput, StepId, StepTiming, Time, TimelineId, TimelineSettings,
     Universe, Values, MAIN_MASTER, UNIVERSE_SIZE,
@@ -69,7 +70,8 @@ pub enum Command {
         folder: String,
     },
     /// Limits that no scene, effect or controller can cross. Undo leaves them alone, so that it
-    /// can never make a laser larger or brighter. Empty limits make a light an ordinary one again.
+    /// can never make a laser larger or brighter. Empty limits make a light an ordinary one again,
+    /// which the cut does not hold back, so ask first.
     SetLimits {
         fixtures: Vec<FixtureId>,
         limits: Option<LaserLimits>,
@@ -106,7 +108,8 @@ pub enum Command {
     SetBlackout {
         on: bool,
     },
-    /// Lets lasers give light, or cuts all of them. They are off whenever a show opens.
+    /// Lets lasers give light, or cuts all of them. They are off whenever a show opens, and after
+    /// a laser was removed or got another address or mode.
     SetLasers {
         on: bool,
     },
@@ -465,6 +468,8 @@ pub struct Rendered {
     /// What decides each channel, as the number of a `Source`, or 0 for the default.
     pub sources: BTreeMap<u16, Universe>,
     pub fixtures: Vec<LiveFixture>,
+    /// Every laser with the values that turn it off, whether it is on or not.
+    pub lasers: Vec<LaserSlots>,
     pub scenes: Vec<LiveScene>,
     pub effects: Vec<LiveEffect>,
     pub beats: Vec<LiveBeat>,
@@ -620,6 +625,9 @@ impl Show {
             Command::SetLowlight { on } => self.lowlight = on,
             Command::Undo => {
                 let previous = self.undo.pop().ok_or("There is nothing to undo.")?;
+                if moves_a_laser(&self.state.project, &previous.project) {
+                    self.lasers = false;
+                }
                 self.redo.push(std::mem::replace(&mut self.state, previous));
                 self.gesture = None;
                 self.fades.clear();
@@ -627,6 +635,9 @@ impl Show {
             }
             Command::Redo => {
                 let next = self.redo.pop().ok_or("There is nothing to redo.")?;
+                if moves_a_laser(&self.state.project, &next.project) {
+                    self.lasers = false;
+                }
                 self.undo.push(std::mem::replace(&mut self.state, next));
                 self.gesture = None;
                 self.fades.clear();
@@ -739,6 +750,9 @@ impl Show {
                 next.edit(edit)?;
                 if next == self.state {
                     return Ok(());
+                }
+                if moves_a_laser(&self.state.project, &next.project) {
+                    self.lasers = false;
                 }
                 let same_gesture = gesture.is_some() && gesture == self.gesture;
                 let previous = std::mem::replace(&mut self.state, next);
@@ -1013,17 +1027,28 @@ impl Show {
                 };
             }
             let mut seen = live(fixture.id, mode, &values, master);
-            mode.apply_master(&mut values, master);
-            fixture.orientation.apply(&mut values);
-            let mut bytes = mode.encode(&values);
-            if let Some(limits) = &fixture.limits {
-                mode.limit(&mut bytes, limits);
-                if master <= 0.0 {
-                    mode.switch_off(&mut bytes);
+            let encode = |mut values: Values, master: f32| {
+                mode.apply_master(&mut values, master);
+                fixture.orientation.apply(&mut values);
+                let mut bytes = mode.encode(&values);
+                if let Some(limits) = &fixture.limits {
+                    mode.limit(&mut bytes, limits);
+                    if master <= 0.0 {
+                        mode.switch_off(&mut bytes);
+                    }
                 }
-                if mode.is_switched_off(&bytes) {
-                    seen.intensity = 0.0;
-                }
+                bytes
+            };
+            if fixture.limits.is_some() {
+                rendered.lasers.push(LaserSlots {
+                    universe: fixture.universe,
+                    start: usize::from(fixture.address) - 1,
+                    off: encode(values.clone(), 0.0),
+                });
+            }
+            let bytes = encode(values, master);
+            if fixture.limits.is_some() && mode.is_switched_off(&bytes) {
+                seen.intensity = 0.0;
             }
             rendered.fixtures.push(seen);
 
@@ -1058,6 +1083,22 @@ impl Show {
         }
         rendered
     }
+}
+
+/// True if a laser was removed, or got another address or mode. The real laser does not know that
+/// yet, so all of them go off until someone has looked.
+fn moves_a_laser(before: &Project, after: &Project) -> bool {
+    let place = |f: &Fixture| (f.universe, f.address, f.mode);
+    before
+        .fixtures
+        .iter()
+        .filter(|old| old.limits.is_some())
+        .any(|old| {
+            let new = after.fixture(old.id);
+            !new.is_some_and(|new| {
+                place(new) == place(old) && new.profile_id == old.profile_id && new.limits.is_some()
+            })
+        })
 }
 
 fn live(id: FixtureId, mode: &Mode, values: &Values, master: f32) -> LiveFixture {
