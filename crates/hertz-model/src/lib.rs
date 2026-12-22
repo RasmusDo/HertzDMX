@@ -1,8 +1,10 @@
 //! Shared types for a Hertz show. This crate knows nothing about files, networks or screens.
 
 mod control;
+mod profile;
 
 pub use control::*;
+pub use profile::*;
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,79 +16,6 @@ pub const PROJECT_VERSION: u32 = 1;
 
 pub type FixtureId = u32;
 pub type Universe = [u8; UNIVERSE_SIZE as usize];
-
-/// What a channel does. Shows store values by attribute, never by channel number, so a fixture
-/// can be moved or swapped without rebuilding the show.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Attribute {
-    Dimmer,
-    Red,
-    Green,
-    Blue,
-    White,
-    Amber,
-    Uv,
-    Pan,
-    Tilt,
-    Strobe,
-}
-
-impl Attribute {
-    pub fn is_colour(self) -> bool {
-        matches!(
-            self,
-            Self::Red | Self::Green | Self::Blue | Self::White | Self::Amber | Self::Uv
-        )
-    }
-}
-
-/// Attribute values from 0.0 to 1.0.
-pub type Values = BTreeMap<Attribute, f32>;
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Channel {
-    pub attribute: Attribute,
-    /// True for the second, low byte of a 16-bit attribute.
-    #[serde(default)]
-    pub fine: bool,
-    /// Resting value from 0.0 to 1.0.
-    #[serde(default)]
-    pub default: f32,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Mode {
-    pub name: String,
-    pub channels: Vec<Channel>,
-}
-
-impl Mode {
-    pub fn has(&self, attribute: Attribute) -> bool {
-        self.channels.iter().any(|c| c.attribute == attribute)
-    }
-
-    pub fn has_fine(&self, attribute: Attribute) -> bool {
-        self.channels
-            .iter()
-            .any(|c| c.attribute == attribute && c.fine)
-    }
-
-    pub fn footprint(&self) -> u16 {
-        self.channels.len() as u16
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FixtureProfile {
-    pub id: String,
-    pub manufacturer: String,
-    pub name: String,
-    pub modes: Vec<Mode>,
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -158,12 +87,7 @@ impl Project {
     /// Checks everything the engine relies on.
     pub fn validate(&self) -> Result<(), ModelError> {
         for profile in &self.profiles {
-            let ok = !profile.modes.is_empty()
-                && profile.modes.iter().all(|m| {
-                    (1..=UNIVERSE_SIZE as usize).contains(&m.channels.len())
-                        && m.channels.iter().all(|c| (0.0..=1.0).contains(&c.default))
-                });
-            if !ok {
+            if !profile.is_valid() {
                 return Err(ModelError::BadProfile(profile.name.clone()));
             }
         }

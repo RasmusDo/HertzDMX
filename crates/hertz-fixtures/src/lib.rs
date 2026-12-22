@@ -17,15 +17,10 @@ pub fn builtin() -> Vec<FixtureProfile> {
     ]
 }
 
-fn channel(attribute: Attribute, fine: bool) -> Channel {
-    let default = match attribute {
-        Pan | Tilt => 0.5,
-        _ => 0.0,
-    };
+fn channel(attribute: Attribute, fine: u8) -> Channel {
     Channel {
-        attribute,
         fine,
-        default,
+        ..Channel::new(attribute)
     }
 }
 
@@ -46,28 +41,36 @@ fn generic(id: &str, name: &str, attributes: &[Attribute]) -> FixtureProfile {
         id: format!("generic/{id}"),
         manufacturer: "Generic".into(),
         name: name.into(),
+        aliases: Vec::new(),
+        categories: Vec::new(),
+        source: None,
         modes: vec![Mode {
             name: format!("{} channel", attributes.len()),
-            channels: white_behind_dimmer(attributes.iter().map(|a| channel(*a, false)).collect()),
+            channels: white_behind_dimmer(attributes.iter().map(|a| channel(*a, 0)).collect()),
+            pixels: Vec::new(),
         }],
     }
 }
 
 fn moving_head() -> FixtureProfile {
     let mut channels = vec![
-        channel(Pan, false),
-        channel(Pan, true),
-        channel(Tilt, false),
-        channel(Tilt, true),
+        channel(Pan, 0),
+        channel(Pan, 1),
+        channel(Tilt, 0),
+        channel(Tilt, 1),
     ];
-    channels.extend([Dimmer, Red, Green, Blue, White].map(|a| channel(a, false)));
+    channels.extend([Dimmer, Red, Green, Blue, White].map(|a| channel(a, 0)));
     FixtureProfile {
         id: "generic/moving-head-rgbw".into(),
         manufacturer: "Generic".into(),
         name: "Moving head RGBW (16-bit)".into(),
+        aliases: Vec::new(),
+        categories: vec!["Moving Head".into()],
+        source: None,
         modes: vec![Mode {
             name: "9 channel".into(),
             channels: white_behind_dimmer(channels),
+            pixels: Vec::new(),
         }],
     }
 }

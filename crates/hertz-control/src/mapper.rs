@@ -410,9 +410,9 @@ impl Mapper {
                 attribute,
             } => fixtures.iter().find_map(|id| {
                 let mode = show.project.mode_of(show.project.fixture(*id)?)?;
-                let channel = mode.channels.iter().find(|c| c.attribute == *attribute)?;
+                let resting = *mode.defaults().get(attribute)?;
                 let programmed = show.programmer.get(id).and_then(|v| v.get(attribute));
-                Some(programmed.copied().unwrap_or(channel.default))
+                Some(programmed.copied().unwrap_or(resting))
             }),
         }
     }

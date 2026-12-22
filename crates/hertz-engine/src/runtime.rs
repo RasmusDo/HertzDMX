@@ -229,7 +229,7 @@ mod tests {
             .unwrap();
         engine
             .apply(Command::Patch {
-                profile: hertz_fixtures::builtin().remove(0),
+                profile: Box::new(hertz_fixtures::builtin().remove(0)),
                 mode: 0,
                 name: String::new(),
                 count: 1,
