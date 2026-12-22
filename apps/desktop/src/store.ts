@@ -4,12 +4,11 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { createQueue } from "./queue";
-import type { ControlStatus, EffectTemplate, FixtureProfile, LiveFrame, ShowUpdate, Snapshot } from "./types";
+import type { ControlStatus, EffectTemplate, LiveFrame, ShowUpdate, Snapshot } from "./types";
 
 interface AppState {
   show: Snapshot | null;
   live: LiveFrame | null;
-  library: FixtureProfile[];
   templates: EffectTemplate[];
   controls: ControlStatus | null;
   /** In the order the fixtures were picked. */
@@ -21,7 +20,7 @@ interface AppState {
 }
 
 export const useApp = create<AppState>(() => ({
-  show: null, live: null, library: [], templates: [], controls: null, selection: [], scene: null, path: null, error: null,
+  show: null, live: null, templates: [], controls: null, selection: [], scene: null, path: null, error: null,
 }));
 
 const set = useApp.setState;
@@ -58,10 +57,12 @@ export async function start() {
   await listen<LiveFrame>("live-frame", (event) => set({ live: event.payload }));
   await listen<ControlStatus>("control-changed", (event) => set({ controls: event.payload }));
   set({ controls: await invoke<ControlStatus>("control_status") });
-  set({ library: await invoke<FixtureProfile[]>("fixture_library"), templates: await invoke<EffectTemplate[]>("effect_templates") });
+  set({ templates: await invoke<EffectTemplate[]>("effect_templates") });
   const first = await invoke<ShowUpdate>("snapshot");
   // A complete show that already arrived is newer than this one.
   if (!useApp.getState().show) receive(first);
+  const problems = await invoke<string[]>("library_problems");
+  if (problems.length) showError(problems.join(" "));
   await getCurrentWindow().onCloseRequested(async (event) => {
     if (!(await mayDiscard())) event.preventDefault();
   });

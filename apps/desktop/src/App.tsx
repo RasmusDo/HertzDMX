@@ -1,5 +1,6 @@
 import { Cable, CirclePlus, Clapperboard, Eraser, Grid3x3, Keyboard, LayoutDashboard, Lightbulb, type LucideIcon, Moon, OctagonX, Redo2, Save, SlidersVertical, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { AboutDialog } from "./AboutDialog";
 import { forwardKeys, stopLearning } from "./keys";
 import { Menu } from "./Menu";
 import { OutputDialog } from "./OutputDialog";
@@ -50,7 +51,7 @@ function Tool({ icon: Icon, label, onClick, disabled, pressed, title }: {
   );
 }
 
-function MenuBar({ onOutputs }: { onOutputs: () => void }) {
+function MenuBar({ onOutputs, onAbout }: { onOutputs: () => void; onAbout: () => void }) {
   const show = useApp((s) => s.show);
   const path = useApp((s) => s.path);
   const selection = useApp((s) => s.selection);
@@ -72,6 +73,7 @@ function MenuBar({ onOutputs }: { onOutputs: () => void }) {
       ]} />
       <Menu label="Layout" items={LAYOUTS.map((name) => ({ label: name, run: () => applyLayout(name) }))} />
       <Menu label="Window" items={(Object.keys(PANELS) as PanelId[]).map((id) => ({ label: PANELS[id], run: () => showPanel(id) }))} />
+      <Menu label="Help" items={[{ label: "About Hertz", run: onAbout }]} />
       <span className="project-name">{path?.split(/[\\/]/).at(-1) ?? "Untitled"}{show?.unsaved && " (unsaved)"}</span>
     </header>
   );
@@ -164,11 +166,12 @@ export function App() {
   useShortcuts();
   useEffect(forwardKeys, []);
   const [outputsOpen, setOutputsOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const openOutputs = () => setOutputsOpen(true);
   const error = useApp((s) => s.error);
   return (
     <div className="app">
-      <MenuBar onOutputs={openOutputs} />
+      <MenuBar onOutputs={openOutputs} onAbout={() => setAboutOpen(true)} />
       <Toolbar onOutputs={openOutputs} />
       {error && (
         <div className="error" role="alert">
@@ -178,6 +181,7 @@ export function App() {
       )}
       <Workspace />
       <StatusBar onOutputs={openOutputs} />
+      {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
       {outputsOpen && <OutputDialog onClose={() => setOutputsOpen(false)} />}
     </div>
   );

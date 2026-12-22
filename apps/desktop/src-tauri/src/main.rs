@@ -1,10 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod control;
+mod fixtures;
 
 use hertz_control::Controls;
 use hertz_engine::{Command, Engine, Event, Snapshot};
-use hertz_model::{DmxOutput, EffectTemplate, FixtureProfile, Project};
+use hertz_model::{DmxOutput, EffectTemplate, Project};
 use hertz_output::{ArtNetConfig, ArtNetOutput};
 use serde::{de::DeserializeOwned, Serialize};
 use std::fs;
@@ -38,11 +39,6 @@ impl<'a> Update<'a> {
 fn snapshot(engine: State<Engine>) -> Result<serde_json::Value, String> {
     let show = engine.snapshot()?;
     serde_json::to_value(Update::since(None, &show)).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn fixture_library() -> Vec<FixtureProfile> {
-    hertz_fixtures::builtin()
 }
 
 #[tauri::command]
@@ -177,6 +173,7 @@ fn main() {
             if let Ok(configs) = configs.and_then(|path| read_settings::<Vec<_>>(&path)) {
                 let _ = start_outputs(&engine, &configs);
             }
+            fixtures::start(app.handle())?;
             app.manage(control::start(app.handle(), engine.clone()));
             app.manage(engine);
             Ok(())
@@ -184,13 +181,22 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             apply,
             snapshot,
-            fixture_library,
             effect_templates,
             new_project,
             open_project,
             save_project,
             outputs,
             set_outputs,
+            fixtures::library_problems,
+            fixtures::library_search,
+            fixtures::library_profile,
+            fixtures::library_import,
+            fixtures::library_delete,
+            fixtures::share_user,
+            fixtures::share_sign_in,
+            fixtures::share_sign_out,
+            fixtures::share_search,
+            fixtures::share_download,
             control::control_status,
             control::control_key,
             control::release_keys,

@@ -187,3 +187,23 @@ input.number { width: 52px; padding-inline: 6px; }
 .tempo input { width: 50px; text-align: center; }
 .tempo .lit { background: var(--accent); color: #06142b; }
 .stage-tools input { width: 120px; }
+
+.library { height: 100%; }
+.library .bar { flex-wrap: nowrap; }
+.library .bar input, .library .bar .name { flex: 1; }
+.fixture-list { list-style: none; padding: 0; flex: 1; min-height: 90px; overflow: auto; }
+.fixture-list li { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 4px; }
+.fixture-list li > :first-child:not(:only-child), .fixture-list li > button:only-child { flex: 1; min-width: 0; }
+.fixture-list li > button:first-child { display: grid; text-align: left; background: none; border: 0; padding: 0; }
+.fixture-list span, .fixture-list small { display: block; overflow: hidden; text-overflow: ellipsis; }
+.fixture-list small { color: var(--quiet); font-size: 11px; }
+.fixture-list .selected { background: #1d2f4d; }
+.about { width: 380px; }
+.about > div { display: grid; gap: 14px; }
+.powered { display: flex; align-items: center; gap: 10px; }
+
+.choices { width: 150px; height: 184px; padding: 2px; background: var(--panel); overflow-y: auto; }
+.choices option { padding: 3px 6px; border-radius: 3px; }
+.panel .patch-form { grid-template-columns: repeat(6, 1fr); }
+.patch-form label { grid-column: span 2; }
+.patch-form .half { grid-column: span 3; }

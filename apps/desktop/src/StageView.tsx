@@ -13,8 +13,9 @@ type Drag =
 
 /** Cuts the middle, because the number at the end tells similar lights apart. */
 function shorten(context: CanvasRenderingContext2D, name: string, width: number): string {
-  for (let keep = name.length; keep > 4; keep--) {
-    const text = keep === name.length ? name : `${name.slice(0, keep - 3).trimEnd()}\u2026${name.slice(-2).trimStart()}`;
+  if (context.measureText(name).width <= width) return name;
+  for (let keep = name.length - 1; keep > 4; keep--) {
+    const text = `${name.slice(0, keep - 3).trimEnd()}\u2026${name.slice(-2).trimStart()}`;
     if (context.measureText(text).width <= width) return text;
   }
   return name.slice(-2).trimStart();
