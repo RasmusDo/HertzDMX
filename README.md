@@ -10,6 +10,8 @@ Hertz is a free, open-source DMX lighting control program for Windows and macOS.
 project files can still change, and much of it has not been tried with real hardware yet. Automatic backups and undo help,
 but try everything before the show.
 
+Join the [Discord](https://discord.gg/qwN2dpqXQ8) to talk about features and bugs, or to ask how something works.
+
 <!-- SCREENSHOTS — capture them, save them in docs/screenshots/, then remove the tips and this comment.
 
      Windows: Win+Shift+S for stills, ScreenToGif (https://www.screentogif.com) for GIFs.
