@@ -13,6 +13,8 @@ export interface Control {
   choices: Range[];
   /** Angle at 0 and at 1, for pan, tilt and zoom. */
   degrees?: [number, number];
+  /** What the rest of the same channel sets, for a movement that takes over from a position. */
+  sharesWith?: Attribute;
 }
 
 /** In the order of the cards. */
@@ -67,7 +69,7 @@ export function controlsOf(mode: Mode): Control[] {
     }
     const [category, label] = KNOWN[attribute] ?? ["Other", channel.label || attribute];
     // What turns a laser on belongs with the dimmers of other lights.
-    found.set(attribute, { attribute, label, category: category === "Other" && choices.some(isOff) ? "Dimmer" : category, default: value, choices, degrees: channel.attribute === attribute ? channel.degrees : undefined });
+    found.set(attribute, { attribute, label, category: category === "Other" && choices.some(isOff) ? "Dimmer" : category, default: value, choices, degrees: channel.attribute === attribute ? channel.degrees : undefined, sharesWith: attribute.startsWith("other") && channel.attribute !== attribute ? channel.attribute : undefined });
   };
   const visit = (channel: Channel) => {
     if (channel.fine) return;
