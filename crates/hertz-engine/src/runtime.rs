@@ -1,0 +1,253 @@
+use crate::show::{Command, LiveFixture, Show, Snapshot};
+use hertz_model::{DmxOutput, Project, UNIVERSE_SIZE};
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// 40 frames a second. A full DMX universe cannot go much faster than 44.
+const FRAME: Duration = Duration::from_millis(25);
+/// The screen gets every second frame.
+const PREVIEW_EVERY: u32 = 2;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutputStatus {
+    pub label: String,
+    pub universe: u16,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveFrame {
+    pub fixtures: Vec<LiveFixture>,
+    pub universes: BTreeMap<u16, Vec<u8>>,
+    pub outputs: Vec<OutputStatus>,
+}
+
+pub enum Event {
+    Changed(Box<Snapshot>),
+    Frame(LiveFrame),
+}
+
+enum Message {
+    Apply(Command, Sender<Result<(), String>>),
+    Load(Box<Project>),
+    MarkSaved(Box<Project>),
+    Project(Sender<Project>),
+    Snapshot(Sender<Snapshot>),
+    SetOutputs(Vec<Box<dyn DmxOutput>>),
+}
+
+/// Handle to the running engine. The engine stops when every handle is dropped.
+#[derive(Clone)]
+pub struct Engine {
+    messages: Sender<Message>,
+}
+
+impl Engine {
+    /// Starts the engine. `on_event` runs on its own thread, so a slow listener cannot delay DMX.
+    pub fn start(on_event: impl Fn(Event) + Send + 'static) -> Self {
+        let (messages, inbox) = channel();
+        let (events, event_inbox) = channel();
+        let preview_waiting = Arc::new(AtomicBool::new(false));
+
+        let waiting = preview_waiting.clone();
+        thread::Builder::new()
+            .name("hertz-events".into())
+            .spawn(move || {
+                for event in event_inbox {
+                    let is_frame = matches!(event, Event::Frame(_));
+                    on_event(event);
+                    if is_frame {
+                        waiting.store(false, Ordering::Release);
+                    }
+                }
+            })
+            .expect("could not start the event thread");
+        thread::Builder::new()
+            .name("hertz-engine".into())
+            .spawn(move || run(inbox, events, preview_waiting))
+            .expect("could not start the engine thread");
+        Self { messages }
+    }
+
+    pub fn apply(&self, command: Command) -> Result<(), String> {
+        self.ask(|reply| Message::Apply(command, reply))?
+    }
+
+    pub fn project(&self) -> Result<Project, String> {
+        self.ask(Message::Project)
+    }
+
+    pub fn snapshot(&self) -> Result<Snapshot, String> {
+        self.ask(Message::Snapshot)
+    }
+
+    /// Replaces the show. The project must already be validated.
+    pub fn load(&self, project: Project) -> Result<(), String> {
+        self.tell(Message::Load(Box::new(project)))
+    }
+
+    pub fn mark_saved(&self, project: Project) -> Result<(), String> {
+        self.tell(Message::MarkSaved(Box::new(project)))
+    }
+
+    pub fn set_outputs(&self, outputs: Vec<Box<dyn DmxOutput>>) -> Result<(), String> {
+        self.tell(Message::SetOutputs(outputs))
+    }
+
+    fn tell(&self, message: Message) -> Result<(), String> {
+        self.messages
+            .send(message)
+            .map_err(|_| "The lighting engine has stopped. Restart Hertz.".into())
+    }
+
+    fn ask<T>(&self, message: impl FnOnce(Sender<T>) -> Message) -> Result<T, String> {
+        let (reply, answer) = channel();
+        self.tell(message(reply))?;
+        answer
+            .recv()
+            .map_err(|_| "The lighting engine has stopped. Restart Hertz.".into())
+    }
+}
+
+fn run(inbox: Receiver<Message>, events: Sender<Event>, preview_waiting: Arc<AtomicBool>) {
+    let mut show = Show::default();
+    let mut outputs: Vec<Box<dyn DmxOutput>> = Vec::new();
+    let mut next_frame = Instant::now();
+    let mut frame = 0u32;
+    loop {
+        let wait = next_frame.saturating_duration_since(Instant::now());
+        if !wait.is_zero() {
+            match inbox.recv_timeout(wait) {
+                Ok(message) => {
+                    if handle(message, &mut show, &mut outputs) {
+                        let _ = events.send(Event::Changed(Box::new(show.snapshot())));
+                    }
+                    continue;
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+
+        let rendered = show.render();
+        let mut statuses = Vec::with_capacity(outputs.len());
+        for output in &mut outputs {
+            let empty = [0; UNIVERSE_SIZE as usize];
+            let data = rendered.universes.get(&output.universe()).unwrap_or(&empty);
+            statuses.push(OutputStatus {
+                error: output.send(data).err().map(|e| e.to_string()),
+                label: output.label(),
+                universe: output.universe(),
+            });
+        }
+        // Skip the preview while the screen is still busy with the last one.
+        if frame.is_multiple_of(PREVIEW_EVERY) && !preview_waiting.swap(true, Ordering::AcqRel) {
+            let universes = rendered.universes.iter();
+            let _ = events.send(Event::Frame(LiveFrame {
+                fixtures: rendered.fixtures.clone(),
+                universes: universes.map(|(u, data)| (*u, data.to_vec())).collect(),
+                outputs: statuses,
+            }));
+        }
+        frame = frame.wrapping_add(1);
+
+        next_frame += FRAME;
+        // After a long pause, such as the computer sleeping, carry on instead of catching up.
+        if next_frame < Instant::now() {
+            next_frame = Instant::now() + FRAME;
+        }
+    }
+}
+
+/// Returns true when the interface needs a new snapshot.
+fn handle(message: Message, show: &mut Show, outputs: &mut Vec<Box<dyn DmxOutput>>) -> bool {
+    match message {
+        Message::Apply(command, reply) => {
+            let result = show.apply(command);
+            let changed = result.is_ok();
+            let _ = reply.send(result);
+            changed
+        }
+        Message::Load(project) => {
+            *show = Show::new(*project);
+            true
+        }
+        Message::MarkSaved(project) => {
+            show.mark_saved(*project);
+            true
+        }
+        Message::Project(reply) => {
+            let _ = reply.send(show.project().clone());
+            false
+        }
+        Message::Snapshot(reply) => {
+            let _ = reply.send(show.snapshot());
+            false
+        }
+        Message::SetOutputs(new) => {
+            *outputs = new;
+            false
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hertz_model::Universe;
+    use std::sync::Mutex;
+
+    struct Recorder(Arc<Mutex<Vec<(Instant, u8)>>>);
+
+    impl DmxOutput for Recorder {
+        fn label(&self) -> String {
+            "Recorder".into()
+        }
+        fn universe(&self) -> u16 {
+            1
+        }
+        fn send(&mut self, data: &Universe) -> std::io::Result<()> {
+            self.0.lock().unwrap().push((Instant::now(), data[0]));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn output_keeps_running_while_the_interface_is_stuck() {
+        // The listener never returns within the test, like a frozen window.
+        let engine = Engine::start(|_| thread::sleep(Duration::from_secs(60)));
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        engine
+            .set_outputs(vec![Box::new(Recorder(sent.clone()))])
+            .unwrap();
+        engine
+            .apply(Command::Patch {
+                profile: hertz_fixtures::builtin().remove(0),
+                mode: 0,
+                name: String::new(),
+                count: 1,
+                universe: 1,
+                address: Some(1),
+            })
+            .unwrap();
+        engine
+            .apply(Command::SetValues {
+                fixtures: [1].into(),
+                values: [(hertz_model::Attribute::Dimmer, 1.0)].into(),
+                gesture: 1,
+            })
+            .unwrap();
+        thread::sleep(Duration::from_secs(1));
+        let sent = sent.lock().unwrap();
+        assert_eq!(sent.last().unwrap().1, 255);
+        // 40 are expected. The wide range keeps the test reliable on busy build machines.
+        assert!((25..=45).contains(&sent.len()), "{} frames", sent.len());
+    }
+}

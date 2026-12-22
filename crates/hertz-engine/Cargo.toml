@@ -1,0 +1,13 @@
+[package]
+name = "hertz-engine"
+description = "Show state, layers and the DMX frame loop"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+
+[dependencies]
+hertz-model.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+hertz-fixtures.workspace = true

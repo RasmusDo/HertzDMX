@@ -1,0 +1,10 @@
+[package]
+name = "hertz-model"
+description = "Shared types for a Hertz show"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true

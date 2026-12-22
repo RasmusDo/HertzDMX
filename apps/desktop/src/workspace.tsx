@@ -1,0 +1,81 @@
+import { type DockviewApi, DockviewReact, type DockviewReadyEvent, type DockviewTheme } from "dockview-react";
+import "dockview-react/dist/styles/dockview.css";
+import { AddFixtures } from "./AddFixtures";
+import { Functions } from "./Functions";
+import { PatchList } from "./PatchList";
+import { Properties } from "./Properties";
+import { StageView } from "./StageView";
+import { UniverseGrid } from "./UniverseGrid";
+
+const components = {
+  universe: UniverseGrid,
+  patchlist: PatchList,
+  add: AddFixtures,
+  properties: Properties,
+  stage: StageView,
+  functions: Functions,
+};
+export type PanelId = keyof typeof components;
+
+export const PANELS: Record<PanelId, string> = {
+  universe: "DMX universe",
+  patchlist: "Patchlist",
+  add: "Add fixtures",
+  properties: "Properties",
+  stage: "Stageview",
+  functions: "Functions",
+};
+
+export type LayoutName = "Patch" | "Stage";
+export const LAYOUTS: LayoutName[] = ["Patch", "Stage"];
+
+const STORAGE = "hertz.workspace";
+const theme: DockviewTheme = { name: "hertz", className: "dockview-theme-hertz", colorScheme: "dark", gap: 4 };
+let api: DockviewApi | null = null;
+
+type Position = Parameters<DockviewApi["addPanel"]>[0]["position"];
+
+function add(id: PanelId, position?: Position, size?: { initialWidth?: number; initialHeight?: number }) {
+  return api!.addPanel({ id, component: id, title: PANELS[id], position, ...size });
+}
+
+export function applyLayout(name: LayoutName) {
+  if (!api) return;
+  api.clear();
+  const { width, height } = api;
+  // Stageview and Functions stay along the bottom, the work area above them changes.
+  if (name === "Patch") {
+    add("universe");
+    add("stage", { referencePanel: "universe", direction: "below" }, { initialHeight: 290 });
+    add("functions", { referencePanel: "stage", direction: "right" }, { initialWidth: width * 0.58 });
+    add("patchlist", { referencePanel: "universe", direction: "right" }, { initialWidth: width * 0.5 });
+    add("properties", { referencePanel: "patchlist", direction: "right" }, { initialWidth: 300 });
+    add("add", { referencePanel: "properties", direction: "within" });
+  } else {
+    add("stage");
+    add("functions", { referencePanel: "stage", direction: "below" }, { initialHeight: Math.min(290, height / 2) });
+    add("patchlist", { referencePanel: "stage", direction: "right" }, { initialWidth: 400 });
+    add("properties", { referencePanel: "patchlist", direction: "within" });
+    api.getPanel("patchlist")?.api.setActive();
+  }
+}
+
+/** Shows a panel, putting it back if it was closed. */
+export function showPanel(id: PanelId) {
+  (api?.getPanel(id) ?? add(id)).api.setActive();
+}
+
+function ready(event: DockviewReadyEvent) {
+  api = event.api;
+  try {
+    // The arrangement belongs to this computer's screen, so it stays out of the project file.
+    api.fromJSON(JSON.parse(localStorage.getItem(STORAGE) ?? ""));
+  } catch {
+    applyLayout("Patch");
+  }
+  api.onDidLayoutChange(() => {
+    localStorage.setItem(STORAGE, JSON.stringify(event.api.toJSON()));
+  });
+}
+
+export const Workspace = () => <DockviewReact className="workspace" theme={theme} components={components} onReady={ready} />;

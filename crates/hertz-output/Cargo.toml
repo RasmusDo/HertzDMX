@@ -1,0 +1,10 @@
+[package]
+name = "hertz-output"
+description = "Sends DMX over the network"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+
+[dependencies]
+hertz-model.workspace = true
+serde.workspace = true

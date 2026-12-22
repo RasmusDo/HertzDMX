@@ -1,0 +1,19 @@
+[package]
+name = "hertz-desktop"
+description = "Open-source DMX lighting control"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+hertz-model.workspace = true
+hertz-fixtures.workspace = true
+hertz-engine.workspace = true
+hertz-output.workspace = true
+hertz-project.workspace = true
+serde_json.workspace = true
+tauri = "2"
+tauri-plugin-dialog = "2"

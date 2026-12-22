@@ -1,0 +1,156 @@
+import { Cable, Eraser, LayoutDashboard, Lightbulb, type LucideIcon, Moon, Redo2, Save, SlidersVertical, Undo2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Menu } from "./Menu";
+import { OutputDialog } from "./OutputDialog";
+import { newProject, openProject, saveProject, select, send, useApp } from "./store";
+import { applyLayout, LAYOUTS, PANELS, type PanelId, showPanel, Workspace } from "./workspace";
+
+const selectAll = () => select(useApp.getState().show?.project.fixtures.map((f) => f.id) ?? []);
+const MOD = navigator.userAgent.includes("Mac") ? "Cmd+" : "Ctrl+";
+
+function useShortcuts() {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement;
+      const typing = target.matches("input:not([type=range]), select, textarea");
+      const { selection } = useApp.getState();
+      if (document.querySelector("dialog[open]")) return;
+      if (event.ctrlKey || event.metaKey) {
+        const key = event.key.toLowerCase();
+        if (key === "s") void saveProject(event.shiftKey);
+        else if (key === "o") void openProject();
+        else if (key === "n") void newProject();
+        else if (typing) return;
+        else if (key === "y" || (key === "z" && event.shiftKey)) send({ type: "redo" });
+        else if (key === "z") send({ type: "undo" });
+        else if (key === "a") selectAll();
+        else return;
+        event.preventDefault();
+      } else if (!typing && event.key === "Escape") {
+        select([]);
+      } else if (!typing && event.key === "Delete" && selection.length) {
+        send({ type: "unpatch", fixtures: selection });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+}
+
+function Tool({ icon: Icon, label, onClick, disabled, pressed, title }: {
+  icon: LucideIcon; label: string; onClick: () => void; disabled?: boolean; pressed?: boolean; title?: string;
+}) {
+  return (
+    <button className="tool" disabled={disabled} aria-pressed={pressed} title={title} onClick={onClick}>
+      <Icon size={15} />{label}
+    </button>
+  );
+}
+
+function MenuBar({ onOutputs }: { onOutputs: () => void }) {
+  const show = useApp((s) => s.show);
+  const path = useApp((s) => s.path);
+  const selection = useApp((s) => s.selection);
+  return (
+    <header className="menu-bar">
+      <strong>Hertz</strong>
+      <Menu label="File" items={[
+        { label: "New", shortcut: `${MOD}N`, run: () => void newProject() },
+        { label: "Open", shortcut: `${MOD}O`, run: () => void openProject() },
+        { label: "Save", shortcut: `${MOD}S`, run: () => void saveProject() },
+        { label: "Save as", shortcut: `${MOD}Shift+S`, run: () => void saveProject(true) },
+        { label: "DMX output settings", run: onOutputs },
+      ]} />
+      <Menu label="Edit" items={[
+        { label: "Undo", shortcut: `${MOD}Z`, disabled: !show?.canUndo, run: () => send({ type: "undo" }) },
+        { label: "Redo", shortcut: `${MOD}Y`, disabled: !show?.canRedo, run: () => send({ type: "redo" }) },
+        { label: "Select all lights", shortcut: `${MOD}A`, run: selectAll },
+        { label: "Remove selected lights", shortcut: "Delete", disabled: !selection.length, run: () => send({ type: "unpatch", fixtures: selection }) },
+      ]} />
+      <Menu label="Layout" items={LAYOUTS.map((name) => ({ label: name, run: () => applyLayout(name) }))} />
+      <Menu label="Window" items={(Object.keys(PANELS) as PanelId[]).map((id) => ({ label: PANELS[id], run: () => showPanel(id) }))} />
+      <span className="project-name">{path?.split(/[\\/]/).at(-1) ?? "Untitled"}{show?.unsaved && " (unsaved)"}</span>
+    </header>
+  );
+}
+
+function Toolbar({ onOutputs }: { onOutputs: () => void }) {
+  const show = useApp((s) => s.show);
+  const selection = useApp((s) => s.selection);
+  const [layout, setLayout] = useState(0);
+  if (!show) return <div className="toolbar" />;
+  const highlighting = show.highlight.length > 0;
+  return (
+    <div className="toolbar">
+      <Tool icon={Save} label="Save" onClick={() => void saveProject()} />
+      <Tool icon={Undo2} label="Undo" disabled={!show.canUndo} onClick={() => send({ type: "undo" })} />
+      <Tool icon={Redo2} label="Redo" disabled={!show.canRedo} onClick={() => send({ type: "redo" })} />
+      <hr />
+      <Tool icon={Eraser} label="Clear programmer" disabled={!Object.keys(show.programmer).length} onClick={() => send({ type: "clearProgrammer" })} />
+      <Tool icon={Lightbulb} label="Highlight" pressed={highlighting} disabled={!highlighting && !selection.length}
+        title="Shows the selected lights at full white, without changing the show"
+        onClick={() => send({ type: "setHighlight", fixtures: highlighting ? [] : selection })} />
+      <hr />
+      <Tool icon={LayoutDashboard} label="Switch layout" title="Changes between the Patch and Stage layouts"
+        onClick={() => {
+          const next = (layout + 1) % LAYOUTS.length;
+          setLayout(next);
+          applyLayout(LAYOUTS[next]!);
+        }} />
+      <Tool icon={Cable} label="DMX output" onClick={onOutputs} />
+      <span className="space" />
+      <label className="master" title="Grand master">
+        <SlidersVertical size={15} />
+        <input type="range" aria-label="Grand master" min={0} max={1} step={0.01} value={show.grandMaster}
+          onChange={(e) => send({ type: "setGrandMaster", value: e.target.valueAsNumber })} />
+        <output>{Math.round(show.grandMaster * 100)}%</output>
+      </label>
+      <Tool icon={Moon} label="Blackout" pressed={show.blackout} onClick={() => send({ type: "setBlackout", on: !show.blackout })} />
+    </div>
+  );
+}
+
+function StatusBar({ onOutputs }: { onOutputs: () => void }) {
+  // Read as text so the bar redraws only when the status changes, not on every frame.
+  const failure = useApp((s) => s.live?.outputs.find((o) => o.error)?.error ?? null);
+  const sending = useApp((s) => s.live?.outputs.map((o) => `${o.label} (universe ${o.universe})`).join(", ") ?? "");
+  const lights = useApp((s) => s.show?.project.fixtures.length ?? 0);
+  const selected = useApp((s) => s.selection.length);
+  const [time, setTime] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setTime(new Date()), 5000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <footer className="status-bar">
+      <button className={failure ? "bad" : sending ? "good" : ""} onClick={onOutputs}>
+        <i />{failure ? `Output error: ${failure}` : sending ? `Sending to ${sending}` : "No DMX output set up"}
+      </button>
+      <span className="space" />
+      <span>{lights} {lights === 1 ? "light" : "lights"}, {selected} selected</span>
+      <time>{time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
+    </footer>
+  );
+}
+
+export function App() {
+  useShortcuts();
+  const [outputsOpen, setOutputsOpen] = useState(false);
+  const openOutputs = () => setOutputsOpen(true);
+  const error = useApp((s) => s.error);
+  return (
+    <div className="app">
+      <MenuBar onOutputs={openOutputs} />
+      <Toolbar onOutputs={openOutputs} />
+      {error && (
+        <div className="error" role="alert">
+          {error}
+          <button onClick={() => useApp.setState({ error: null })}>Dismiss</button>
+        </div>
+      )}
+      <Workspace />
+      <StatusBar onOutputs={openOutputs} />
+      {outputsOpen && <OutputDialog onClose={() => setOutputsOpen(false)} />}
+    </div>
+  );
+}

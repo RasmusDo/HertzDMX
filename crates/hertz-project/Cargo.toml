@@ -1,0 +1,16 @@
+[package]
+name = "hertz-project"
+description = "Reads and writes .hertz project files"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+
+[dependencies]
+hertz-model.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+hertz-fixtures.workspace = true
+tempfile = "3"

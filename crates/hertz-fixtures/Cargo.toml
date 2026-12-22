@@ -1,0 +1,9 @@
+[package]
+name = "hertz-fixtures"
+description = "Built-in fixture profiles"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+
+[dependencies]
+hertz-model.workspace = true

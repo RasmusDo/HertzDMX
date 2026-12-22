@@ -1,0 +1,52 @@
+# Hertz
+
+Hertz is a DMX lighting control program for Windows and macOS. It is in early development.
+
+What works today:
+
+- Patch generic fixtures and see which addresses are in use or clash.
+- Control lights with faders, a color picker and a pan/tilt pad, with undo and redo.
+- Arrange lights on a stage view that shows their live color.
+- Send DMX over Art-Net, 40 times a second.
+- Save and open `.hertz` project files. They work the same on Windows and macOS.
+
+## Run it
+
+You need [Node.js](https://nodejs.org) 22 or newer, [Rust](https://rustup.rs) and the
+[Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system. On Windows that is the
+Microsoft C++ Build Tools, on macOS the Xcode Command Line Tools.
+
+```
+cd apps/desktop
+npm install
+npm run app
+```
+
+The first start takes a few minutes, because Rust builds everything once. `npm run package` makes an installer.
+
+## Connect an Art-Net device
+
+1. Connect the device and the computer to the same network.
+2. Set the device to receive Art-Net and send DMX. On a PKNIGHT CR011R that is the "Artnet -> dmx" mode in its menu.
+3. Read the IP address, subnet and universe from the device. Your computer needs an address in the same range.
+4. In Hertz, choose **DMX output** and enter the IP address and the Art-Net universe. Art-Net counts universes
+   from 0. If the device has a subnet setting, the number is subnet x 16 + universe.
+
+"Sending to" in the status bar means that Hertz is sending. Art-Net does not confirm that the device received it.
+
+## How the code is arranged
+
+| Folder | What it does |
+| --- | --- |
+| `crates/hertz-model` | Shared types: fixtures, patch, project |
+| `crates/hertz-fixtures` | Fixture library |
+| `crates/hertz-engine` | Owns the show, applies commands and renders DMX on its own thread |
+| `crates/hertz-output` | Art-Net |
+| `crates/hertz-project` | Saves and opens `.hertz` files |
+| `apps/desktop/src-tauri` | Desktop app that connects the engine and the interface |
+| `apps/desktop/src` | Interface in React |
+
+The engine is the only owner of show state. The interface sends commands and draws the snapshots it gets back.
+
+Run the checks with `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --all --check` and, in
+`apps/desktop`, `npm test` and `npm run build`.

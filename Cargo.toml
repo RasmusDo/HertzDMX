@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "apps/desktop/src-tauri"]
+# `cargo test` covers the engine without needing the desktop system libraries.
+default-members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+repository = "https://github.com/RasmusDo/HertzDMX"
+
+[workspace.dependencies]
+hertz-model = { path = "crates/hertz-model" }
+hertz-fixtures = { path = "crates/hertz-fixtures" }
+hertz-engine = { path = "crates/hertz-engine" }
+hertz-output = { path = "crates/hertz-output" }
+hertz-project = { path = "crates/hertz-project" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
