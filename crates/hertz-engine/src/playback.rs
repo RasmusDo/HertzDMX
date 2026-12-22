@@ -3,6 +3,7 @@
 use crate::clock::{Clocks, Origin, Passed};
 use crate::effects::Masters;
 use crate::layers::{cover, crossfade, mark, render_look, Frame, Source, Sources};
+use crate::recolour::Recolour;
 use hertz_model::{
     Attribute, FixtureId, Project, Scene, SceneId, Step, StepId, Time, Wait, MAIN_MASTER,
 };
@@ -277,6 +278,7 @@ impl Player {
         sources: &mut Sources,
         project: &Project,
         clocks: &Clocks,
+        recolour: Option<&Recolour>,
         starts: Range<u64>,
     ) {
         let running = self.running.iter();
@@ -288,12 +290,15 @@ impl Player {
                 beat: scene.settings.beat_master,
                 speed: scene.settings.speed_master,
             };
+            let swaps = recolour.and_then(|r| r.of_scene(scene.id));
             let mut mixed = Frame::new();
             for voice in &playback.voices {
                 let look = match find(scene, voice.step) {
                     Some((_, step)) => {
                         let origin = |_| &voice.origin;
-                        render_look(&step.look, frame, project, clocks, masters, origin)
+                        render_look(&step.look, frame, project, clocks, masters, origin, |_| {
+                            swaps
+                        })
                     }
                     None => Frame::new(),
                 };

@@ -1,6 +1,6 @@
 //! Links from controls, such as a MIDI fader or a key, to actions. They are part of the show.
 
-use crate::{Attribute, FixtureId, GroupId, MasterId, PresetId, SceneId, TimelineId};
+use crate::{Attribute, FixtureId, GroupId, MasterId, PaletteId, PresetId, SceneId, TimelineId};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -224,6 +224,10 @@ pub enum Action {
         #[serde(default)]
         master: MasterId,
     },
+    /// Shows the scenes in the colours of a palette, and in their own ones when it is switched off.
+    Palette {
+        palette: PaletteId,
+    },
     Layer {
         layer: LayerId,
     },
@@ -302,6 +306,10 @@ impl Action {
         matches!(self, Self::Timeline { timeline } if *timeline == id)
     }
 
+    pub(crate) fn uses_palette(&self, id: PaletteId) -> bool {
+        matches!(self, Self::Palette { palette } if *palette == id)
+    }
+
     pub(crate) fn uses_master(&self, id: MasterId) -> bool {
         match self {
             Self::GroupMaster { master }
@@ -332,6 +340,7 @@ impl Action {
             | Self::PauseScene { .. }
             | Self::Timeline { .. }
             | Self::PauseTimeline
+            | Self::Palette { .. }
             | Self::Layer { .. } => ActionShape::Switch,
             Self::GrandMaster
             | Self::Level { .. }
@@ -379,6 +388,10 @@ impl ControlMap {
 
     pub fn forget_timeline(&mut self, gone: TimelineId) {
         self.mappings.retain(|m| !m.action.uses_timeline(gone));
+    }
+
+    pub fn forget_palette(&mut self, gone: PaletteId) {
+        self.mappings.retain(|m| !m.action.uses_palette(gone));
     }
 
     pub fn forget_master(&mut self, gone: MasterId) {

@@ -140,6 +140,11 @@ pub struct SceneSettings {
     pub restart_effects: bool,
     #[serde(default)]
     pub folder: String,
+    /// The colours that the palette of the show replaces, the main one first: red, green and blue
+    /// from 0.0 to 1.0. `None` finds them in the scene, all but white. Without any, the scene always
+    /// keeps its own colours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colours: Option<Vec<[f32; 3]>>,
 }
 
 impl SceneSettings {
@@ -152,6 +157,7 @@ impl SceneSettings {
             speed_master: None,
             restart_effects: false,
             folder: String::new(),
+            colours: None,
         }
     }
 }

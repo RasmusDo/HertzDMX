@@ -9,6 +9,7 @@ mod layers;
 mod outputs;
 mod patch;
 mod playback;
+mod recolour;
 mod runtime;
 mod show;
 mod timeline;

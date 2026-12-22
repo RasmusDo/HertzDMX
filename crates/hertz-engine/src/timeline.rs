@@ -5,6 +5,7 @@ use crate::arrange::MISSING_TIMELINE;
 use crate::clock::{Clocks, Origin, Passed};
 use crate::effects::Masters;
 use crate::layers::{cover, crossfade, mark, render_look, Frame, Source, Sources};
+use crate::recolour::Recolour;
 use hertz_model::{
     Automation, Clip, ClipContent, Heard, Playing, Project, Scene, Step, StepOverride, Time,
     Timeline, TimelineId, Wait,
@@ -245,16 +246,36 @@ pub struct RunningTimeline<'a>(&'a Run);
 
 impl RunningTimeline<'_> {
     /// Plays the timeline on top of `frame`.
-    pub fn render(&self, frame: &mut Frame, sources: &mut Sources, project: &Project) {
+    pub fn render(
+        &self,
+        frame: &mut Frame,
+        sources: &mut Sources,
+        project: &Project,
+        recolour: Option<&Recolour>,
+    ) {
         let Some(timeline) = project.timeline(self.0.timeline) else {
             return;
         };
         let level = self.0.level(timeline);
         if level >= 1.0 {
-            render(timeline, self.0.position_ms, frame, sources, project);
+            render(
+                timeline,
+                self.0.position_ms,
+                frame,
+                sources,
+                project,
+                recolour,
+            );
         } else {
             let mut full = frame.clone();
-            render(timeline, self.0.position_ms, &mut full, sources, project);
+            render(
+                timeline,
+                self.0.position_ms,
+                &mut full,
+                sources,
+                project,
+                recolour,
+            );
             cover(frame, full, level);
         }
     }
@@ -267,6 +288,7 @@ fn render(
     frame: &mut Frame,
     sources: &mut Sources,
     project: &Project,
+    recolour: Option<&Recolour>,
 ) {
     for lane in timeline.lanes.iter().rev().filter(|lane| !lane.muted) {
         let clips = timeline.clips.iter().filter(|c| c.lane == lane.id);
@@ -277,8 +299,8 @@ fn render(
         clips.sort_by(|a, b| a.clip.start_ms.total_cmp(&b.clip.start_ms));
         for (i, scene) in clips.iter().enumerate() {
             if scene.clip.contains(position_ms) {
-                let from = fades_from(&clips[..=i], position_ms, frame, project);
-                let layer = scene.render(position_ms, from, frame, project);
+                let from = fades_from(&clips[..=i], position_ms, frame, project, recolour);
+                let layer = scene.render(position_ms, from, frame, project, recolour);
                 mark(sources, &layer, Source::Scene);
                 cover(frame, layer, 1.0);
             }
@@ -288,7 +310,13 @@ fn render(
 
 /// What the last of `clips` fades in from. When it touches the clip before it, that is the other
 /// clip, just as a step in a scene fades from the step before it. Otherwise it is what lies below.
-fn fades_from(clips: &[SceneClip], position_ms: f64, below: &Frame, project: &Project) -> Frame {
+fn fades_from(
+    clips: &[SceneClip],
+    position_ms: f64,
+    below: &Frame,
+    project: &Project,
+    recolour: Option<&Recolour>,
+) -> Frame {
     let [earlier @ .., scene] = clips else {
         return Frame::new();
     };
@@ -300,11 +328,11 @@ fn fades_from(clips: &[SceneClip], position_ms: f64, below: &Frame, project: &Pr
     let Some(before) = before else {
         return Frame::new();
     };
-    let from = fades_from(earlier, position_ms, below, project);
+    let from = fades_from(earlier, position_ms, below, project, recolour);
     if scene.clip.continues(before.clip) {
         return from;
     }
-    before.render(position_ms, from, below, project)
+    before.render(position_ms, from, below, project, recolour)
 }
 
 /// A clip together with the scene it plays.
@@ -353,7 +381,14 @@ impl<'a> SceneClip<'a> {
     }
 
     /// What the clip changes on top of `below`, fading in from `from`.
-    fn render(&self, position_ms: f64, from: Frame, below: &Frame, project: &Project) -> Frame {
+    fn render(
+        &self,
+        position_ms: f64,
+        from: Frame,
+        below: &Frame,
+        project: &Project,
+        recolour: Option<&Recolour>,
+    ) -> Frame {
         let ms = self.clip.content_ms(position_ms);
         let opacity = self.opacity.at(ms).clamp(0.0, 1.0);
         let mut mixed = from;
@@ -368,7 +403,16 @@ impl<'a> SceneClip<'a> {
             let clocks = Clocks::at(ran.max(0.0), self.bpm);
             let zero = Origin::default();
             let masters = Masters::default();
-            let look = render_look(&on.step.look, below, project, &clocks, masters, |_| &zero);
+            let swaps = recolour.and_then(|r| r.of_scene(self.scene.id));
+            let look = render_look(
+                &on.step.look,
+                below,
+                project,
+                &clocks,
+                masters,
+                |_| &zero,
+                |_| swaps,
+            );
             let look = if opacity > 0.0 {
                 crossfade(Frame::new(), look, opacity, below)
             } else {

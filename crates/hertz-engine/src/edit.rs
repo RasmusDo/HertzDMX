@@ -202,6 +202,10 @@ impl State {
 
     pub fn delete_palette(&mut self, id: PaletteId) {
         self.project.palettes.retain(|p| p.id != id);
+        self.project.controls.forget_palette(id);
+        for page in &mut self.project.touch_pages {
+            page.forget_palette(id);
+        }
     }
 
     pub fn save_touch_page(&mut self, mut page: TouchPage) -> Result<(), String> {

@@ -24,6 +24,11 @@ impl Masters {
     }
 }
 
+/// How many lights and zones an effect moves.
+pub fn cast_size(effect: &Effect, project: &Project) -> usize {
+    project.cast(effect).members.len()
+}
+
 /// How often the first fixture has gone round since the effect started, before `phase.start`.
 /// For random curves, how often lights were picked.
 pub fn cycles(effect: &Effect, clocks: &Clocks, origin: &Origin, masters: Masters) -> f64 {
@@ -247,6 +252,7 @@ pub fn apply(
             if colours.is_empty() {
                 return;
             }
+            let colours = layer.in_palette(colours);
             let hold = hold(*delay, *fade, clocks, masters.of(effect).0);
             for (id, unit) in &cast.members {
                 let at = wrap(cycles - behind(*unit)) * colours.len() as f32;

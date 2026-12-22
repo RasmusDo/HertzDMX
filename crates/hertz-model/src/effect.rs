@@ -36,7 +36,8 @@ pub struct Effect {
 
 pub type PaletteId = u32;
 
-/// Colours to use in effects. An effect copies them, so changing a palette leaves shows as they are.
+/// Colours to use in effects, or for the whole show while the palette is on. An effect copies them, so
+/// changing a palette leaves it as it is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Palette {

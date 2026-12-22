@@ -474,6 +474,7 @@ impl Mapper {
         match action {
             Action::Blackout => switch(show.blackout),
             Action::Blind => switch(show.blind),
+            Action::Palette { palette } => switch(show.palette == Some(*palette)),
             Action::Layer { layer } => switch(self.layers.contains(layer)),
             Action::Preset {
                 preset,
@@ -563,6 +564,13 @@ impl Mapper {
         Some(match action {
             Action::Blackout => Command::SetBlackout { on },
             Action::Blind => Command::SetBlind { on },
+            // Letting go of a button must not switch off a palette that came after it.
+            Action::Palette { palette } if !on && stage.show.palette != Some(*palette) => {
+                return None
+            }
+            Action::Palette { palette } => Command::UsePalette {
+                palette: on.then_some(*palette),
+            },
             Action::Layer { layer } => {
                 self.set_layer(*layer, on);
                 return None;
@@ -867,7 +875,9 @@ fn signal(control: &Control, input: Input, high_byte: Option<u8>) -> Option<Sign
 mod tests {
     use super::*;
     use hertz_engine::Show;
-    use hertz_model::{Attribute, Automation, Clip, ClipContent, ControlMap, EncoderSteps, Layer};
+    use hertz_model::{
+        Attribute, Automation, Clip, ClipContent, ControlMap, EncoderSteps, Layer, Palette,
+    };
 
     /// A mapper and a real show, joined the way the control thread joins them.
     struct Desk {
@@ -1443,6 +1453,48 @@ mod tests {
 
         desk.apply(Command::DeleteTimeline { timeline: 1 });
         assert!(desk.show.project().controls.mappings.is_empty());
+    }
+
+    #[test]
+    fn palette_buttons_switch_between_palettes_and_their_lights_follow() {
+        let button = |id, note| {
+            let mut button = mapping(id, pad(note), Action::Palette { palette: id });
+            button.feedback = Some(Feedback {
+                off: 0,
+                on: 9,
+                blink: false,
+            });
+            button
+        };
+        let mut desk = Desk::new(Vec::new());
+        for name in ["Blue", "Red"] {
+            let palette = Palette {
+                id: 0,
+                name: name.into(),
+                colours: vec![[1.0, 0.0, 0.0]],
+            };
+            desk.apply(Command::SavePalette { palette });
+        }
+        desk.apply(Command::SetControls {
+            controls: ControlMap {
+                layers: Vec::new(),
+                mappings: vec![button(1, 5), button(2, 6)],
+            },
+        });
+        let press = |desk: &mut Desk, note| {
+            desk.midi([0x90, note, 127]);
+            desk.midi([0x90, note, 0]);
+            desk.show.snapshot().palette
+        };
+        desk.feedback();
+        assert_eq!(press(&mut desk, 5), Some(1));
+        assert_eq!(desk.feedback(), [[0x90, 5, 9]]);
+        assert_eq!(press(&mut desk, 6), Some(2));
+        assert_eq!(desk.feedback(), [[0x90, 5, 0], [0x90, 6, 9]]);
+        // The same button again brings the own colours of the scenes back.
+        assert_eq!(press(&mut desk, 6), None);
+        desk.apply(Command::DeletePalette { palette: 2 });
+        assert_eq!(desk.show.project().controls.mappings.len(), 1);
     }
 
     #[test]

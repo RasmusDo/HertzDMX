@@ -72,7 +72,8 @@ fn patterns_are_new(_: &mut Value) {}
 fn sizes_are_new(_: &mut Value) {}
 
 /// Version 10 can use the zones of a light by themselves. Older shows only have whole lights, which
-/// still set all of their zones.
+/// still set all of their zones. Scenes can also say which of their colours a palette replaces, which
+/// is found by itself in older ones.
 fn zones_are_new(_: &mut Value) {}
 
 fn items(list: &mut Value) -> impl Iterator<Item = &mut Value> {
