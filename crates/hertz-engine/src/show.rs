@@ -512,6 +512,15 @@ impl Show {
         }
     }
 
+    /// Opens a show with changes that are not in `saved`, the version on disk.
+    pub fn restore(project: Project, programmer: Look, saved: Project) -> Self {
+        let mut show = Self::new(project);
+        show.saved = saved;
+        show.state.programmer = programmer;
+        show.follow_state();
+        show
+    }
+
     /// Moves scenes, effects and tempo on to `now`, counted from any fixed moment. Call it before
     /// every command and frame.
     pub fn advance(&mut self, now: Duration) {

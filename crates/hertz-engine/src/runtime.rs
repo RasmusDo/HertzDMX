@@ -2,7 +2,7 @@ use crate::clock::LiveBeat;
 use crate::playback::LiveScene;
 use crate::show::{Command, LiveEffect, LiveFixture, Show, Snapshot};
 use crate::timeline::LiveTimeline;
-use hertz_model::{DmxOutput, OutputHealth, Project, SoundOutput, Universe, UNIVERSE_SIZE};
+use hertz_model::{DmxOutput, Look, OutputHealth, Project, SoundOutput, Universe, UNIVERSE_SIZE};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -47,7 +47,7 @@ pub enum Event {
 
 enum Message {
     Apply(Command, Sender<Result<(), String>>),
-    Load(Box<Project>),
+    Load(Box<Show>),
     MarkSaved(Box<Project>),
     Project(Sender<Project>),
     Snapshot(Sender<Snapshot>),
@@ -102,7 +102,19 @@ impl Engine {
 
     /// Replaces the show. The project must already be validated.
     pub fn load(&self, project: Project) -> Result<(), String> {
-        self.tell(Message::Load(Box::new(project)))
+        self.tell(Message::Load(Box::new(Show::new(project))))
+    }
+
+    /// Replaces the show with unsaved work. `saved` is the version on disk. Both projects must
+    /// already be validated.
+    pub fn restore(
+        &self,
+        project: Project,
+        programmer: Look,
+        saved: Project,
+    ) -> Result<(), String> {
+        let show = Show::restore(project, programmer, saved);
+        self.tell(Message::Load(Box::new(show)))
     }
 
     pub fn mark_saved(&self, project: Project) -> Result<(), String> {
@@ -233,8 +245,8 @@ fn handle(
             let _ = reply.send(result);
             changed
         }
-        Message::Load(project) => {
-            *show = Show::new(*project);
+        Message::Load(new) => {
+            *show = *new;
             true
         }
         Message::MarkSaved(project) => {
