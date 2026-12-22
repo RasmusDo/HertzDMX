@@ -10,6 +10,15 @@ type Drag =
   | { kind: "box"; startX: number; startY: number; x: number; y: number; keep: number[] }
   | { kind: "pan"; startX: number; startY: number; viewX: number; viewY: number };
 
+/** Cuts the middle, because the number at the end tells similar lights apart. */
+function shorten(context: CanvasRenderingContext2D, name: string, width: number): string {
+  for (let keep = name.length; keep > 4; keep--) {
+    const text = keep === name.length ? name : `${name.slice(0, keep - 3).trimEnd()}\u2026${name.slice(-2).trimStart()}`;
+    if (context.measureText(text).width <= width) return text;
+  }
+  return name.slice(-2).trimStart();
+}
+
 export function StageView() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef({ ...START });
@@ -81,7 +90,7 @@ export function StageView() {
         }
         if (scale > 45) {
           context.fillStyle = "#9a9fa8";
-          context.fillText(fixture.name, x, y + tile + 13, scale * 0.95);
+          context.fillText(shorten(context, fixture.name, scale * 0.95), x, y + tile + 13);
         }
       }
 
