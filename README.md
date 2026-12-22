@@ -12,21 +12,22 @@ but try everything before the show.
 
 Join the [Discord](https://discord.gg/qwN2dpqXQ8) to talk about features and bugs, or to ask how something works.
 
-<!-- SCREENSHOTS — capture them, save them in docs/screenshots/, then remove the tips and this comment.
-
-     Windows: Win+Shift+S for stills, ScreenToGif (https://www.screentogif.com) for GIFs.
-     macOS: Cmd+Shift+5 for stills and recordings, Kap (https://getkap.co) for GIFs.
-     Keep each GIF a few seconds and below about 10 MB, and crop to the Hertz window.
-
-<h2>Screenshots</h2>
+## Screenshots
 
 <table>
-  <tr><td><img src="docs/screenshots/control.png" alt="The Control tab, with the stage view and an effect" width="420"></td>
-       <td><img src="docs/screenshots/touch.gif" alt="A Touch page, with a scene started from a large button" width="420"></td></tr>
-  <tr><td><img src="docs/screenshots/autoscript.png" alt="Autoscript, with looks it made from the patched lights" width="420"></td>
-       <td><img src="docs/screenshots/dj-sync.png" alt="DJ sync, following the tempo of an XDJ-AZ" width="420"></td></tr>
+  <tr><td><img src="docs/screenshots/control.png" alt="The Control tab, with the stage view and a rainbow on four pixel bars" width="420"><br>Give lights an effect in beats</td>
+       <td><img src="docs/screenshots/touch.gif" alt="A Touch page, with scenes and palettes started from large buttons" width="420"><br>Run the show from large buttons</td></tr>
+  <tr><td><img src="docs/screenshots/autoscript.png" alt="Autoscript, with looks it made from the lights in the show" width="420"><br>Let Autoscript make the looks</td>
+       <td><img src="docs/screenshots/setup.png" alt="The Setup tab, with the DMX universe, the patch and the functions of a light" width="420"><br>Patch your lights</td></tr>
 </table>
--->
+
+Three small shows, made with Autoscript and played on the stage view:
+
+<img src="docs/screenshots/show-sunset.gif" alt="Orange, pink and purple waves over moving heads, pixel bars and washes" width="850">
+
+<img src="docs/screenshots/show-neon.gif" alt="Pink and cyan running over the lights while the moving heads circle" width="850">
+
+<img src="docs/screenshots/show-ocean.gif" alt="Blue and cyan drifting slowly over the lights" width="850">
 
 ## Download
 
@@ -67,6 +68,9 @@ Press `F1` for the manual. It starts with **Your first show**, which you can fol
   on the stage view, for you to change.
 - Build-ups and drops in which every kind of light does what suits it, with strobes as fast as you choose.
 - Moving head animations for beams, spots and washes, with a delay between the heads so that the beams trail each other.
+- Pixel bars, strobes and other lights with zones: effects run through the parts, and you can correct a light that Hertz
+  has wrong.
+- Palettes that play all your scenes in other colors.
 - Autoscript for the lights you select: movement, dimmer, strobe or color, with buttons for all of it on a Touch page.
 - Send up to 256 universes over Art-Net and sACN, 40 times a second, with a status for every output.
 - Follow the beat of a DJ on CDJs or an XDJ-AZ over PRO DJ LINK.
