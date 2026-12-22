@@ -560,7 +560,10 @@ mod tests {
         player.send(1, &bytes(POSITION));
         player.send(1, &bytes(BEAT));
         let status = wait_for(&seen, |s| {
-            s.state == SyncState::Following && s.decks[0].position_ms.is_some()
+            // The status and the position come on different ports, in any order.
+            let deck = s.decks.first();
+            s.state == SyncState::Following
+                && deck.is_some_and(|d| d.track.is_some() && d.position_ms.is_some())
         });
         let deck = DeckStatus {
             number: 1,
