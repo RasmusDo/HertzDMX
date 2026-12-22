@@ -74,7 +74,7 @@ fn open_stage(app: AppHandle) -> Result<(), String> {
             .title("Hertz stage view")
             .inner_size(960.0, 620.0)
             .min_inner_size(420.0, 300.0)
-            .background_color(Color(16, 17, 19, 255))
+            .background_color(Color(8, 9, 10, 255))
             .build()
             .map(|_| ()),
     };

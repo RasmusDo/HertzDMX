@@ -32,6 +32,10 @@ A layout is a ready-made arrangement of panels. Press its name in the row of too
 [Patch](layout:Patch) and [Controls](layout:Controls) in Setup, and [Scenes](layout:Scenes), [Timeline](layout:Timeline) and
 [Stage](layout:Stage) in Control. To keep an arrangement of your own, choose **Layout > Save or delete layouts**.
 
+## Color
+
+The chosen tab, the selected lights and the faders share one color. Choose another under **File > Accent color**.
+
 ## Right-click
 
 Most things have more choices when you right-click them: lights, groups, scenes, steps, presets, clips and the buttons on a

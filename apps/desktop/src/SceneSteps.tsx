@@ -69,10 +69,12 @@ export function SceneSteps() {
   return (
     <div className="panel scene">
       <div className="bar">
-        <button onClick={() => send({ type: "go", scene: id })}><Play size={12} /> Go</button>
-        <button disabled={!run} onClick={() => send({ type: "next", scene: id })}><SkipForward size={12} /> Next</button>
-        <button disabled={!run} aria-pressed={run?.paused ?? false} onClick={() => send({ type: "pause", scene: id })}><Pause size={12} /> Pause</button>
-        <button disabled={!run} onClick={() => send({ type: "stop", scene: id })}><Square size={12} /> Stop</button>
+        <div className="joined">
+          <button onClick={() => send({ type: "go", scene: id })}><Play size={12} /> Go</button>
+          <button disabled={!run} onClick={() => send({ type: "next", scene: id })}><SkipForward size={12} /> Next</button>
+          <button disabled={!run} aria-pressed={run?.paused ?? false} onClick={() => send({ type: "pause", scene: id })}><Pause size={12} /> Pause</button>
+          <button disabled={!run} onClick={() => send({ type: "stop", scene: id })}><Square size={12} /> Stop</button>
+        </div>
         <button className="primary" disabled={empty} title="Stores the programmer as a new step" onClick={() => send({ type: "addStep", scene: id })}>
           <Plus size={12} /> Add step
         </button>
@@ -120,15 +122,19 @@ export function SceneSteps() {
                         onChange={(e) => time({ wait: e.target.checked ? { unit: "user" } : { unit: "ms", value: 1000 } })} />Until Next
                     </label>
                   </td>
-                  <td className="tools">
-                    <button disabled={!run} aria-pressed={!!run && run.nextStep === step.id} title="Plays this step after the current one"
-                      onClick={() => send({ type: "setNextStep", scene: id, step: step.id })}>Next</button>
-                    <button title="Loads this step into the programmer to change it" onClick={() => load(step.id)}>Edit</button>
-                    <button disabled={empty} title="Replaces this step with the programmer" onClick={() => send({ type: "storeStep", scene: id, step: step.id, merge: false })}>Store</button>
-                    <button aria-label="Move up" disabled={i === 0} onClick={() => send({ type: "moveStep", scene: id, step: step.id, to: i - 1 })}><ArrowUp size={12} /></button>
-                    <button aria-label="Move down" disabled={i === scene.steps.length - 1} onClick={() => send({ type: "moveStep", scene: id, step: step.id, to: i + 1 })}><ArrowDown size={12} /></button>
-                    <button aria-label="Duplicate step" title="Duplicate" onClick={() => send({ type: "duplicateStep", scene: id, step: step.id })}><Copy size={12} /></button>
-                    <button aria-label="Delete step" title="Delete" onClick={() => send({ type: "deleteStep", scene: id, step: step.id })}><Trash2 size={12} /></button>
+                  <td>
+                    <div className="joined">
+                      <button disabled={!run} aria-pressed={!!run && run.nextStep === step.id} title="Plays this step after the current one"
+                        onClick={() => send({ type: "setNextStep", scene: id, step: step.id })}>Next</button>
+                      <button title="Loads this step into the programmer to change it" onClick={() => load(step.id)}>Edit</button>
+                      <button disabled={empty} title="Replaces this step with the programmer" onClick={() => send({ type: "storeStep", scene: id, step: step.id, merge: false })}>Store</button>
+                    </div>
+                    <div className="joined">
+                      <button aria-label="Move up" disabled={i === 0} onClick={() => send({ type: "moveStep", scene: id, step: step.id, to: i - 1 })}><ArrowUp size={12} /></button>
+                      <button aria-label="Move down" disabled={i === scene.steps.length - 1} onClick={() => send({ type: "moveStep", scene: id, step: step.id, to: i + 1 })}><ArrowDown size={12} /></button>
+                      <button aria-label="Duplicate step" title="Duplicate" onClick={() => send({ type: "duplicateStep", scene: id, step: step.id })}><Copy size={12} /></button>
+                      <button aria-label="Delete step" title="Delete" onClick={() => send({ type: "deleteStep", scene: id, step: step.id })}><Trash2 size={12} /></button>
+                    </div>
                   </td>
                 </tr>
                 <StepEffects place={{ scene: id, step: step.id }} look={step.look} active={active} />

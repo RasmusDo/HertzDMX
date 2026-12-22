@@ -46,12 +46,14 @@ export function Masters() {
         return (
           <Row key={master} master={m} name="Main tempo">
             <NumberField label="Beats per minute" value={Math.round((beat?.bpm ?? 120) * 10) / 10} min={1} max={360} onChange={(bpm) => send({ type: "setTempo", master, bpm })} />
-            <button className={((beat?.beat ?? 0) % 1) < 0.25 ? "lit" : ""} title="Press on each beat" onPointerDown={() => send({ type: "tapTempo", master })}
-              onKeyDown={(e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) send({ type: "tapTempo", master }); }}>Tap</button>
-            <button title="Makes this moment the start of a beat" onPointerDown={() => send({ type: "syncBeat", master })}
-              onKeyDown={(e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) send({ type: "syncBeat", master }); }}>Sync</button>
-            <button title="Half the tempo" onClick={() => send({ type: "scaleTempo", master, factor: 0.5 })}>÷2</button>
-            <button title="Double the tempo" onClick={() => send({ type: "scaleTempo", master, factor: 2 })}>×2</button>
+            <div className="joined">
+              <button className={((beat?.beat ?? 0) % 1) < 0.25 ? "lit" : ""} title="Press on each beat" onPointerDown={() => send({ type: "tapTempo", master })}
+                onKeyDown={(e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) send({ type: "tapTempo", master }); }}>Tap</button>
+              <button title="Makes this moment the start of a beat" onPointerDown={() => send({ type: "syncBeat", master })}
+                onKeyDown={(e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) send({ type: "syncBeat", master }); }}>Sync</button>
+              <button title="Half the tempo" onClick={() => send({ type: "scaleTempo", master, factor: 0.5 })}>÷2</button>
+              <button title="Double the tempo" onClick={() => send({ type: "scaleTempo", master, factor: 2 })}>×2</button>
+            </div>
           </Row>
         );
       })}

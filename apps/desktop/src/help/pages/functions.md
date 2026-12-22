@@ -20,6 +20,6 @@ Click the number below a fader and type one of these:
 ## What you set stays on top
 
 Values you set by hand go to the programmer. They stay on top of every scene until you let go of them, and a card with such a
-value has a blue edge. If a scene seems to do nothing, press **Clear** in the row of tools, or **Fade out** to do it slowly.
+value has a colored edge. If a scene seems to do nothing, press **Clear** in the row of tools, or **Fade out** to do it slowly.
 
 To keep a look, save it as [a scene](help:scenes) or [a preset](help:presets) before you clear it.
