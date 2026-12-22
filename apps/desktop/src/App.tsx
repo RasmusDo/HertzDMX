@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { AboutDialog } from "./AboutDialog";
 import { BackupsDialog, RecoveryDialog } from "./Backups";
 import { ContextMenu } from "./ContextMenu";
+import { STATES } from "./dj";
+import { DjDialog } from "./DjDialog";
 import { forwardKeys, stopLearning } from "./keys";
 import { Menu } from "./Menu";
 import { OutputDialog } from "./OutputDialog";
@@ -65,7 +67,7 @@ function Tool({ icon: Icon, label, onClick, disabled, pressed, title }: {
   );
 }
 
-function MenuBar({ onOutputs, onBackups, onAbout, onLayouts }: { onOutputs: () => void; onBackups: () => void; onAbout: () => void; onLayouts: () => void }) {
+function MenuBar({ onOutputs, onBackups, onAbout, onLayouts, onDj }: { onOutputs: () => void; onDj: () => void; onBackups: () => void; onAbout: () => void; onLayouts: () => void }) {
   const show = useApp((s) => s.show);
   const path = useApp((s) => s.path);
   const selection = useApp((s) => s.selection);
@@ -79,6 +81,7 @@ function MenuBar({ onOutputs, onBackups, onAbout, onLayouts }: { onOutputs: () =
         { label: "Save as", shortcut: `${MOD}Shift+S`, run: () => void saveProject(true) },
         { label: "Restore a backup", run: onBackups },
         { label: "DMX output settings", run: onOutputs },
+        { label: "DJ sync settings", run: onDj },
       ]} />
       <Menu label="Edit" items={[
         { label: "Undo", shortcut: `${MOD}Z`, disabled: !show?.canUndo, run: () => send({ type: "undo" }) },
@@ -99,7 +102,7 @@ function MenuBar({ onOutputs, onBackups, onAbout, onLayouts }: { onOutputs: () =
   );
 }
 
-function Toolbar({ onOutputs }: { onOutputs: () => void }) {
+function Toolbar({ onOutputs, onDj }: { onOutputs: () => void; onDj: () => void }) {
   const show = useApp((s) => s.show);
   const selection = useApp((s) => s.selection);
   if (!show) return <div className="toolbar" />;
@@ -130,7 +133,7 @@ function Toolbar({ onOutputs }: { onOutputs: () => void }) {
       <hr />
       <Tool icon={Cable} label="DMX output" onClick={onOutputs} />
       <span className="space" />
-      <Tempo />
+      <Tempo onDj={onDj} />
       <label className="master" title="Grand master">
         <SlidersVertical size={15} />
         <input type="range" aria-label="Grand master" min={0} max={1} step={0.01} value={show.grandMaster}
@@ -143,7 +146,11 @@ function Toolbar({ onOutputs }: { onOutputs: () => void }) {
   );
 }
 
-function Tempo() {
+function Tempo({ onDj }: { onDj: () => void }) {
+  const dj = useApp((s) => s.dj.state);
+  const deck = useApp((s) => s.dj.following);
+  const message = useApp((s) => s.dj.message);
+  const following = dj === "following";
   const bpm = useApp((s) => Math.round((s.live?.beats.find((b) => b.master === 0)?.bpm ?? 120) * 10) / 10);
   const lit = useApp((s) => ((s.live?.beats.find((b) => b.master === 0)?.beat ?? 0) % 1) < 0.25);
   const [typed, setTyped] = useState<string | null>(null);
@@ -154,12 +161,13 @@ function Tempo() {
   };
   return (
     <div className="tempo">
-      <label title="Tempo in beats per minute">
-        <input inputMode="decimal" aria-label="Tempo" value={typed ?? bpm} onFocus={(e) => e.target.select()}
+      <button className={`status ${STATES[dj]}`} aria-label="DJ sync" title={message || "Follow the beat of a DJ"} onClick={onDj}><i /><span>{following ? `Deck ${deck}` : "DJ sync"}</span></button>
+      <label title={following ? "The tempo follows the DJ" : "Tempo in beats per minute"}>
+        <input inputMode="decimal" aria-label="Tempo" disabled={following} value={typed ?? bpm} onFocus={(e) => e.target.select()}
           onChange={(e) => setTyped(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
         BPM
       </label>
-      <button className={lit ? "lit" : ""} title="Press on each beat to set the tempo" onPointerDown={() => send({ type: "tapTempo" })}
+      <button className={lit ? "lit" : ""} disabled={following} title="Press on each beat to set the tempo" onPointerDown={() => send({ type: "tapTempo" })}
         onKeyDown={(e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) send({ type: "tapTempo" }); }}>Tap</button>
     </div>
   );
@@ -195,12 +203,14 @@ export function App() {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [backupsOpen, setBackupsOpen] = useState(false);
   const [layoutsOpen, setLayoutsOpen] = useState(false);
+  const [djOpen, setDjOpen] = useState(false);
   const openOutputs = () => setOutputsOpen(true);
+  const openDj = () => setDjOpen(true);
   const error = useApp((s) => s.error);
   return (
     <div className="app">
-      <MenuBar onOutputs={openOutputs} onBackups={() => setBackupsOpen(true)} onAbout={() => setAboutOpen(true)} onLayouts={() => setLayoutsOpen(true)} />
-      <Toolbar onOutputs={openOutputs} />
+      <MenuBar onOutputs={openOutputs} onDj={openDj} onBackups={() => setBackupsOpen(true)} onAbout={() => setAboutOpen(true)} onLayouts={() => setLayoutsOpen(true)} />
+      <Toolbar onOutputs={openOutputs} onDj={openDj} />
       {error && (
         <div className="error" role="alert">
           {error}
@@ -214,6 +224,7 @@ export function App() {
       {backupsOpen && <BackupsDialog onClose={() => setBackupsOpen(false)} />}
       {layoutsOpen && <LayoutsDialog onClose={() => setLayoutsOpen(false)} />}
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
+      {djOpen && <DjDialog onClose={() => setDjOpen(false)} />}
       {outputsOpen && <OutputDialog onClose={() => setOutputsOpen(false)} />}
     </div>
   );

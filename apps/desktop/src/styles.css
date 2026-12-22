@@ -242,6 +242,8 @@ input.number { width: 52px; padding-inline: 6px; }
 .tempo label { display: flex; align-items: center; gap: 4px; }
 .tempo input { width: 50px; text-align: center; }
 .tempo .lit { background: var(--accent); color: var(--on-accent); }
+.tempo .status { background: none; border-color: transparent; padding: 3px 8px; }
+@media (max-width: 1430px) { .tempo .status span { display: none; } }
 .stage-tools input { width: 120px; }
 
 .library { height: 100%; }
@@ -356,3 +358,11 @@ label.bar { display: flex; }
 .sound-settings > div { display: grid; gap: 14px; }
 .sound-settings input[type="range"] { padding: 0; accent-color: var(--accent); }
 .bar input[type="search"] { flex: 1 1 80px; }
+
+.dj > div { display: grid; gap: 14px; }
+.dj label:not(.check) { width: 260px; }
+.dj .check { color: var(--text); }
+.dj .followed { background: var(--selected); }
+.dj .beats { white-space: nowrap; }
+.dj .beats i { display: inline-block; width: 9px; height: 9px; margin-right: 4px; border-radius: 50%; background: var(--raised); }
+.dj .beats .lit { background: var(--accent); }

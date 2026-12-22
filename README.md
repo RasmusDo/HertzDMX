@@ -8,6 +8,7 @@ What works today:
 - Control lights with faders, a color picker and a pan/tilt pad, with undo and redo.
 - Arrange lights on a stage view that shows their live color.
 - Scenes with steps, linked presets, effects, masters and tap tempo.
+- Follow the beat of a DJ on CDJs or an XDJ-AZ over PRO DJ LINK.
 - Timelines that hold scenes and sound, with the lights in step with what comes out of the speakers.
 - Send up to 256 universes over Art-Net and sACN, 40 times a second, with a status for every output.
 - Save and open `.hertz` project files. Each one holds everything the show needs, so a show made on Windows opens on
@@ -54,6 +55,22 @@ under **Send to**. For a device on a network that does not pass on multicast, ch
 address. When several consoles send the same universe, the device follows the one with the highest priority. sACN devices
 do not report back, so the status only shows that Hertz is sending.
 
+## Follow a DJ
+
+The main tempo can follow players with PRO DJ LINK. It was built from the messages of an XDJ-AZ that plays from USB.
+CDJs should work the same way, but nobody has tried them yet.
+
+1. Connect the player and the computer to the same router with network cables. If the player shows an address that
+   starts with 169.254, restart it with its cable plugged in.
+2. On an XDJ-AZ, turn on **PRO DJ LINK mode** in the UTILITY screen. This turns off decks 3 and 4. Without it, Hertz only
+   gets beats and tempo, and not the position, the master deck or what is on air.
+3. Close rekordbox on the computer, because it uses the same network ports.
+4. In Hertz, choose **DJ sync** next to the tempo and turn on **Follow the DJ**.
+
+Hertz follows the master deck, or the deck you choose. When the music stops, the last tempo goes on. **÷2** and **×2** in
+the Masters panel make the lights run at half or double the tempo of the DJ. Tracks need a beat grid from rekordbox.
+While this is on, Hertz shows up on the network of the players as an extra player. It never controls them.
+
 ## Fixture libraries
 
 Hertz comes with the fixtures of the [Open Fixture Library](https://open-fixture-library.org), which many people
@@ -73,6 +90,7 @@ save it.
 | `crates/hertz-audio` | Plays the sound of timelines and draws waveforms |
 | `crates/hertz-output` | Art-Net and sACN |
 | `crates/hertz-control` | MIDI controllers and keyboard: learning, mappings, layers and controller lights |
+| `crates/hertz-sync` | Follows DJ players over PRO DJ LINK |
 | `crates/hertz-project` | Saves, opens and upgrades `.hertz` files, and keeps backups |
 | `apps/desktop/src-tauri` | Desktop app that connects the engine and the interface |
 | `apps/desktop/src` | Interface in React |

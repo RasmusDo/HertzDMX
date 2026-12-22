@@ -17,6 +17,7 @@ hertz-engine = { path = "crates/hertz-engine" }
 hertz-audio = { path = "crates/hertz-audio" }
 hertz-output = { path = "crates/hertz-output" }
 hertz-project = { path = "crates/hertz-project" }
+hertz-sync = { path = "crates/hertz-sync" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
