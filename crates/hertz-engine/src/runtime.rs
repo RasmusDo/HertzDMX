@@ -2,7 +2,9 @@ use crate::clock::LiveBeat;
 use crate::playback::LiveScene;
 use crate::show::{Command, LiveEffect, LiveFixture, Show, Snapshot};
 use crate::timeline::LiveTimeline;
-use hertz_model::{DmxOutput, Look, OutputHealth, Project, SoundOutput, Universe, UNIVERSE_SIZE};
+use hertz_model::{
+    DmxOutput, Look, OutputHealth, Project, SoundOutput, TempoSource, Universe, UNIVERSE_SIZE,
+};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -53,6 +55,7 @@ enum Message {
     Snapshot(Sender<Snapshot>),
     SetOutputs(Vec<Box<dyn DmxOutput>>),
     SetSound(Box<dyn SoundOutput>),
+    SetTempoSource(Box<dyn TempoSource>),
 }
 
 /// Handle to the running engine. The engine stops when every handle is dropped.
@@ -130,6 +133,11 @@ impl Engine {
         self.tell(Message::SetSound(sound))
     }
 
+    /// The main tempo follows this whenever it has a beat.
+    pub fn set_tempo_source(&self, source: Box<dyn TempoSource>) -> Result<(), String> {
+        self.tell(Message::SetTempoSource(source))
+    }
+
     fn tell(&self, message: Message) -> Result<(), String> {
         self.messages
             .send(message)
@@ -150,6 +158,7 @@ fn run(inbox: Receiver<Message>, events: Sender<Event>, preview_waiting: Arc<Ato
     let mut show = Show::default();
     let mut outputs: Vec<Box<dyn DmxOutput>> = Vec::new();
     let mut sound: Option<Box<dyn SoundOutput>> = None;
+    let mut tempo: Option<Box<dyn TempoSource>> = None;
     let start = Instant::now();
     let mut next_frame = start;
     let mut frame = 0u32;
@@ -159,7 +168,7 @@ fn run(inbox: Receiver<Message>, events: Sender<Event>, preview_waiting: Arc<Ato
             match inbox.recv_timeout(wait) {
                 Ok(message) => {
                     show.advance(start.elapsed());
-                    if handle(message, &mut show, &mut outputs, &mut sound) {
+                    if handle(message, &mut show, &mut outputs, &mut sound, &mut tempo) {
                         let _ = events.send(Event::Changed(Box::new(show.snapshot())));
                     }
                     if let Some(sound) = &mut sound {
@@ -173,6 +182,9 @@ fn run(inbox: Receiver<Message>, events: Sender<Event>, preview_waiting: Arc<Ato
         }
 
         show.advance(start.elapsed());
+        if let Some(tempo) = &mut tempo {
+            show.follow_tempo(tempo.follow());
+        }
         if let Some(sound) = &mut sound {
             show.follow_sound(&mut **sound);
         }
@@ -237,6 +249,7 @@ fn handle(
     show: &mut Show,
     outputs: &mut Vec<Box<dyn DmxOutput>>,
     sound: &mut Option<Box<dyn SoundOutput>>,
+    tempo: &mut Option<Box<dyn TempoSource>>,
 ) -> bool {
     match message {
         Message::Apply(command, reply) => {
@@ -267,6 +280,10 @@ fn handle(
         }
         Message::SetSound(new) => {
             *sound = Some(new);
+            false
+        }
+        Message::SetTempoSource(new) => {
+            *tempo = Some(new);
             false
         }
     }
