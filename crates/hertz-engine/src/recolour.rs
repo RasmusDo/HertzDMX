@@ -8,7 +8,8 @@ use hertz_model::{
     Project, Scene, SceneId, Shared, Values,
 };
 use std::cell::LazyCell;
-use std::collections::BTreeMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Below this a colour is off, and has nothing that could change.
 const DARK: f32 = 0.02;
@@ -95,9 +96,20 @@ pub fn colour_of(mode: &Mode, zone: Option<u16>, values: &Values) -> Option<Rgb>
     (!values.is_empty()).then(|| mode.colour_in(pixel, &values))
 }
 
-/// The colours of a scene in the order the palette replaces them.
+/// A colour in a scene.
+struct Used {
+    colour: Rgb,
+    lights: usize,
+    /// The steps that have it.
+    steps: BTreeSet<usize>,
+}
+
+/// The colours that a palette replaces in a scene that does not say so itself.
 #[derive(Default)]
-struct Found(Vec<(Rgb, usize)>);
+struct Found {
+    used: Vec<Used>,
+    step: usize,
+}
 
 impl Found {
     fn add(&mut self, colour: Rgb, lights: usize) {
@@ -107,14 +119,23 @@ impl Found {
         if lights == 0 || colour.into_iter().fold(1.0, f32::min) >= PALE {
             return;
         }
-        let mut known = self.0.iter_mut();
-        match known.find(|(other, _)| distance(*other, colour) < SAME) {
-            Some((_, count)) => *count += lights,
-            None => self.0.push((colour, lights)),
+        let mut known = self.used.iter_mut();
+        match known.find(|used| distance(used.colour, colour) < SAME) {
+            Some(used) => {
+                used.lights += lights;
+                used.steps.insert(self.step);
+            }
+            None => self.used.push(Used {
+                colour,
+                lights,
+                steps: [self.step].into(),
+            }),
         }
     }
 
+    /// Adds the next step.
     fn add_look(&mut self, look: &Look, project: &Project, resting: &Frame) {
+        self.step += 1;
         let clocks = Default::default();
         let origin = Default::default();
         let still = Look {
@@ -158,10 +179,27 @@ impl Found {
         }
     }
 
-    /// The colour of most lights is the main one. The others stay in the order they were found.
-    fn finish(mut self) -> Vec<Rgb> {
-        self.0.sort_by_key(|(_, lights)| std::cmp::Reverse(*lights));
-        self.0.into_iter().map(|(colour, _)| colour).collect()
+    /// The colour of most lights becomes the main one. When the palette has fewer colours than the
+    /// scene, those that are on together still become different ones where they can.
+    fn swaps(mut self, palette: &Palette) -> Swaps {
+        self.used.sort_by_key(|used| Reverse(used.lights));
+        let mut taken: Vec<(usize, Used)> = Vec::new();
+        for used in self.used {
+            let clash = |i: usize| {
+                let same = || taken.iter().filter(|(other, _)| *other == i);
+                let together = same().map(|(_, other)| other.steps.intersection(&used.steps));
+                (together.map(Iterator::count).sum::<usize>(), same().count())
+            };
+            if let Some(i) = (0..palette.colours.len()).min_by_key(|i| clash(*i)) {
+                taken.push((i, used));
+            }
+        }
+        let taken = taken.into_iter();
+        Swaps(
+            taken
+                .map(|(i, used)| (used.colour, palette.colours[i]))
+                .collect(),
+        )
     }
 }
 
@@ -203,7 +241,7 @@ impl Recolour {
                 };
                 let mut found = Found::default();
                 found.add_look(look, project, &resting);
-                Some((preset.id, Swaps::new(&found.finish(), palette)))
+                Some((preset.id, found.swaps(palette)))
             });
             Self {
                 presets: looks.collect(),
@@ -220,14 +258,14 @@ impl Recolour {
         for scene in &project.scenes {
             let same = known.remove(&scene.id).filter(|(old, _)| old == scene);
             let found = same.unwrap_or_else(|| {
-                let colours = scene.settings.colours.clone().unwrap_or_else(|| {
-                    let mut found = Found::default();
-                    for step in &scene.steps {
-                        found.add_look(&step.look, project, &resting);
-                    }
-                    found.finish()
-                });
-                (scene.clone(), Swaps::new(&colours, palette))
+                if let Some(colours) = &scene.settings.colours {
+                    return (scene.clone(), Swaps::new(colours, palette));
+                }
+                let mut found = Found::default();
+                for step in &scene.steps {
+                    found.add_look(&step.look, project, &resting);
+                }
+                (scene.clone(), found.swaps(palette))
             });
             new.scenes.insert(scene.id, found);
         }

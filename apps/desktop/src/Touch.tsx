@@ -1,14 +1,17 @@
-import { Eraser, Moon, OctagonX, Pencil, Plus, Timer, Waves } from "lucide-react";
+import { Eraser, Moon, OctagonX, Palette, Pencil, Plus, Timer, Waves } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { create } from "zustand";
 import { LaserSwitch } from "./LaserSwitch";
 import { MappedTo, openMapMenu } from "./MapControl";
+import { stripes } from "./palettes";
 import { applyPreset, swatch } from "./Presets";
 import { SceneBoard } from "./SceneBoard";
+import { addReady, editPalettes } from "./ShowPalettes";
 import { StageView } from "./StageView";
 import { fadeOutProgrammer, isProgrammerEmpty, send, useApp } from "./store";
 import { Fader, isMainButton } from "./TouchFader";
 import { TouchPageEditor } from "./TouchPageEditor";
+import { perform } from "./touchActions";
 import { TouchPageView } from "./TouchPageView";
 import type { Action, Command, Preset, Snapshot } from "./types";
 
@@ -47,6 +50,7 @@ export function Touch() {
 function Overview({ show, editing }: { show: Snapshot; editing: boolean }) {
   return (
     <div className="touch">
+      <Palettes show={show} />
       <SceneBoard large editing={editing} />
       <Faders show={show} />
       <div className="touch-stage"><StageView touch /></div>
@@ -58,6 +62,24 @@ function Overview({ show, editing }: { show: Snapshot; editing: boolean }) {
 /** A right-click maps what is inside to a key or MIDI. */
 function Mappable({ name, action, children }: { name: string; action: Action; children: ReactNode }) {
   return <div className="touch-control" onContextMenu={(e) => openMapMenu(e, { name, action })}>{children}<MappedTo action={action} /></div>;
+}
+
+/** Changes the colors of all scenes at once. */
+function Palettes({ show: { palette, project: { palettes } } }: { show: Snapshot }) {
+  const button = (id: number, name: string, colours?: [number, number, number][]) => (
+    <Mappable key={id} name={name} action={{ type: "palette", palette: id }}>
+      <button aria-pressed={(palette ?? 0) === id} onClick={() => perform({ type: "palette", palette: id }, palette === id ? 0 : 1, 0)}>
+        <span>{name}</span>{colours && <i className="stripes" style={{ background: stripes(colours) }} />}
+      </button>
+    </Mappable>
+  );
+  return (
+    <section className="touch-palettes" aria-label="Palettes">
+      <h3><Palette size={16} /> Palettes</h3>
+      {palettes.length ? <div>{button(0, "Own colors")}{palettes.map((p) => button(p.id, p.name, p.colours))}</div> : <p className="hint">Play all your scenes in blue, red or any other colors, with one press.</p>}
+      {palettes.length ? <button className="edit" onClick={editPalettes}><Pencil size={14} /> Edit</button> : <button className="primary" onClick={() => addReady()}>Add ready-made palettes</button>}
+    </section>
+  );
 }
 
 function Pads({ show }: { show: Snapshot }) {

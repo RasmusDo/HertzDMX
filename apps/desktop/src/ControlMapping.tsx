@@ -101,6 +101,12 @@ function Row({ map, mapping }: { map: ControlMap; mapping: Mapping }) {
               {project.timelines.map((t) => <option key={t.id} value={`timeline ${t.id}`}>Start {t.name}</option>)}
             </optgroup>
           )}
+          {(project.palettes.length > 0 || action.type === "palette") && (
+            <optgroup label="Palettes">
+              {project.palettes.map((p) => <option key={p.id} value={`palette ${p.id}`}>Colors of {p.name}</option>)}
+              <option value="palette 0">Own colors of the scenes</option>
+            </optgroup>
+          )}
           {map.layers.length > 0 && (
             <optgroup label="Layers">
               {map.layers.map((l) => <option key={l.id} value={`layer ${l.id}`}>Switch {l.name}</option>)}

@@ -155,6 +155,8 @@ pub enum Command {
     },
     SavePalette {
         palette: Palette,
+        #[serde(default)]
+        gesture: Option<u64>,
     },
     DeletePalette {
         palette: PaletteId,
@@ -879,6 +881,7 @@ impl Show {
             | Command::SaveEffect { gesture, .. }
             | Command::SaveClips { gesture, .. }
             | Command::SaveTouchPage { gesture, .. }
+            | Command::SavePalette { gesture, .. }
             | Command::SetSize { gesture, .. } => *gesture,
             _ => None,
         };
@@ -1636,7 +1639,7 @@ impl State {
                     self.add_lane(lane)?;
                 }
             }
-            Command::SavePalette { palette } => self.save_palette(palette)?,
+            Command::SavePalette { palette, .. } => self.save_palette(palette)?,
             Command::DeletePalette { palette } => self.delete_palette(palette),
             Command::SaveTouchPage { page, .. } => self.save_touch_page(page)?,
             Command::DeleteTouchPage { page } => self.delete_touch_page(page),

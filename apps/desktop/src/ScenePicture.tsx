@@ -10,8 +10,9 @@ const LEAST = { across: 5, down: 3 };
 export function ScenePicture({ scene }: { scene: Scene }) {
   const project = useApp((s) => s.show!.project);
   const { fixtures } = project;
+  const swaps = useApp((s) => s.show!.swaps[scene.id]);
   const look = scene.steps[0]?.look;
-  const lit = useMemo(() => (look ? pictureOf(project, look) : new Map<number, string>()), [project, look]);
+  const lit = useMemo(() => (look ? pictureOf(project, look, swaps) : new Map<number, string>()), [project, look, swaps]);
   if (!fixtures.length) return null;
   const range = (along: number[], least: number) => {
     const [low, high] = [Math.min(...along), Math.max(...along)];

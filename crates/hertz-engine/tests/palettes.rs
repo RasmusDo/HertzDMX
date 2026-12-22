@@ -71,6 +71,29 @@ fn a_running_scene_takes_the_colours_of_the_palette_and_gets_its_own_ones_back()
 }
 
 #[test]
+fn colours_that_are_on_together_stay_different() {
+    let mut stage = Stage::new(&["rgb"; 5]);
+    // Two steps with two colours each, so the third most used one is on with the first.
+    let step = |stage: &mut Stage, main: [f32; 3], other: [f32; 3]| {
+        for id in 1..=5 {
+            stage.set(id, colour(if id <= 3 { main } else { other }));
+        }
+    };
+    step(&mut stage, RED, BLUE);
+    stage.send(json!({ "type": "createScene", "name": "Scene" }));
+    step(&mut stage, GREEN, [1.0, 1.0, 0.0]);
+    stage.send(json!({ "type": "addStep", "scene": 1 }));
+    stage.send(json!({ "type": "clearProgrammer" }));
+    palette(&mut stage, &[[1.0, 0.0, 1.0], [0.0, 1.0, 1.0]]);
+    turn_on(&mut stage, 1);
+    let swaps = &stage.show.snapshot().swaps[&1];
+    let to = |from: [f32; 3]| swaps.iter().find(|(own, _)| *own == from).unwrap().1;
+    assert_ne!(to(RED), to(BLUE));
+    assert_ne!(to(GREEN), to([1.0, 1.0, 0.0]));
+    assert_eq!(to(RED), [1.0, 0.0, 1.0]);
+}
+
+#[test]
 fn a_scene_says_which_colours_change() {
     let mut stage = Stage::new(&["rgb"; 2]);
     stage.set(1, colour(RED));

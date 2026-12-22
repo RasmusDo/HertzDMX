@@ -474,7 +474,7 @@ impl Mapper {
         match action {
             Action::Blackout => switch(show.blackout),
             Action::Blind => switch(show.blind),
-            Action::Palette { palette } => switch(show.palette == Some(*palette)),
+            Action::Palette { palette } => switch(show.palette.unwrap_or(0) == *palette),
             Action::Layer { layer } => switch(self.layers.contains(layer)),
             Action::Preset {
                 preset,
@@ -565,11 +565,11 @@ impl Mapper {
             Action::Blackout => Command::SetBlackout { on },
             Action::Blind => Command::SetBlind { on },
             // Letting go of a button must not switch off a palette that came after it.
-            Action::Palette { palette } if !on && stage.show.palette != Some(*palette) => {
+            Action::Palette { palette } if !on && stage.show.palette.unwrap_or(0) != *palette => {
                 return None
             }
             Action::Palette { palette } => Command::UsePalette {
-                palette: on.then_some(*palette),
+                palette: on.then_some(*palette).filter(|id| *id != 0),
             },
             Action::Layer { layer } => {
                 self.set_layer(*layer, on);
@@ -1466,6 +1466,8 @@ mod tests {
             });
             button
         };
+        // It has no feedback, to keep the lights below easy to read.
+        let own = mapping(3, pad(7), Action::Palette { palette: 0 });
         let mut desk = Desk::new(Vec::new());
         for name in ["Blue", "Red"] {
             let palette = Palette {
@@ -1473,12 +1475,15 @@ mod tests {
                 name: name.into(),
                 colours: vec![[1.0, 0.0, 0.0]],
             };
-            desk.apply(Command::SavePalette { palette });
+            desk.apply(Command::SavePalette {
+                palette,
+                gesture: None,
+            });
         }
         desk.apply(Command::SetControls {
             controls: ControlMap {
                 layers: Vec::new(),
-                mappings: vec![button(1, 5), button(2, 6)],
+                mappings: vec![button(1, 5), button(2, 6), own],
             },
         });
         let press = |desk: &mut Desk, note| {
@@ -1493,8 +1498,12 @@ mod tests {
         assert_eq!(desk.feedback(), [[0x90, 5, 0], [0x90, 6, 9]]);
         // The same button again brings the own colours of the scenes back.
         assert_eq!(press(&mut desk, 6), None);
+        assert_eq!(press(&mut desk, 5), Some(1));
+        for _ in 0..2 {
+            assert_eq!(press(&mut desk, 7), None);
+        }
         desk.apply(Command::DeletePalette { palette: 2 });
-        assert_eq!(desk.show.project().controls.mappings.len(), 1);
+        assert_eq!(desk.show.project().controls.mappings.len(), 2);
     }
 
     #[test]

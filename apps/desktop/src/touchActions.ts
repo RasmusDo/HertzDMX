@@ -27,6 +27,7 @@ export function valueOf(action: Action, now: Now): number | null {
   switch (action.type) {
     case "blackout": return Number(show.blackout);
     case "blind": return Number(show.blind);
+    case "palette": return Number((show.palette ?? 0) === action.palette);
     case "layer": return Number(controls?.layers.includes(action.layer) ?? false);
     case "preset": {
       const kind = show.project.presets.find((p) => p.id === action.preset)?.kind.type;
@@ -75,6 +76,8 @@ export function perform(action: Action, value: number, gesture: number, held = f
     case "halfTempo": return send({ type: "scaleTempo", master: action.master, factor: 0.5 });
     case "blackout": return send({ type: "setBlackout", on });
     case "blind": return send({ type: "setBlind", on });
+    // Letting go of a button must not switch off a palette that came after it.
+    case "palette": return on || valueOf(action, now) ? send({ type: "usePalette", palette: (on && action.palette) || null }) : undefined;
     case "layer": return void invoke("set_control_layer", { layer: action.layer, on }).catch(showError);
     case "preset": {
       const preset = now.show?.project.presets.find((p) => p.id === action.preset);
@@ -123,6 +126,7 @@ export function nameOf(action: Action, project: Snapshot["project"]): string {
     case "timeline": return find(project.timelines, action.timeline);
     case "preset": return find(project.presets, action.preset);
     case "groupMaster": return find(project.masters, action.master);
+    case "palette": return action.palette ? find(project.palettes, action.palette) : "Own colors";
     case "layer": return find(project.controls.layers, action.layer);
     case "level": return words(action.attribute);
     default: return "master" in action && action.master ? `${NAMES[action.type]} ${find(project.masters, action.master)}` : NAMES[action.type] ?? words(action.type);

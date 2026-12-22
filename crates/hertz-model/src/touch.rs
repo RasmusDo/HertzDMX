@@ -166,7 +166,9 @@ impl Project {
             | Action::HalfTempo { master: id } => {
                 *id == MAIN_MASTER || master(*id, |kind| matches!(kind, MasterKind::Beat))
             }
-            Action::Palette { palette } => self.palettes.iter().any(|p| p.id == *palette),
+            Action::Palette { palette } => {
+                *palette == 0 || self.palettes.iter().any(|p| p.id == *palette)
+            }
             Action::Layer { layer } => self.controls.layers.iter().any(|l| l.id == *layer),
             Action::Blackout
             | Action::GrandMaster

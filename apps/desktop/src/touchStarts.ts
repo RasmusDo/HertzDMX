@@ -7,7 +7,7 @@ export type TouchContent = TouchItem["content"];
 /** Something to put on a page, before it has a place. */
 export interface Piece { content: TouchContent; hue: number | null; label?: string }
 
-type Shown = Pick<Project, "scenes" | "presets" | "masters">;
+type Shown = Pick<Project, "scenes" | "presets" | "masters" | "palettes">;
 type Area = { x: number; y: number; width: number; height: number };
 
 export const control = (action: Action): TouchContent => ({ type: "control", action, button: "toggle" });
@@ -28,7 +28,7 @@ export const STARTS = [
 ] as const;
 export type Start = (typeof STARTS)[number][0];
 
-export function startItems(start: Start, { scenes, presets, masters }: Shown): TouchItem[] {
+export function startItems(start: Start, { scenes, presets, masters, palettes }: Shown): TouchItem[] {
   const items: TouchItem[] = [];
   const put = ({ content, hue, label = "" }: Piece, place: Area) => items.push({ id: items.length + 1, ...place, label, hue, content });
   /** As many as fit, row by row. */
@@ -38,7 +38,9 @@ export function startItems(start: Start, { scenes, presets, masters }: Shown): T
   };
   if (start === "all") {
     put({ content: { type: "stage" }, hue: null }, { x: 0, y: 0, width: 8, height: 5 });
-    fill({ x: 8, y: 0, width: 4, height: 5 }, 2, 1, [...presets].sort((a, b) => a.page - b.page || a.slot - b.slot).map((p) => plain({ type: "preset", preset: p.id, fixtures: [], groups: [] })));
+    const colours = palettes.length ? [0, ...palettes.map((p) => p.id)].slice(0, 6) : [], below = Math.ceil(colours.length / 2);
+    fill({ x: 8, y: 0, width: 4, height: below }, 2, 1, colours.map((palette) => plain({ type: "palette", palette })));
+    fill({ x: 8, y: below, width: 4, height: 5 - below }, 2, 1, [...presets].sort((a, b) => a.page - b.page || a.slot - b.slot).map((p) => plain({ type: "preset", preset: p.id, fixtures: [], groups: [] })));
     fill({ x: 0, y: 5, width: 12, height: 4 }, 2, 1, scenePieces(scenes));
   } else if (start === "stage") put({ content: { type: "stage" }, hue: null }, { x: 0, y: 0, width: 12, height: ROWS });
   else fill({ x: 0, y: 0, width: 12, height: ROWS }, 2, 1, scenePieces(scenes));

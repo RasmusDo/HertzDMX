@@ -225,6 +225,7 @@ pub enum Action {
         master: MasterId,
     },
     /// Shows the scenes in the colours of a palette, and in their own ones when it is switched off.
+    /// Palette 0 is their own colours.
     Palette {
         palette: PaletteId,
     },
