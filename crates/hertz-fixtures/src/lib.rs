@@ -7,6 +7,7 @@ mod gdtf;
 mod library;
 mod ofl;
 mod share;
+mod shehds;
 
 pub use builtin::builtin;
 pub use library::{Imported, Library, LibraryError, ModeSummary, Summary};

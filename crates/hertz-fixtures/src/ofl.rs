@@ -624,6 +624,7 @@ fn add_levels(attribute: Attribute, sources: &[(u8, u8, &Capability)], ranges: &
     let has_open = sources
         .iter()
         .any(|(_, _, c)| c.text("shutterEffect") == Some("Open"));
+    let has_programs = sources.iter().any(|(_, _, c)| c.kind == "Effect");
     let light = matches!(
         attribute,
         Attribute::Dimmer | Attribute::Shutter | Attribute::Strobe
@@ -650,6 +651,20 @@ fn add_levels(attribute: Attribute, sources: &[(u8, u8, &Capability)], ranges: &
             }
             "Pan" | "Tilt" if shared && attribute == capability.attribute("", &BTreeMap::new()) => {
                 level(attribute, 0.0, 1.0)
+            }
+            "BeamPosition"
+                if shared
+                    && attribute == capability.attribute("", &BTreeMap::new())
+                    && ["horizontalAngleStart", "verticalAngleStart"]
+                        .iter()
+                        .any(|name| capability.text(name).is_some()) =>
+            {
+                level(attribute, 0.0, 1.0)
+            }
+            // Lasers change the size by themselves on the rest of the channel.
+            "Zoom" if attribute == Attribute::Zoom && has_programs => {
+                let (start, end) = capability.amount("angle", 0.0, 1.0);
+                level(attribute, start, end)
             }
             "ShutterStrobe" if light && effect == Some("Closed") => match attribute {
                 Attribute::Dimmer | Attribute::Shutter => level(attribute, 0.0, 0.0),
@@ -775,6 +790,9 @@ impl Capability {
             "SoundSensitivity" => Attribute::SoundSensitivity,
             "Focus" => Attribute::Focus,
             "Zoom" => Attribute::Zoom,
+            // Where a laser points its pattern.
+            "BeamPosition" if self.span("horizontalAngle").is_some() => Attribute::Pan,
+            "BeamPosition" if self.span("verticalAngle").is_some() => Attribute::Tilt,
             "Iris" => Attribute::Iris,
             "Frost" => Attribute::Frost,
             "Prism" => Attribute::Prism,
@@ -863,7 +881,16 @@ impl Capability {
             level: None,
             colours,
             gobo: gobo.map(|r| r.trim_start_matches("gobos/").to_owned()),
+            moves: self.moves(),
         }
+    }
+
+    /// True for programs that run by themselves or with the sound.
+    fn moves(&self) -> bool {
+        let name = self.text("effectName").unwrap_or_default().to_lowercase();
+        let program = ["auto", "sound", "movement", "moving", "angle", "zoom"];
+        self.flag("soundControlled")
+            || (self.kind == "Effect" && program.iter().any(|word| name.contains(word)))
     }
 
     fn label(&self, slot: Option<&(f64, Vec<&Slot>)>) -> String {

@@ -6,6 +6,7 @@ import { ContextMenu } from "./ContextMenu";
 import { STATES } from "./dj";
 import { DjDialog } from "./DjDialog";
 import { forwardKeys, stopLearning } from "./keys";
+import { LaserSwitch } from "./LaserSwitch";
 import { Menu } from "./Menu";
 import { OutputDialog } from "./OutputDialog";
 import { summarize } from "./outputs";
@@ -135,8 +136,9 @@ function Live({ show, onDj }: { show: Snapshot; onDj: () => void }) {
           onChange={(e) => send({ type: "setGrandMaster", value: e.target.valueAsNumber })} />
         <output>{Math.round(show.grandMaster * 100)}%</output>
       </label>
+      <LaserSwitch className="tool" size={15} />
       <Tool icon={Moon} label="Blackout" pressed={show.blackout} onClick={() => send({ type: "setBlackout", on: !show.blackout })} />
-      <Tool icon={OctagonX} label="Stop all" title="Stops every running scene and timeline" onClick={() => send({ type: "stopAll" })} />
+      <Tool icon={OctagonX} label="Stop all" title="Stops every running scene and timeline, and turns lasers off" onClick={() => send({ type: "stopAll" })} />
     </div>
   );
 }

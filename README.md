@@ -97,6 +97,18 @@ save it.
 
 <img src="apps/desktop/src/assets/gdtf.svg" alt="GDTF" width="48"> Powered by GDTF
 
+## Lasers
+
+A laser can injure eyes. Hertz helps, but it never replaces the key switch, the interlock, an emergency stop or a safe
+installation, and a laser must never point at people. When the DMX signal is lost, the laser itself decides what it does.
+
+- Lasers are off whenever a show opens. Hold **Lasers off** for a moment to let them give light, and press **Cut lasers**
+  to turn all of them off. **Blackout** and **Stop all** do that too.
+- **Properties** holds the limits of each laser: the largest size, the area its patterns may move in, the highest
+  brightness where the laser can be dimmed, and whether its own programs may run. They are applied to the finished DMX
+  values, so no scene, effect, flash button or controller gets past them. Undo leaves them alone.
+- If the library does not know that a light is a laser, tick **Treat as a laser**.
+
 ## How the code is arranged
 
 | Folder | What it does |

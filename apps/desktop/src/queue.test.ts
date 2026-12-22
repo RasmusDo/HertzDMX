@@ -36,3 +36,18 @@ test("while an effect is dragged, only its newest shape waits, and other effects
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(sent).toEqual([effect(1, 0, 1), effect(1, 2, 1), effect(2, 3, 1), effect(0, 4, 1), effect(0, 5, 1), effect(2, 6), effect(2, 7)]);
 });
+
+test("cutting the lasers goes before everything that waits, and cancels turning them on", async () => {
+  const sent: string[] = [];
+  let go = () => {};
+  const queue = createQueue((command) => {
+    sent.push(command.type === "setLasers" ? `lasers ${command.on}` : command.type);
+    return new Promise<void>((done) => { go = done; });
+  }, () => {});
+  queue({ type: "undo" });
+  queue({ type: "setLasers", on: true });
+  queue({ type: "redo" });
+  queue({ type: "setLasers", on: false });
+  for (let i = 0; i < 4; i++) { go(); await new Promise((done) => setTimeout(done)); }
+  expect(sent).toEqual(["undo", "lasers false", "redo"]);
+});

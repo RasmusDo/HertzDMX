@@ -1034,6 +1034,7 @@ fn ranges(attribute: Attribute, parts: &[Part]) -> Vec<Range> {
             level: None,
             colours: part.colour.iter().cloned().collect(),
             gobo: None,
+            moves: false,
         };
         index += 1;
         let [from, to] = part.physical;
