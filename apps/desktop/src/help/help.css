@@ -1,0 +1,36 @@
+/* The panels on the left give up the room, whichever tab is open. */
+.beside-help { flex: 1; min-height: 0; display: flex; }
+.beside-help > :first-child { min-width: 0; }
+.help { width: 370px; flex: none; margin-left: 4px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--edge); border-radius: 6px; overflow: hidden; }
+.touch-tab + .help { margin: 4px 4px 4px 0; }
+.help > header { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; background: var(--header); }
+.help > header button { display: flex; align-items: center; gap: 6px; padding: 4px 8px; }
+.help > header button:first-child { margin-left: -8px; }
+.help > header h2 { font-size: 14px; }
+.help > input { margin: 10px 14px 0; }
+.help-body { flex: 1; overflow-y: auto; padding: 4px 14px 20px; font-size: 14px; line-height: 1.5; }
+.help-body h3 { margin: 18px 0 6px; font-size: 14px; }
+.help-body ul { padding: 0; list-style: none; }
+.help-body li > button:only-child:not(.help-link) { display: block; width: 100%; padding: 5px 8px; text-align: left; white-space: normal; background: none; border-color: transparent; }
+.help-body li > button:only-child:not(.help-link):hover { background: var(--hover); }
+.help-body li small { display: block; color: var(--quiet); font-size: 12px; }
+
+.help article { -webkit-user-select: text; user-select: text; }
+.help article h2 { margin-top: 12px; font-size: 18px; }
+.help article p, .help article ol, .help article ul { margin-top: 8px; }
+.help article ol, .help article ul { padding-left: 22px; list-style: disc; }
+.help article ol { list-style: decimal; }
+.help article li + li { margin-top: 5px; }
+.help article kbd { padding: 0 5px; font: inherit; font-size: 12px; background: var(--field); border: 1px solid var(--edge); border-radius: 4px; }
+.help-link { display: inline; padding: 0; font: inherit; color: var(--accent); background: none; border: 0; text-align: left; white-space: normal; text-decoration: underline; text-underline-offset: 2px; }
+.help-link svg { margin-left: 3px; }
+.help-note { display: flex; gap: 10px; margin-top: 12px; padding: 8px 10px; background: var(--field); border-left: 3px solid var(--warn); border-radius: 4px; }
+.help-note svg { flex: none; margin-top: 3px; color: var(--warn); }
+.help article .help-note p { margin: 0; }
+.help-next { display: flex; align-items: center; gap: 6px; margin-top: 22px; }
+
+/* Dialogs move aside, so that the steps for them stay in view. */
+@media (min-width: 1270px) {
+  .app:has(.help) dialog { margin-right: 384px; }
+  .app:has(.help) dialog::backdrop { background: rgb(0 0 0 / 0.35); }
+}

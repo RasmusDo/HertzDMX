@@ -7,7 +7,8 @@ import { ContextMenu } from "./ContextMenu";
 import { STATES } from "./dj";
 import { DjDialog } from "./DjDialog";
 import { ErrorBar } from "./ErrorBar";
-import { forwardKeys, stopLearning } from "./keys";
+import { Help, openHelp, toggleHelp, useHelpOpen } from "./help/Help";
+import { forwardKeys, isTaken, stopLearning } from "./keys";
 import { LaserSwitch } from "./LaserSwitch";
 import { MapControl } from "./MapControl";
 import { Menu } from "./Menu";
@@ -57,6 +58,9 @@ function useShortcuts() {
         else if (key === "z") send({ type: "undo" });
         else if (key === "a") selectAll();
         else return;
+        event.preventDefault();
+      } else if (event.key === "F1" && !isTaken(event.code)) {
+        toggleHelp();
         event.preventDefault();
       } else if (event.key === "Escape" && stopLearning()) {
         event.preventDefault();
@@ -119,7 +123,13 @@ function TopBar({ onOutputs, onDj, onBackups, onAccent, onAbout, onLayouts }: { 
           ...(Object.keys(PANELS) as PanelId[]).map((id) => ({ label: PANELS[id], run: () => showPanel(id) })),
           { label: "Stageview in its own window", run: openStageWindow },
         ]} />
-        <Menu label="Help" items={[{ label: "About Hertz", run: onAbout }]} />
+        <Menu label="Help" items={[
+          { label: "Help topics", shortcut: "F1", run: () => openHelp() },
+          { label: "Your first show", run: () => openHelp("first-show") },
+          { label: "Keyboard shortcuts", run: () => openHelp("shortcuts") },
+          { label: "When something does not work", run: () => openHelp("problems") },
+          { label: "About Hertz", run: onAbout },
+        ]} />
         <span className="project-name">{fileName(path)}{show?.unsaved && " (unsaved)"}</span>
       </div>
       <div className="tab-row">
@@ -257,12 +267,16 @@ export function App() {
   const openOutputs = () => setOutputsOpen(true);
   const openDj = () => setDjOpen(true);
   const tab = useTab((s) => s.tab);
+  const helpOpen = useHelpOpen();
   return (
     <div className="app">
       <TopBar onOutputs={openOutputs} onDj={openDj} onBackups={() => setBackupsOpen(true)} onAccent={() => setAccentOpen(true)} onAbout={() => setAboutOpen(true)} onLayouts={() => setLayoutsOpen(true)} />
       {tab !== "touch" && <Toolbar onOutputs={openOutputs} />}
       <ErrorBar />
-      {tab === "touch" ? <Touch /> : <Workspace key={tab} tab={tab} />}
+      <div className="beside-help">
+        {tab === "touch" ? <Touch /> : <Workspace key={tab} tab={tab} />}
+        {helpOpen && <Help dialogs={{ output: openOutputs, dj: openDj, backups: () => setBackupsOpen(true), layouts: () => setLayoutsOpen(true) }} />}
+      </div>
       <SaveBar />
       <StatusBar onOutputs={openOutputs} />
       <ContextMenu />

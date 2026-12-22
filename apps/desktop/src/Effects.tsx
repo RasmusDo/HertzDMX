@@ -70,6 +70,20 @@ function InScene({ lights }: { lights: number[] }) {
   return <p className="bar"><span>These lights follow the scene “{scene.name}”.</span><button onClick={() => changeStep({ scene: scene.id, step: scene.steps[0]!.id })}>Change it</button></p>;
 }
 
+/** Offers to turn on lights that stay dark whatever the tracks do. A gap in a scene that blinks does not count. */
+function Dark({ lights }: { lights: number[] }) {
+  const dark = useApp(({ show, live }) => !!show && !!live && !show.blind && !show.blackout && show.grandMaster > 0
+    && live.fixtures.every((f) => !lights.includes(f.id) || !f.intensity));
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!dark) return;
+    const timer = setTimeout(() => setShown(true), 1000);
+    return () => { clearTimeout(timer); setShown(false); };
+  }, [dark]);
+  if (!shown) return null;
+  return <p className="bar"><span>These lights are dark, so this does not show yet.</span><button onClick={() => send({ type: "setValues", fixtures: lights, values: { dimmer: 1 }, gesture: newGesture() })}>Turn them on</button></p>;
+}
+
 /** Everything about how a track moves across the lights, to compare and copy. */
 const wayOf = (effect: Effect) => {
   const pattern = seenPattern(effect);
@@ -233,6 +247,7 @@ function Panel({ step }: { step?: StepPlace }) {
               </div>
             )}
             {!step && !tracks.length && lights.length > 0 && <InScene lights={lights} />}
+            {!step && tracks.length > 0 && !taken.has("dimmer") && functions.has("dimmer") && lights.length > 0 && <Dark lights={lights} />}
             {lights.length > 0 && (
               <div className="bar add">
                 <span className="hint">Add a track for</span>
