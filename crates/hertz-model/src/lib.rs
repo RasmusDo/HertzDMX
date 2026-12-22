@@ -26,7 +26,7 @@ pub const MAX_UNIVERSE: u16 = 256;
 /// Raise this in every build that saves something new, even when old projects still open. An older
 /// Hertz would otherwise open the project, drop what it does not know and lose it on the next save.
 /// Each new version needs an upgrade step in `hertz-project`.
-pub const PROJECT_VERSION: u32 = 2;
+pub const PROJECT_VERSION: u32 = 3;
 
 pub type FixtureId = u32;
 pub type Universe = [u8; UNIVERSE_SIZE as usize];
