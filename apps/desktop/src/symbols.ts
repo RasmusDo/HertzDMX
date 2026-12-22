@@ -154,18 +154,21 @@ function ring(context: Context, count: number, distance: number, radius: number)
   }
 }
 
-export function drawBody(context: Context, symbol: Symbol, look: Look, selected: boolean, x: number, y: number, scale: number) {
-  const edge = selected ? "#ffffff" : EDGE;
+/** With an accent, the light is marked as selected in that color. */
+export function drawBody(context: Context, symbol: Symbol, look: Look, accent: string | null, x: number, y: number, scale: number) {
+  const edge = accent ? "#ffffff" : EDGE;
   const [width, height] = extent(symbol).map((half) => half * scale) as [number, number];
   context.save();
   context.translate(x, y);
-  if (selected) {
+  if (accent) {
     context.beginPath();
     context.roundRect(-width - 5, -height - 5, width * 2 + 10, height * 2 + 10, 6);
-    context.fillStyle = "rgb(106 168 255 / 0.28)";
+    context.fillStyle = accent;
+    context.globalAlpha = 0.28;
     context.fill();
+    context.globalAlpha = 1;
     context.lineWidth = 2;
-    context.strokeStyle = "#6aa8ff";
+    context.strokeStyle = accent;
     context.stroke();
   }
   context.lineWidth = Math.max(1, scale * 0.02);

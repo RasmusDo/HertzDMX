@@ -1,5 +1,6 @@
 import { AudioLines, Cable, CirclePlus, Clapperboard, Eraser, EyeOff, Grid3x3, Keyboard, LayoutDashboard, Lightbulb, type LucideIcon, Moon, OctagonX, Redo2, Save, SlidersVertical, Sparkles, Undo2, Waves } from "lucide-react";
 import { useEffect, useState } from "react";
+import { AccentDialog } from "./AccentDialog";
 import { AboutDialog } from "./AboutDialog";
 import { BackupsDialog, RecoveryDialog } from "./Backups";
 import { ContextMenu } from "./ContextMenu";
@@ -78,12 +79,12 @@ function Tool({ icon: Icon, label, onClick, disabled, pressed, title }: {
 }) {
   return (
     <button className="tool" disabled={disabled} aria-pressed={pressed} title={title} onClick={onClick}>
-      <Icon size={15} />{label}
+      <Icon size={18} />{label}
     </button>
   );
 }
 
-function TopBar({ onOutputs, onDj, onBackups, onAbout, onLayouts }: { onOutputs: () => void; onDj: () => void; onBackups: () => void; onAbout: () => void; onLayouts: () => void }) {
+function TopBar({ onOutputs, onDj, onBackups, onAccent, onAbout, onLayouts }: { onOutputs: () => void; onDj: () => void; onBackups: () => void; onAccent: () => void; onAbout: () => void; onLayouts: () => void }) {
   const show = useApp((s) => s.show);
   const path = useApp((s) => s.path);
   const selection = useApp((s) => s.selection);
@@ -99,6 +100,7 @@ function TopBar({ onOutputs, onDj, onBackups, onAbout, onLayouts }: { onOutputs:
           { label: "Restore a backup", run: onBackups },
           { label: "DMX output settings", run: onOutputs },
           { label: "DJ sync settings", run: onDj },
+          { label: "Accent color", run: onAccent },
         ]} />
         <Menu label="Edit" items={[
           { label: "Undo", shortcut: `${MOD}Z`, disabled: !show?.canUndo, run: () => send({ type: "undo" }) },
@@ -143,9 +145,11 @@ function Live({ show, onDj }: { show: Snapshot; onDj: () => void }) {
           onChange={(e) => send({ type: "setGrandMaster", value: e.target.valueAsNumber })} />
         <output>{Math.round(show.grandMaster * 100)}%</output>
       </label>
-      <LaserSwitch className="tool" size={15} />
-      <Tool icon={Moon} label="Blackout" pressed={show.blackout} onClick={() => send({ type: "setBlackout", on: !show.blackout })} />
-      <Tool icon={OctagonX} label="Stop all" title="Stops every running scene and timeline, and turns lasers off" onClick={() => send({ type: "stopAll" })} />
+      <div className="joined">
+        <LaserSwitch className="tool" size={18} />
+        <Tool icon={Moon} label="Blackout" pressed={show.blackout} onClick={() => send({ type: "setBlackout", on: !show.blackout })} />
+        <Tool icon={OctagonX} label="Stop all" title="Stops every running scene and timeline, and turns lasers off" onClick={() => send({ type: "stopAll" })} />
+      </div>
     </div>
   );
 }
@@ -158,29 +162,34 @@ function Toolbar({ onOutputs }: { onOutputs: () => void }) {
   const highlighting = show.highlight.length > 0;
   return (
     <div className="toolbar">
-      <Tool icon={Save} label="Save" onClick={() => void saveProject()} />
-      <Tool icon={Undo2} label="Undo" disabled={!show.canUndo} onClick={() => send({ type: "undo" })} />
-      <Tool icon={Redo2} label="Redo" disabled={!show.canRedo} onClick={() => send({ type: "redo" })} />
-      <hr />
-      <Tool icon={Eraser} label="Clear" title="Clears the programmer at once" disabled={isProgrammerEmpty(show)} onClick={() => send({ type: "clearProgrammer" })} />
-      <Tool icon={Waves} label="Fade out" disabled={isProgrammerEmpty(show)}
-        title={`Clears the ${selection.length ? "selected lights" : "programmer"} over ${SNEAK_MS / 1000} seconds`}
-        onClick={fadeOutProgrammer} />
-      <Tool icon={EyeOff} label="Blind" pressed={show.blind} title="Lets you build a look without showing it on the lights"
-        onClick={() => send({ type: "setBlind", on: !show.blind })} />
-      <Tool icon={Lightbulb} label="Highlight" pressed={highlighting} disabled={!highlighting && !selection.length}
-        title="Shows the selected lights at full white, without changing the show"
-        onClick={() => send({ type: "setHighlight", fixtures: highlighting ? [] : selection })} />
-      <Tool icon={CirclePlus} label="Quick scene" title="Stores the programmer as a new scene" disabled={isProgrammerEmpty(show)}
-        onClick={() => { saveAsScene(); showPanel("scene"); }} />
-      <hr />
-      {layoutsOf(tab).map((name) => {
-        const [icon, title] = LAYOUT_TOOLS[name];
-        return <Tool key={name} icon={icon} label={name} title={title} onClick={() => applyLayout(name)} />;
-      })}
-      <hr />
-      <Tool icon={Sparkles} label="Autoscript" title="Makes scenes and effects from your lights and where they stand on the stage" onClick={() => showPanel("autoscript")} />
-      <Tool icon={Cable} label="DMX output" onClick={onOutputs} />
+      <div className="joined" role="group" aria-label="Project">
+        <Tool icon={Save} label="Save" onClick={() => void saveProject()} />
+        <Tool icon={Undo2} label="Undo" disabled={!show.canUndo} onClick={() => send({ type: "undo" })} />
+        <Tool icon={Redo2} label="Redo" disabled={!show.canRedo} onClick={() => send({ type: "redo" })} />
+      </div>
+      <div className="joined" role="group" aria-label="Programmer">
+        <Tool icon={Eraser} label="Clear" title="Clears the programmer at once" disabled={isProgrammerEmpty(show)} onClick={() => send({ type: "clearProgrammer" })} />
+        <Tool icon={Waves} label="Fade out" disabled={isProgrammerEmpty(show)}
+          title={`Clears the ${selection.length ? "selected lights" : "programmer"} over ${SNEAK_MS / 1000} seconds`}
+          onClick={fadeOutProgrammer} />
+        <Tool icon={EyeOff} label="Blind" pressed={show.blind} title="Lets you build a look without showing it on the lights"
+          onClick={() => send({ type: "setBlind", on: !show.blind })} />
+        <Tool icon={Lightbulb} label="Highlight" pressed={highlighting} disabled={!highlighting && !selection.length}
+          title="Shows the selected lights at full white, without changing the show"
+          onClick={() => send({ type: "setHighlight", fixtures: highlighting ? [] : selection })} />
+        <Tool icon={CirclePlus} label="Quick scene" title="Stores the programmer as a new scene" disabled={isProgrammerEmpty(show)}
+          onClick={() => { saveAsScene(); showPanel("scene"); }} />
+      </div>
+      <div className="joined" role="group" aria-label="Layouts">
+        {layoutsOf(tab).map((name) => {
+          const [icon, title] = LAYOUT_TOOLS[name];
+          return <Tool key={name} icon={icon} label={name} title={title} onClick={() => applyLayout(name)} />;
+        })}
+      </div>
+      <div className="joined" role="group" aria-label="Tools">
+        <Tool icon={Sparkles} label="Autoscript" title="Makes scenes and effects from your lights and where they stand on the stage" onClick={() => showPanel("autoscript")} />
+        <Tool icon={Cable} label="DMX output" onClick={onOutputs} />
+      </div>
     </div>
   );
 }
@@ -239,6 +248,7 @@ export function App() {
   useShortcuts();
   useEffect(forwardKeys, []);
   const [outputsOpen, setOutputsOpen] = useState(false);
+  const [accentOpen, setAccentOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [backupsOpen, setBackupsOpen] = useState(false);
   const [layoutsOpen, setLayoutsOpen] = useState(false);
@@ -248,7 +258,7 @@ export function App() {
   const tab = useTab((s) => s.tab);
   return (
     <div className="app">
-      <TopBar onOutputs={openOutputs} onDj={openDj} onBackups={() => setBackupsOpen(true)} onAbout={() => setAboutOpen(true)} onLayouts={() => setLayoutsOpen(true)} />
+      <TopBar onOutputs={openOutputs} onDj={openDj} onBackups={() => setBackupsOpen(true)} onAccent={() => setAccentOpen(true)} onAbout={() => setAboutOpen(true)} onLayouts={() => setLayoutsOpen(true)} />
       {tab !== "touch" && <Toolbar onOutputs={openOutputs} />}
       <ErrorBar />
       {tab === "touch" ? <Touch /> : <Workspace key={tab} tab={tab} />}
@@ -259,6 +269,7 @@ export function App() {
       <RecoveryDialog />
       {backupsOpen && <BackupsDialog onClose={() => setBackupsOpen(false)} />}
       {layoutsOpen && <LayoutsDialog onClose={() => setLayoutsOpen(false)} />}
+      {accentOpen && <AccentDialog onClose={() => setAccentOpen(false)} />}
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
       {djOpen && <DjDialog onClose={() => setDjOpen(false)} />}
       {outputsOpen && <OutputDialog onClose={() => setOutputsOpen(false)} />}

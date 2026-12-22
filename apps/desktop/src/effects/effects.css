@@ -56,17 +56,12 @@
 .settings .check { height: auto; font-weight: 400; }
 .settings section { display: grid; gap: 8px; padding: 10px; background: var(--header); border: 1px solid var(--line); border-radius: 6px; }
 .settings .bar { gap: 6px; }
-.slide input[type="range"] { flex: 1; min-width: 60px; padding: 0; accent-color: var(--accent); }
+.slide input[type="range"] { flex: 1; min-width: 60px; padding: 0; }
 .fields { display: grid; grid-template-columns: auto auto 1fr; gap: 6px 8px; align-items: center; justify-content: start; }
 .settings .fields:has(.time) { grid-template-columns: auto 1fr; }
-.choice { display: inline-flex; }
-.choice button { display: grid; place-items: center; min-width: 32px; min-height: 28px; padding: 3px 6px; border-radius: 0; margin-left: -1px; }
-.choice button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
-.choice button:last-child { border-radius: 0 4px 4px 0; }
-.choice [aria-pressed="true"] { position: relative; }
+.choice button { display: grid; place-items: center; min-width: 34px; min-height: 28px; padding: 3px 8px; }
 
 .lights { display: grid; gap: 8px; padding: 10px; background: var(--header); border: 1px solid var(--line); border-radius: 6px; }
-.editor .menu > button { background: var(--raised); border-color: var(--edge); padding: 4px 10px; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; max-height: 120px; overflow-y: auto; }
 .chips button { padding: 2px 8px; }
 .chips b { margin-right: 6px; }

@@ -316,11 +316,13 @@ function Editor({ timeline, project }: { timeline: Timeline; project: Project })
           { label: "Sound settings", run: () => setSoundOpen(true) },
           { label: "Delete timeline", danger: true, run: () => send({ type: "deleteTimeline", timeline: id }) },
         ]} />
-        <button aria-label="Go to the start" title="Go to the start" onClick={toStart}><SkipBack size={13} /></button>
-        <button className="primary" title="Space" disabled={!timeline.clips.length} onClick={playOrPause}>
-          {state === "playing" ? <Pause size={13} /> : <Play size={13} />} {state === "playing" ? "Pause" : "Play"}
-        </button>
-        <button disabled={state === "stopped"} title="Fades the lights out" onClick={() => send({ type: "stopTimeline" })}><Square size={13} /> Stop</button>
+        <div className="joined">
+          <button aria-label="Go to the start" title="Go to the start" onClick={toStart}><SkipBack size={13} /></button>
+          <button className="primary" title="Space" disabled={!timeline.clips.length} onClick={playOrPause}>
+            {state === "playing" ? <Pause size={13} /> : <Play size={13} />} {state === "playing" ? "Pause" : "Play"}
+          </button>
+          <button disabled={state === "stopped"} title="Fades the lights out" onClick={() => send({ type: "stopTimeline" })}><Square size={13} /> Stop</button>
+        </div>
         <Position timeline={timeline} cursor={cursor} />
         <select aria-label="Add a scene" value="" disabled={!project.scenes.length} title="Adds a scene at the playhead. Scenes can also be dragged here from the scene list."
           onChange={(e) => addScene(Number(e.target.value))}>
