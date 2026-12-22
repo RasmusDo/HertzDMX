@@ -1,3 +1,4 @@
+import { PictureInPicture2 } from "lucide-react";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { choiceAt, controlsOf } from "./attributes";
 import { arrange, ARRANGEMENTS, pick, PICKS } from "./arrange";
@@ -7,6 +8,7 @@ import { lightMenu } from "./lightMenu";
 import { Menu } from "./Menu";
 import { select, send, useApp } from "./store";
 import { drawBeam, drawBody, extent, type Look, symbolOf } from "./symbols";
+import { isStageWindow, openStageWindow } from "./windows";
 import type { Fixture, FixtureProfile, LiveFixture } from "./types";
 
 interface View { scale: number; x: number; y: number }
@@ -271,6 +273,7 @@ export function StageView({ touch = false }: { touch?: boolean }) {
         <Helpers touch={touch} />
         <Groups touch={touch} />
         <button title="Zooms so that every light is in view" onClick={reset}>Fit</button>
+        {!isStageWindow && <button title="Opens the stage view in its own window, for example for a second screen" onClick={openStageWindow}><PictureInPicture2 size={13} /> Own window</button>}
       </div>
     </div>
   );

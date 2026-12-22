@@ -5,6 +5,7 @@ import { BackupsDialog, RecoveryDialog } from "./Backups";
 import { ContextMenu } from "./ContextMenu";
 import { STATES } from "./dj";
 import { DjDialog } from "./DjDialog";
+import { ErrorBar } from "./ErrorBar";
 import { forwardKeys, stopLearning } from "./keys";
 import { LaserSwitch } from "./LaserSwitch";
 import { Menu } from "./Menu";
@@ -15,6 +16,7 @@ import { attempt, fadeOutProgrammer, fileName, isProgrammerEmpty, newProject, op
 import { Touch } from "./Touch";
 import type { Snapshot } from "./types";
 import { LayoutsDialog } from "./LayoutsDialog";
+import { openStageWindow } from "./windows";
 import { applyLayout, LAYOUTS, type LayoutName, layoutsOf, openLayout, openTab, ownLayouts, PANELS, type PanelId, showPanel, TABS, useTab, Workspace } from "./workspace";
 
 const selectAll = () => select(useApp.getState().show?.project.fixtures.map((f) => f.id) ?? []);
@@ -109,7 +111,10 @@ function TopBar({ onOutputs, onDj, onBackups, onAbout, onLayouts }: { onOutputs:
           ...Object.keys(ownLayouts()).map((name) => ({ label: name, run: () => void attempt(async () => openLayout(name)) })),
           { label: "Save or delete layouts", disabled: tab === "touch", run: onLayouts },
         ]} />
-        <Menu label="Window" items={(Object.keys(PANELS) as PanelId[]).map((id) => ({ label: PANELS[id], run: () => showPanel(id) }))} />
+        <Menu label="Window" items={[
+          ...(Object.keys(PANELS) as PanelId[]).map((id) => ({ label: PANELS[id], run: () => showPanel(id) })),
+          { label: "Stageview in its own window", run: openStageWindow },
+        ]} />
         <Menu label="Help" items={[{ label: "About Hertz", run: onAbout }]} />
         <span className="project-name">{fileName(path)}{show?.unsaved && " (unsaved)"}</span>
       </div>
@@ -239,18 +244,12 @@ export function App() {
   const [djOpen, setDjOpen] = useState(false);
   const openOutputs = () => setOutputsOpen(true);
   const openDj = () => setDjOpen(true);
-  const error = useApp((s) => s.error);
   const tab = useTab((s) => s.tab);
   return (
     <div className="app">
       <TopBar onOutputs={openOutputs} onDj={openDj} onBackups={() => setBackupsOpen(true)} onAbout={() => setAboutOpen(true)} onLayouts={() => setLayoutsOpen(true)} />
       {tab !== "touch" && <Toolbar onOutputs={openOutputs} />}
-      {error && (
-        <div className="error" role="alert">
-          {error}
-          <button onClick={() => useApp.setState({ error: null })}>Dismiss</button>
-        </div>
-      )}
+      <ErrorBar />
       {tab === "touch" ? <Touch /> : <Workspace key={tab} tab={tab} />}
       <SavedScene />
       <StatusBar onOutputs={openOutputs} />
