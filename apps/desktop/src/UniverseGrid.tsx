@@ -8,6 +8,7 @@ export function UniverseGrid() {
   const [universe, setUniverse] = useState(1);
   const show = useApp((s) => s.show);
   const selection = useApp((s) => s.selection);
+  const planned = useApp((s) => s.planned);
   const data = useApp((s) => s.live?.universes[universe]);
 
   const owners = useMemo(() => {
@@ -26,6 +27,8 @@ export function UniverseGrid() {
   const length = show?.project.profiles.find((p) => p.id === dragged?.profileId)?.modes[dragged?.mode ?? 0]?.channels.length ?? 0;
   const target = drag && dragged && drag.from !== drag.to
     ? Math.min(513 - length, Math.max(1, dragged.address + drag.to - drag.from)) : null;
+  const marked = useMemo(() => new Set(planned.filter((p) => p.universe === universe)
+    .flatMap((p) => Array.from({ length: p.channels }, (_, i) => p.address - 1 + i))), [planned, universe]);
   useEffect(() => {
     if (!drag) return;
     const drop = () => {
@@ -59,7 +62,7 @@ export function UniverseGrid() {
           return (
             <div key={i} className={`${state} ${start ? "start" : ""}`} style={{ "--level": `${value / 2.55}%` } as CSSProperties}
               title={ids.map((id) => show?.project.fixtures.find((f) => f.id === id)?.name).join(", ") || undefined}
-              data-target={target !== null && i + 1 >= target && i + 1 < target + length ? "" : undefined}
+              data-target={(target === null ? marked.has(i) : i + 1 >= target && i + 1 < target + length) ? "" : undefined}
               onPointerDown={(e) => {
                 if (e.button !== 0) return;
                 select(ids);

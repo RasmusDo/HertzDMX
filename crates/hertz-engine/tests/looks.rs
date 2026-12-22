@@ -738,3 +738,33 @@ fn values_can_differ_between_lights_in_one_change() {
     stage.send(json!({ "type": "undo" }));
     assert_eq!(stage.dmx(), [0, 0, 0]);
 }
+
+#[test]
+fn a_plan_shows_where_lights_go_without_moving_them() {
+    let stage = Stage::new(&["rgb", "dimmer"]);
+    let project = stage.show.project();
+    let plan = |command: Value| {
+        let command = serde_json::from_value(command).unwrap();
+        hertz_engine::plan(project.clone(), command).map(|lights| {
+            let place = |l: &hertz_engine::Planned| (l.id, l.universe, l.address, l.clash);
+            lights.iter().map(place).collect::<Vec<_>>()
+        })
+    };
+    let add = |address: Value| {
+        json!({
+            "type": "patch", "profile": project.profiles[0], "mode": 0, "name": "", "count": 2,
+            "universe": 1, "address": address, "gap": 1,
+        })
+    };
+    let expected = [(3, 1, 5, false), (4, 1, 9, false)];
+    assert_eq!(plan(add(Value::Null)).unwrap(), expected);
+    let expected = [(3, 1, 1, true), (4, 1, 5, false)];
+    assert_eq!(plan(add(json!(1))).unwrap(), expected);
+    assert!(plan(add(json!(510))).is_err());
+    let move_up = json!({
+        "type": "readdressAll", "fixtures": [2, 1], "universe": 2, "address": 1,
+    });
+    let expected = [(1, 2, 2, false), (2, 2, 1, false)];
+    assert_eq!(plan(move_up).unwrap(), expected);
+    assert!(plan(json!({ "type": "undo" })).is_err());
+}

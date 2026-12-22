@@ -329,6 +329,17 @@ export interface ArtNetConfig {
   portAddress: number;
 }
 
+/** Where a light would end up. */
+export interface Planned {
+  id: number;
+  name: string;
+  universe: number;
+  address: number;
+  channels: number;
+  /** Shares channels with another light. */
+  clash: boolean;
+}
+
 /** Where a row of lights goes. */
 export interface Place {
   universe: number;

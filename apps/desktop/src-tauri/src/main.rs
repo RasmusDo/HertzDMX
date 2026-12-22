@@ -5,7 +5,7 @@ mod fixtures;
 mod projects;
 
 use hertz_control::Controls;
-use hertz_engine::{Command, Engine, Event, Snapshot};
+use hertz_engine::{Command, Engine, Event, Planned, Snapshot};
 use hertz_model::{DmxOutput, EffectTemplate, Project};
 use hertz_output::{ArtNetConfig, ArtNetOutput};
 use serde::{de::DeserializeOwned, Serialize};
@@ -40,6 +40,11 @@ impl<'a> Update<'a> {
 fn snapshot(engine: State<Engine>) -> Result<serde_json::Value, String> {
     let show = engine.snapshot()?;
     serde_json::to_value(Update::since(None, &show)).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn plan(engine: State<Engine>, command: Command) -> Result<Vec<Planned>, String> {
+    hertz_engine::plan(engine.project()?, command)
 }
 
 #[tauri::command]
@@ -158,6 +163,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             apply,
             snapshot,
+            plan,
             effect_templates,
             projects::project_status,
             projects::new_project,

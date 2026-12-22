@@ -10,7 +10,7 @@ mod runtime;
 mod show;
 
 pub use clock::LiveBeat;
-pub use patch::Place;
+pub use patch::{plan, Place, Planned};
 pub use playback::{LiveScene, Phase};
 pub use runtime::{Engine, Event, LiveFrame, OutputStatus};
 pub use show::{Command, LiveFixture, Rendered, Show, Snapshot};

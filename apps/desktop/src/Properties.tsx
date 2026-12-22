@@ -1,8 +1,9 @@
 import { type FormEvent, useState } from "react";
 import { controlsOf } from "./attributes";
 import { FolderField, TextField } from "./fields";
+import { Plan } from "./Plan";
 import { send, useApp } from "./store";
-import type { Fixture, Orientation } from "./types";
+import type { Command, Fixture, Orientation } from "./types";
 
 function Readdress({ fixtures }: { fixtures: Fixture[] }) {
   const first = fixtures[0]!;
@@ -11,9 +12,11 @@ function Readdress({ fixtures }: { fixtures: Fixture[] }) {
   const [gap, setGap] = useState(0);
   const [overflow, setOverflow] = useState(false);
   const several = fixtures.length > 1;
+  const command: Command = { type: "readdressAll", fixtures: fixtures.map((f) => f.id), universe, address, gap, overflow };
+  const changed = universe !== first.universe || address !== first.address || gap > 0 || overflow;
   const apply = (event: FormEvent) => {
     event.preventDefault();
-    send({ type: "readdressAll", fixtures: fixtures.map((f) => f.id), universe, address, gap, overflow });
+    send(command);
   };
   return (
     <form className="add" onSubmit={apply}>
@@ -36,6 +39,7 @@ function Readdress({ fixtures }: { fixtures: Fixture[] }) {
           <input type="checkbox" checked={overflow} onChange={(e) => setOverflow(e.target.checked)} />Continue in next universe
         </label>
       )}
+      <Plan command={changed && universe && address ? command : null} />
       <button className={several ? "wide" : ""} title={several ? "In the order you picked the lights" : undefined}
         disabled={!several && universe === first.universe && address === first.address}>{several ? "Readdress" : "Move"}</button>
     </form>

@@ -829,7 +829,7 @@ impl State {
         }
     }
 
-    fn edit(&mut self, command: Command) -> Result<(), String> {
+    pub fn edit(&mut self, command: Command) -> Result<(), String> {
         match command {
             Command::Patch {
                 profile,

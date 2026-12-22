@@ -4,7 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { createQueue } from "./queue";
-import type { Backup, ControlStatus, EffectTemplate, LiveFrame, ShowUpdate, Snapshot } from "./types";
+import type { Backup, ControlStatus, EffectTemplate, LiveFrame, Planned, ShowUpdate, Snapshot } from "./types";
 
 interface AppState {
   show: Snapshot | null;
@@ -15,6 +15,8 @@ interface AppState {
   selection: number[];
   /** The scene open in the Scene panel. */
   scene: number | null;
+  /** Lights about to be added or moved, for the universe panel. */
+  planned: Planned[];
   path: string | null;
   /** Unsaved work from before Hertz last closed, until the user has decided about it. */
   recovered: Backup | null;
@@ -22,7 +24,7 @@ interface AppState {
 }
 
 export const useApp = create<AppState>(() => ({
-  show: null, live: null, templates: [], controls: null, selection: [], scene: null, path: null, recovered: null, error: null,
+  show: null, live: null, templates: [], controls: null, selection: [], scene: null, planned: [], path: null, recovered: null, error: null,
 }));
 
 const set = useApp.setState;

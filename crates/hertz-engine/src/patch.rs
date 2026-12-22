@@ -1,8 +1,10 @@
 //! Adding lights and changing how they are patched.
 
-use crate::show::State;
-use hertz_model::{Fixture, FixtureId, FixtureProfile, Orientation, MAX_UNIVERSE, UNIVERSE_SIZE};
-use serde::Deserialize;
+use crate::show::{Command, State};
+use hertz_model::{
+    Fixture, FixtureId, FixtureProfile, Look, Orientation, Project, MAX_UNIVERSE, UNIVERSE_SIZE,
+};
+use serde::{Deserialize, Serialize};
 
 const MAX_BATCH: usize = 512;
 const STAGE_COLUMNS: u32 = 12;
@@ -21,6 +23,51 @@ pub struct Place {
     /// Goes on in the next universe when this one is full, instead of refusing.
     #[serde(default)]
     pub overflow: bool,
+}
+
+/// Where a light would end up.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Planned {
+    pub id: FixtureId,
+    pub name: String,
+    pub universe: u16,
+    pub address: u16,
+    pub channels: u16,
+    /// Shares channels with another light.
+    pub clash: bool,
+}
+
+/// What adding or readdressing lights would do, without doing it.
+pub fn plan(project: Project, command: Command) -> Result<Vec<Planned>, String> {
+    if !matches!(
+        command,
+        Command::Patch { .. } | Command::ReaddressAll { .. }
+    ) {
+        return Err("Only new lights and new addresses can be shown in advance.".into());
+    }
+    let before = project.fixtures.clone();
+    let mut state = State {
+        project,
+        programmer: Look::default(),
+    };
+    state.edit(command)?;
+    let clashes = state.project.conflicts();
+    let changed = state
+        .project
+        .fixtures
+        .iter()
+        .filter(|f| !before.contains(f));
+    Ok(changed
+        .map(|f| Planned {
+            id: f.id,
+            name: f.name.clone(),
+            universe: f.universe,
+            address: f.address,
+            channels: state.project.mode_of(f).map_or(1, |m| m.footprint()),
+            clash: clashes.contains(&f.id),
+        })
+        .collect())
 }
 
 impl State {

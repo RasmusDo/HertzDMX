@@ -108,7 +108,7 @@ td { font-variant-numeric: tabular-nums; }
 .cells .used, .cells .picked { background: linear-gradient(to top, #2f5d45 var(--level), #1c2a23 var(--level)); }
 .cells .picked { background: linear-gradient(to top, #2f62ad var(--level), #1d2f4d var(--level)); }
 .cells .clash { background: #5a2027; }
-.cells .used small, .cells .picked small, .cells .clash small { color: #c4c8ce; }
+.cells .used small, .cells .picked small, .cells .clash small, .cells [data-target] small { color: #c4c8ce; }
 .cells [data-target] { background: #8a6a1c; }
 .cells .start { border-left: 2px solid var(--quiet); }
 
@@ -235,6 +235,13 @@ label.bar { display: flex; }
 .patch-form .next { grid-column: span 4; }
 .add .check { display: flex; height: auto; }
 .add .check input { width: auto; }
+
+/* Always as tall, so that the fields above do not move while typing. */
+.plan { grid-column: 1 / -1; height: 60px; overflow-y: auto; }
+.plan p { margin: 0 0 2px; }
+.plan ul { list-style: none; margin: 0; padding: 0; color: var(--quiet); font-variant-numeric: tabular-nums; }
+.plan li { display: flex; justify-content: space-between; gap: 12px; padding: 1px 0; }
+.plan span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .backups { width: 460px; }
 .backups > div { display: grid; gap: 14px; }

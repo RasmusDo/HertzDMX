@@ -2,9 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import { Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
+import { Plan } from "./Plan";
 import { ShareSearch } from "./ShareSearch";
 import { send, showError } from "./store";
-import type { FixtureProfile, FixtureSummary, Imported } from "./types";
+import type { Command, FixtureProfile, FixtureSummary, Imported } from "./types";
 
 export const channels = (modes: FixtureSummary["modes"]) => {
   const counts = [...new Set(modes.map((m) => m.channels))].sort((a, b) => a - b);
@@ -103,20 +104,23 @@ function PatchForm({ fixture }: { fixture: FixtureSummary | null }) {
   const [gap, setGap] = useState(0);
   const [overflow, setOverflow] = useState(false);
 
-  const add = async (event: FormEvent) => {
+  const [profile, setProfile] = useState<FixtureProfile | null>(null);
+  // The form is made anew for every fixture, so this never holds the profile of another one.
+  useEffect(() => {
+    if (fixture) invoke<FixtureProfile>("library_profile", { id: fixture.id }).then(setProfile, showError);
+  }, [fixture]);
+  const command: Command | null = profile && count && universe
+    ? { type: "patch", profile, mode, name, count, universe, address: address ? Number(address) : null, gap, overflow } : null;
+
+  const add = (event: FormEvent) => {
     event.preventDefault();
-    if (!fixture) return;
-    try {
-      const profile = await invoke<FixtureProfile>("library_profile", { id: fixture.id });
-      send({ type: "patch", profile, mode, name, count, universe, address: address ? Number(address) : null, gap, overflow });
-      setAddress("");
-    } catch (error) {
-      showError(error);
-    }
+    if (!command) return;
+    send(command);
+    setAddress("");
   };
 
   return (
-    <form className="add patch-form" onSubmit={(e) => void add(e)}>
+    <form className="add patch-form" onSubmit={add}>
       <label className="half">
         Mode
         <select disabled={!fixture} value={mode} onChange={(e) => setMode(Number(e.target.value))}>
@@ -150,7 +154,8 @@ function PatchForm({ fixture }: { fixture: FixtureSummary | null }) {
           </label>
         </>
       )}
-      <button className="primary wide" disabled={!fixture}>Add to patch</button>
+      <button className="primary wide" disabled={!command}>Add to patch</button>
+      <Plan command={command} />
     </form>
   );
 }
