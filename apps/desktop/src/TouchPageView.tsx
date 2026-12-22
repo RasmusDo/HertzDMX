@@ -1,5 +1,6 @@
 import { type CSSProperties, useEffect, useRef } from "react";
 import { MappedTo, openMapMenu } from "./MapControl";
+import { stripes } from "./palettes";
 import { swatch } from "./Presets";
 import { StageView } from "./StageView";
 import { newGesture, send, useApp } from "./store";
@@ -61,6 +62,7 @@ function Press({ action, hold, name, tint }: { action: Action; hold: boolean; na
     const preset = action.type === "preset" && s.show?.project.presets.find((p) => p.id === action.preset);
     return preset ? swatch(preset) : undefined;
   });
+  const colours = useApp((s) => (action.type === "palette" ? s.show?.project.palettes.find((p) => p.id === action.palette)?.colours : undefined));
   const run = useApp((s) => (action.type === "scene" ? s.live?.scenes.find((r) => r.scene === action.scene && r.phase !== "fadeOut") : undefined));
   /** Lets go of a button that is held while the page closes. */
   const down = useRef(false);
@@ -89,7 +91,7 @@ function Press({ action, hold, name, tint }: { action: Action; hold: boolean; na
       onKeyDown={early ? (e) => { if (isKey(e.key) && !e.repeat) { if (hold) press(); else perform(action, 1, 0); } } : undefined}
       onKeyUp={hold ? (e) => { if (isKey(e.key)) letGo(); } : undefined}
       onClick={early ? undefined : () => perform(action, on ? 0 : 1, 0)}>
-      {name}{run && <i style={{ width: `${run.progress * 100}%` }} />}
+      {name}{colours && <b className="stripes" style={{ background: stripes(colours) }} />}{run && <i style={{ width: `${run.progress * 100}%` }} />}
     </button>
   );
 }

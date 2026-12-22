@@ -185,7 +185,7 @@ export interface Pattern {
   repeat: number;
 }
 
-/** Colors to use in effects. An effect copies them. */
+/** Colors to use in effects, which copy them, or for all scenes while the palette is on. */
 export interface Palette {
   /** 0 creates a new palette. */
   id: number;
@@ -259,6 +259,8 @@ export interface SceneSettings {
   speedMaster: number | null;
   restartEffects: boolean;
   folder: string;
+  /** The colors that a palette replaces, the main one first. Found in the scene without it, and none keeps its own colors. */
+  colours?: [number, number, number][] | null;
 }
 
 export interface StepTiming {
@@ -500,6 +502,10 @@ export interface Snapshot {
   programmerPresets: PresetUse[];
   programmerEffects: Effect[];
   blind: boolean;
+  /** The palette that is on. */
+  palette: number | null;
+  /** What it does to the colors of each scene, as pairs of the old and the new one. */
+  swaps: Record<string, [[number, number, number], [number, number, number]][]>;
   groupMasters: Record<string, number>;
   /** Masters held at a value. 0 is the grand master. */
   heldMasters: Record<string, number>;
@@ -533,6 +539,8 @@ export type Action =
   | { type: "scene" | "nextStep" | "pauseScene" | "sceneLevel"; scene: number }
   | { type: "timeline"; timeline: number }
   | { type: "groupMaster" | "speed" | "tapTempo" | "syncBeat" | "doubleTempo" | "halfTempo"; master: number }
+  /** 0 for the own colors of the scenes. */
+  | { type: "palette"; palette: number }
   | { type: "layer"; layer: number };
 
 export interface Mapping {
@@ -696,7 +704,7 @@ export type Command =
   | { type: "setControls"; controls: ControlMap }
   | { type: "undo" }
   | { type: "redo" }
-  | { type: "savePalette"; palette: Palette }
+  | { type: "savePalette"; palette: Palette; gesture?: number }
   | { type: "deletePalette"; palette: number }
   | { type: "saveTouchPage"; page: TouchPage; gesture?: number }
   | { type: "deleteTouchPage"; page: number }
@@ -754,6 +762,8 @@ export type Command =
   | { type: "holdValues"; key: number; fixtures: number[]; values: Values }
   | { type: "releaseValues"; key: number }
   | { type: "setBlind"; on: boolean }
+  /** null gives scenes their own colors back. */
+  | { type: "usePalette"; palette: number | null }
   | { type: "setGroupMaster"; master: number; value: number }
   | { type: "holdMaster"; master?: number; value: number | null }
   | { type: "setSpeed"; master?: number; value: number }

@@ -105,6 +105,7 @@ pub fn in_show(project: &Project) -> Vec<Made> {
             name: settings.name.clone(),
             folder: settings.folder.clone(),
             energy: Some(*energy),
+            function: None,
         })
     });
     made.collect()

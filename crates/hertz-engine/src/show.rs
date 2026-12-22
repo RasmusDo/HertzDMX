@@ -1,10 +1,13 @@
 use crate::clock::{Clocks, LiveBeat, Origin, Passed};
 use crate::edit::{put, NewLane, NewLooks, ScenePlace};
-use crate::effects::{cycles, places, Casts, Masters};
+use crate::effects::{cycles, places, Casts, Known, Masters};
 use crate::lasers::LaserSlots;
-use crate::layers::{blend, cover, mark, render_look, EffectKey, Frame, Layer, Source, Sources};
+use crate::layers::{
+    blend, cover, mark, render_look, EffectKey, Frame, Layer, Rgb, Source, Sources,
+};
 use crate::patch::Place;
 use crate::playback::{LiveScene, Player, Reach};
+use crate::recolour::Recolour;
 use crate::timeline::{LiveTimeline, Timelines};
 use crate::trial::Trial;
 use hertz_model::{
@@ -163,6 +166,8 @@ pub enum Command {
     },
     SavePalette {
         palette: Palette,
+        #[serde(default)]
+        gesture: Option<u64>,
     },
     DeletePalette {
         palette: PaletteId,
@@ -436,6 +441,10 @@ pub enum Command {
     SetBlind {
         on: bool,
     },
+    /// Shows the scenes in the colours of a palette, or in their own ones without it.
+    UsePalette {
+        palette: Option<PaletteId>,
+    },
     SetGroupMaster {
         master: MasterId,
         value: f32,
@@ -496,6 +505,10 @@ pub struct Snapshot {
     pub programmer_presets: Vec<PresetUse>,
     pub programmer_effects: Vec<Effect>,
     pub blind: bool,
+    /// The palette that is on.
+    pub palette: Option<PaletteId>,
+    /// What it does to the colours of each scene, as pairs of the old and the new one.
+    pub swaps: BTreeMap<SceneId, Vec<(Rgb, Rgb)>>,
     pub group_masters: BTreeMap<MasterId, f32>,
     /// Masters held at a value. 0 is the grand master.
     pub held_masters: BTreeMap<MasterId, f32>,
@@ -595,6 +608,8 @@ pub struct Show {
     /// Values held by flash buttons, the latest last.
     held_values: Vec<(u64, BTreeSet<FixtureId>, Values)>,
     blind: bool,
+    /// Only while a palette is on.
+    recolour: Option<Recolour>,
     group_masters: BTreeMap<MasterId, f32>,
     held_masters: BTreeMap<MasterId, f32>,
 }
@@ -635,6 +650,7 @@ impl Show {
             fades: Vec::new(),
             held_values: Vec::new(),
             blind: false,
+            recolour: None,
             group_masters: BTreeMap::new(),
             held_masters: BTreeMap::new(),
         }
@@ -658,8 +674,13 @@ impl Show {
         self.player.advance(&self.state.project, &self.clocks, ms);
         self.timelines.advance(&self.state.project, ms);
         let (project, clocks) = (&self.state.project, &self.clocks);
+        let recolour = self.recolour.as_ref();
+        let known = Known {
+            project,
+            casts: &self.casts,
+        };
         self.player
-            .end_covered(|scene| reach_of_scene(project, &self.casts, clocks, scene));
+            .end_covered(|scene| reach_of_scene(known, clocks, recolour, scene));
         let beats_per_ms = self.clocks.pace(MAIN_MASTER);
         self.fades.retain_mut(|fade| {
             fade.passed.add(ms, beats_per_ms);
@@ -695,6 +716,14 @@ impl Show {
             programmer_presets: self.state.programmer.presets.clone(),
             programmer_effects: self.state.programmer.effects.clone(),
             blind: self.blind,
+            palette: self.recolour.as_ref().map(|r| r.palette().id),
+            swaps: self
+                .recolour
+                .iter()
+                .flat_map(Recolour::scenes)
+                .filter(|(_, swaps)| !swaps.pairs().is_empty())
+                .map(|(scene, swaps)| (scene, swaps.pairs().to_vec()))
+                .collect(),
             group_masters: self
                 .group_masters()
                 .map(|(master, ..)| (master, self.group_masters.get(&master)))
@@ -779,10 +808,14 @@ impl Show {
                 if self.blind {
                     // Nothing changes on stage.
                     let mut next = self.state.clone();
+                    let recolour = self.recolour.as_ref();
                     next.let_go(&reach_of_scene(
-                        &next.project,
-                        &Casts::default(),
+                        Known {
+                            project: &next.project,
+                            casts: &self.casts,
+                        },
                         &self.clocks,
+                        recolour,
                         scene,
                     ));
                     self.remember(next, None);
@@ -841,6 +874,7 @@ impl Show {
                 self.origins.insert((None, effect), self.clocks.start());
             }
             Command::SetBlind { on } => self.blind = on,
+            Command::UsePalette { palette } => self.use_palette(palette)?,
             Command::SetGroupMaster { master, value } => {
                 self.check_group_master(master)?;
                 self.group_masters.insert(master, value.clamp(0.0, 1.0));
@@ -879,6 +913,7 @@ impl Show {
             | Command::SaveEffect { gesture, .. }
             | Command::SaveClips { gesture, .. }
             | Command::SaveTouchPage { gesture, .. }
+            | Command::SavePalette { gesture, .. }
             | Command::SetSize { gesture, .. } => *gesture,
             _ => None,
         };
@@ -925,10 +960,14 @@ impl Show {
             return self.player.go(project, &self.clocks, id, step);
         }
         let mut next = self.state.clone();
-        next.let_go(&reach_of_scene(
+        let known = Known {
             project,
-            &Casts::default(),
+            casts: &self.casts,
+        };
+        next.let_go(&reach_of_scene(
+            known,
             &self.clocks,
+            self.recolour.as_ref(),
             id,
         ));
         if self.blind || next.programmer == self.state.programmer {
@@ -985,6 +1024,7 @@ impl Show {
     /// Lets everything that runs keep up with a changed project or programmer.
     /// Effects that are new in the programmer start at `start`, or join the ones that repeat.
     fn follow_state(&mut self, start: Origin) {
+        self.set_palette(self.recolour.as_ref().map(|r| r.palette().id));
         let State {
             project,
             programmer,
@@ -1069,6 +1109,26 @@ impl Show {
         }
         self.gesture = None;
         Ok(())
+    }
+
+    fn use_palette(&mut self, palette: Option<PaletteId>) -> Result<(), String> {
+        let known = |id| self.state.project.palettes.iter().any(|p| p.id == id);
+        if palette.is_some_and(|id| !known(id)) {
+            return Err("That palette is no longer in the project.".into());
+        }
+        let (on_stage, before) = (self.compose(true).0, self.compose(false).0);
+        self.set_palette(palette);
+        self.fade_from(on_stage, &before, self.state.project.preset_fade);
+        Ok(())
+    }
+
+    /// Also needed after an edit, because the scenes or the palette may have other colours then.
+    fn set_palette(&mut self, palette: Option<PaletteId>) {
+        let project = &self.state.project;
+        let palette = palette.and_then(|id| project.palettes.iter().find(|p| p.id == id));
+        let old = self.recolour.take();
+        self.recolour =
+            palette.map(|palette| Recolour::new(project, palette, || resting(project), old));
     }
 
     fn sync_beat(&mut self, master: MasterId) -> Result<(), String> {
@@ -1173,43 +1233,28 @@ impl Show {
         } = &self.state;
         let mut frame = resting(project);
         let mut sources = Sources::new();
-        let clocks = &self.clocks;
+        let (clocks, recolour) = (&self.clocks, self.recolour.as_ref());
+        let known = Known {
+            project,
+            casts: &self.casts,
+        };
         let mut next = 0;
         for (started, timeline) in self.timelines.running() {
             let earlier = next..started;
-            self.player.render(
-                &mut frame,
-                &mut sources,
-                project,
-                &self.casts,
-                clocks,
-                earlier,
-            );
-            timeline.render(&mut frame, &mut sources, project, &self.casts);
+            self.player
+                .render(&mut frame, &mut sources, known, clocks, recolour, earlier);
+            timeline.render(&mut frame, &mut sources, known, recolour);
             next = started;
         }
         let later = next..u64::MAX;
-        self.player.render(
-            &mut frame,
-            &mut sources,
-            project,
-            &self.casts,
-            clocks,
-            later,
-        );
+        self.player
+            .render(&mut frame, &mut sources, known, clocks, recolour, later);
         if !self.blind {
             let start = Origin::default();
             let origin = |key: EffectKey| self.origins.get(&key).unwrap_or(&start);
             let masters = Masters::default();
-            let look = render_look(
-                programmer,
-                &frame,
-                project,
-                &self.casts,
-                &self.clocks,
-                masters,
-                origin,
-            );
+            let swaps = |preset: Option<PresetId>| recolour?.of_preset(preset?);
+            let look = render_look(programmer, &frame, known, clocks, masters, origin, swaps);
             mark(&mut sources, &look, Source::Programmer);
             cover(&mut frame, look, 1.0);
         }
@@ -1456,9 +1501,16 @@ fn source_of(channel: &Channel, marks: Option<&BTreeMap<Attribute, Source>>) -> 
 }
 
 /// Everything that a scene sets in any of its steps, for each zone by itself.
-fn reach_of_scene(project: &Project, casts: &Casts, clocks: &Clocks, id: SceneId) -> Reach {
-    let steps = project.scene(id).map(|s| &s.steps[..]).unwrap_or_default();
-    let resting = resting(project);
+fn reach_of_scene(
+    known: Known,
+    clocks: &Clocks,
+    recolour: Option<&Recolour>,
+    id: SceneId,
+) -> Reach {
+    let swaps = recolour.and_then(|r| r.of_scene(id));
+    let scene = known.project.scene(id);
+    let steps = scene.map(|s| &s.steps[..]).unwrap_or_default();
+    let resting = resting(known.project);
     let mut reach = Reach::new();
     let start = Origin::default();
     for step in steps {
@@ -1466,11 +1518,11 @@ fn reach_of_scene(project: &Project, casts: &Casts, clocks: &Clocks, id: SceneId
         let look = render_look(
             &step.look,
             &resting,
-            project,
-            casts,
+            known,
             clocks,
             masters,
             |_| &start,
+            |_| swaps,
         );
         for (id, values) in look {
             reach.entry(id).or_default().extend(values.into_keys());
@@ -1654,7 +1706,7 @@ impl State {
                     self.add_lane(lane)?;
                 }
             }
-            Command::SavePalette { palette } => self.save_palette(palette)?,
+            Command::SavePalette { palette, .. } => self.save_palette(palette)?,
             Command::DeletePalette { palette } => self.delete_palette(palette),
             Command::SaveTouchPage { page, .. } => self.save_touch_page(page)?,
             Command::DeleteTouchPage { page } => self.delete_touch_page(page),
@@ -1753,6 +1805,7 @@ impl State {
             | Command::HoldValues { .. }
             | Command::ReleaseValues { .. }
             | Command::SetBlind { .. }
+            | Command::UsePalette { .. }
             | Command::SetGroupMaster { .. }
             | Command::HoldMaster { .. }
             | Command::SetSpeed { .. }

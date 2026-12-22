@@ -1,6 +1,8 @@
 //! What the lights can do and where they stand.
 
-use hertz_model::{Attribute, Fixture, FixtureId, FixtureProfile, Mode, Project, Values};
+use hertz_model::{
+    zone_id, Attribute, Fixture, FixtureId, FixtureProfile, Mode, Project, Values, Zone,
+};
 use serde::Serialize;
 use std::collections::BTreeSet;
 
@@ -35,11 +37,43 @@ pub enum Kind {
     Wash,
 }
 
+/// What a moving light is made for, from what it is called and what it can do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Head {
+    /// A narrow beam that is seen in the air. It looks best with fast and large movements.
+    Beam,
+    /// Sharp pictures. Slower movements leave time to see them.
+    Spot,
+    /// Soft colour over a part of the stage.
+    Wash,
+}
+
+fn head(profile: Option<&FixtureProfile>, mode: &Mode) -> Head {
+    let name = profile.map_or(String::new(), |p| p.name.to_lowercase());
+    let is = |words: &[&str]| words.iter().any(|word| name.contains(word));
+    // A "BeamWash" is mostly soft light.
+    if is(&["wash"]) {
+        Head::Wash
+    } else if is(&["beam", "sharpy", "pointe"]) {
+        Head::Beam
+    } else if is(&["spot", "profile"]) {
+        Head::Spot
+    } else if !mode.has(Attribute::Gobo) {
+        Head::Wash
+    } else if mode.has(Attribute::Prism) && !mode.has(Attribute::Iris) {
+        Head::Beam
+    } else {
+        Head::Spot
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Light<'a> {
     pub id: FixtureId,
     pub mode: &'a Mode,
     pub kind: Kind,
+    /// Only means something for lights that move.
+    pub head: Head,
     pub colour: Colour,
     /// Pan and tilt range in degrees, for lights that move.
     pub reach: Option<[f32; 2]>,
@@ -47,6 +81,10 @@ pub struct Light<'a> {
     pub across: f32,
     /// Grid units, from the back of the stage to the front.
     depth: f32,
+    /// The parts that can take turns within the light, such as the segments of a bar.
+    pub zones: Vec<FixtureId>,
+    /// Parts for white light alone in a light that also has colours, with what makes them white.
+    pub white_zones: Vec<(FixtureId, Values)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -76,6 +114,28 @@ pub struct Rig<'a> {
     pub left_out: Vec<LeftOut>,
 }
 
+/// The speed in a text that ends with one, such as "Rotation -43rpm", in any direction.
+fn rounds(label: &str) -> Option<f32> {
+    let speed: f32 = label
+        .split(' ')
+        .next_back()?
+        .strip_suffix("rpm")?
+        .parse()
+        .ok()?;
+    Some(speed.abs())
+}
+
+impl Head {
+    /// How far it moves compared to other moving lights.
+    pub fn size(self) -> f32 {
+        match self {
+            Self::Beam => 1.3,
+            Self::Spot => 0.8,
+            Self::Wash => 1.0,
+        }
+    }
+}
+
 impl Light<'_> {
     pub fn has_colour(&self) -> bool {
         self.colour != Colour::None
@@ -89,6 +149,76 @@ impl Light<'_> {
     pub fn turn(&self, degrees: [f32; 2]) -> [f32; 2] {
         let reach = self.reach.unwrap_or(USUAL_REACH);
         [degrees[0] / reach[0], degrees[1] / reach[1]]
+    }
+
+    /// The value in the middle of every range of this channel that fits.
+    fn places(&self, attribute: Attribute, fits: impl Fn(&str) -> bool) -> Vec<f32> {
+        let mut channels = self.mode.channels.iter();
+        let channel = channels.find(|c| c.attribute == attribute && c.fine == 0);
+        let ranges = channel.map_or(&[][..], |c| &c.ranges);
+        ranges
+            .iter()
+            .filter(|r| fits(&r.label.to_lowercase()))
+            .map(|r| (f32::from(r.from) + f32::from(r.to)) / 2.0 / 255.0)
+            .collect()
+    }
+
+    /// Places on the gobo wheel with a picture that stands still.
+    pub fn gobos(&self) -> Vec<f32> {
+        const NOT: [&str; 10] = [
+            "open", "shake", "rotat", "stop", "function", "random", "slow", "fast", "macro",
+            "scroll",
+        ];
+        let mut gobos = self.places(Attribute::Gobo, |label| {
+            !label.is_empty() && !NOT.iter().any(|word| label.contains(word))
+        });
+        // The same picture can be there twice.
+        gobos.truncate(8);
+        gobos
+    }
+
+    /// Where the prism is in the light and does nothing else.
+    pub fn prism(&self) -> Option<f32> {
+        const OUT: [&str; 4] = ["function", "shake", "stop", "open"];
+        const MOVING: [&str; 4] = ["rotat", "slow", "macro", "deg"];
+        let find = |not: &[&str]| {
+            let places = self.places(Attribute::Prism, |label| {
+                label.contains("prism") && !not.iter().any(|word| label.contains(word))
+            });
+            places.first().copied()
+        };
+        // Some lights only have prisms that turn.
+        find(&[OUT, MOVING].concat()).or_else(|| find(&OUT))
+    }
+
+    /// Turns a gobo or prism all the time.
+    pub fn spin(&self, attribute: Attribute, fast: bool) -> Option<f32> {
+        let mut channels = self.mode.channels.iter();
+        let channel = channels.find(|c| c.attribute == attribute && c.fine == 0)?;
+        channel.ranges.iter().find_map(|range| {
+            let label = range.label.to_lowercase();
+            if !label.contains("rotat") {
+                return None;
+            }
+            let (from, to) = label.split_once(" to ")?;
+            let slow_first = if let (Some(from), Some(to)) = (rounds(from), rounds(to)) {
+                from < to
+            } else {
+                let slow = |text: &str| text.contains("slow");
+                if !label.contains("fast") || slow(from) == slow(to) {
+                    return None;
+                }
+                slow(from)
+            };
+            let (slow, quick) = if slow_first {
+                (range.from, range.to)
+            } else {
+                (range.to, range.from)
+            };
+            let part = if fast { 0.7 } else { 0.2 };
+            let value = f32::from(slow) + (f32::from(quick) - f32::from(slow)) * part;
+            Some(value / 255.0)
+        })
     }
 
     /// Places on the colour wheel with the colour they show.
@@ -130,6 +260,26 @@ fn kind(profile: Option<&FixtureProfile>, moves: bool, coloured: bool) -> Kind {
     }
 }
 
+type Zones = (Vec<FixtureId>, Vec<(FixtureId, Values)>);
+
+fn zones(project: &Project, fixture: &Fixture, mode: &Mode) -> Zones {
+    if project.zone_count(fixture) == 0 {
+        return Zones::default();
+    }
+    let zones = mode.zones();
+    let mixes = zones.iter().any(|zone| zone.mixes);
+    let (main, others): (Vec<Zone>, Vec<Zone>) = zones
+        .into_iter()
+        .filter(|zone| zone.resting.contains_key(&Attribute::Dimmer))
+        .partition(|zone| zone.mixes || !mixes);
+    let id = |zone: &Zone| zone_id(fixture.id, zone.number);
+    let white = others.iter().filter(|zone| zone.only_white).map(|zone| {
+        let lamps = zone.resting.keys().filter(|a| a.is_white());
+        (id(zone), lamps.map(|a| (*a, 1.0)).collect())
+    });
+    (main.iter().map(id).collect(), white.collect())
+}
+
 fn reach(mode: &Mode) -> Option<[f32; 2]> {
     if !mode.has(Attribute::Pan) || !mode.has(Attribute::Tilt) {
         return None;
@@ -169,13 +319,14 @@ impl<'a> Rig<'a> {
             let categories = profile.map_or(&[][..], |p| &p.categories);
             let is = |names: &[&str]| categories.iter().any(|c| names.contains(&c.as_str()));
             let mixes = mode.has(Attribute::Red) || mode.has(Attribute::Cyan);
+            let resting = project.resting(fixture.id).unwrap_or_default();
             let reason = if is(&["Laser"]) || fixture.limits.is_some() {
                 Some(Reason::Laser)
             } else if is(&["Smoke", "Hazer"]) || mode.has(Attribute::Fog) {
                 Some(Reason::Fog)
             } else if is(&["Fan", "Stand"]) && !mixes {
                 Some(Reason::NotALight)
-            } else if !mixes && !mode.has(Attribute::Dimmer) {
+            } else if !mixes && !resting.contains_key(&Attribute::Dimmer) {
                 Some(Reason::CannotDim)
             } else {
                 None
@@ -187,14 +338,18 @@ impl<'a> Rig<'a> {
                 });
                 continue;
             }
+            let (zones, white_zones) = zones(project, fixture, mode);
             let mut light = Light {
                 id: fixture.id,
                 mode,
                 kind: Kind::Wash,
+                head: head(profile, mode),
                 colour: Colour::None,
                 reach: reach(mode),
                 across: 0.0,
                 depth: fixture.y,
+                zones,
+                white_zones,
             };
             if mixes {
                 light.colour = Colour::Mixes;
@@ -245,6 +400,17 @@ impl<'a> Rig<'a> {
 
     pub fn movers(&self) -> Vec<&Light<'a>> {
         self.only(|light| light.reach.is_some())
+    }
+
+    /// Lights with enough parts for something to run through them.
+    pub fn zoned(&self) -> Vec<&Light<'a>> {
+        let zoned = self.only(|light| light.zones.len() > 1);
+        let count: usize = zoned.iter().map(|light| light.zones.len()).sum();
+        if count > 2 {
+            zoned
+        } else {
+            Vec::new()
+        }
     }
 
     pub fn coloured(&self) -> Vec<&Light<'a>> {

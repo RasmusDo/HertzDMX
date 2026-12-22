@@ -12,6 +12,7 @@ import { Help, openHelp, toggleHelp, useHelpOpen } from "./help/Help";
 import { forwardKeys, isTaken, stopLearning } from "./keys";
 import { LaserSwitch } from "./LaserSwitch";
 import { MapControl } from "./MapControl";
+import { PalettesDialog, PaletteTool } from "./ShowPalettes";
 import { Menu } from "./Menu";
 import { OutputDialog } from "./OutputDialog";
 import { summarize } from "./outputs";
@@ -159,6 +160,7 @@ function Live({ show, onDj }: { show: Snapshot; onDj: () => void }) {
           onChange={(e) => send({ type: "setGrandMaster", value: e.target.valueAsNumber })} />
         <output>{Math.round(show.grandMaster * 100)}%</output>
       </label>
+      <PaletteTool />
       <div className="joined">
         <LaserSwitch className="tool" size={18} />
         <Tool icon={Moon} label="Blackout" pressed={show.blackout} onClick={() => send({ type: "setBlackout", on: !show.blackout })} />
@@ -285,6 +287,7 @@ export function App() {
       <StatusBar onOutputs={openOutputs} />
       <ContextMenu />
       <MapControl />
+      <PalettesDialog />
       <RecoveryDialog />
       {backupsOpen && <BackupsDialog onClose={() => setBackupsOpen(false)} />}
       {layoutsOpen && <LayoutsDialog onClose={() => setLayoutsOpen(false)} />}

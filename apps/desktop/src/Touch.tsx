@@ -1,24 +1,27 @@
-import { Eraser, Moon, OctagonX, Pencil, Plus, Timer, Waves } from "lucide-react";
+import { Eraser, Moon, OctagonX, Palette, Pencil, Plus, Timer, Waves } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { create } from "zustand";
 import { LaserSwitch } from "./LaserSwitch";
 import { MappedTo, openMapMenu } from "./MapControl";
+import { stripes } from "./palettes";
 import { applyPreset, swatch } from "./Presets";
 import { SceneBoard } from "./SceneBoard";
+import { addReady, editPalettes } from "./ShowPalettes";
 import { StageView } from "./StageView";
 import { fadeOutProgrammer, isProgrammerEmpty, send, useApp } from "./store";
 import { Fader, isMainButton } from "./TouchFader";
 import { TouchPageEditor } from "./TouchPageEditor";
+import { perform } from "./touchActions";
 import { TouchPageView } from "./TouchPageView";
 import type { Action, Command, Preset, Snapshot } from "./types";
 
 /** The page that is open, which stays open while another tab is shown. null is the overview. */
-const useOpen = create<{ page: number | null; editing: boolean }>(() => ({ page: null, editing: false }));
+export const useOpenPage = create<{ page: number | null; editing: boolean }>(() => ({ page: null, editing: false }));
 
 /** Large buttons and faders for running the show: an overview that fills itself, and pages the user makes. */
 export function Touch() {
   const show = useApp((s) => s.show);
-  const open = useOpen();
+  const open = useOpenPage();
   if (!show) return <main />;
   const pages = show.project.touchPages;
   const page = pages.find((p) => p.id === open.page);
@@ -26,18 +29,18 @@ export function Touch() {
   const add = () => {
     const id = Math.max(0, ...pages.map((p) => p.id)) + 1;
     send({ type: "saveTouchPage", page: { id: 0, name: `Page ${pages.length + 1}`, items: [] } });
-    useOpen.setState({ page: id, editing: true });
+    useOpenPage.setState({ page: id, editing: true });
   };
   return (
     <main className="touch-tab">
       <nav className="board-tabs" aria-label="Touch pages">
-        <button aria-pressed={!page} onClick={() => useOpen.setState({ page: null, editing: false })}>Overview</button>
-        {pages.map((p) => <button key={p.id} aria-pressed={p === page} onClick={() => useOpen.setState({ page: p.id })}>{p.name}</button>)}
+        <button aria-pressed={!page} onClick={() => useOpenPage.setState({ page: null, editing: false })}>Overview</button>
+        {pages.map((p) => <button key={p.id} aria-pressed={p === page} onClick={() => useOpenPage.setState({ page: p.id })}>{p.name}</button>)}
         <button title="Makes a page where you place your own buttons and faders" onClick={add}><Plus size={13} /> New page</button>
         <span className="space" />
         {/* The overview has its own. A page can not leave it out. */}
         {page && <LaserSwitch className="" size={16} />}
-        {(page || !!show.project.scenes.length) && <button aria-pressed={editing} title={page ? "Add, move and remove what is on this page" : "Move scenes and sort them into folders"} onClick={() => useOpen.setState({ editing: !editing })}><Pencil size={13} /> {editing ? "Done" : page ? "Edit page" : "Sort scenes"}</button>}
+        {(page || !!show.project.scenes.length) && <button aria-pressed={editing} title={page ? "Add, move and remove what is on this page" : "Move scenes and sort them into folders"} onClick={() => useOpenPage.setState({ editing: !editing })}><Pencil size={13} /> {editing ? "Done" : page ? "Edit page" : "Sort scenes"}</button>}
       </nav>
       {!page ? <Overview show={show} editing={editing} /> : editing ? <TouchPageEditor key={page.id} page={page} /> : <TouchPageView page={page} />}
     </main>
@@ -47,6 +50,7 @@ export function Touch() {
 function Overview({ show, editing }: { show: Snapshot; editing: boolean }) {
   return (
     <div className="touch">
+      <Palettes show={show} />
       <SceneBoard large editing={editing} />
       <Faders show={show} />
       <div className="touch-stage"><StageView touch /></div>
@@ -58,6 +62,24 @@ function Overview({ show, editing }: { show: Snapshot; editing: boolean }) {
 /** A right-click maps what is inside to a key or MIDI. */
 function Mappable({ name, action, children }: { name: string; action: Action; children: ReactNode }) {
   return <div className="touch-control" onContextMenu={(e) => openMapMenu(e, { name, action })}>{children}<MappedTo action={action} /></div>;
+}
+
+/** Changes the colors of all scenes at once. */
+function Palettes({ show: { palette, project: { palettes } } }: { show: Snapshot }) {
+  const button = (id: number, name: string, colours?: [number, number, number][]) => (
+    <Mappable key={id} name={name} action={{ type: "palette", palette: id }}>
+      <button aria-pressed={(palette ?? 0) === id} onClick={() => perform({ type: "palette", palette: id }, palette === id ? 0 : 1, 0)}>
+        <span>{name}</span>{colours && <i className="stripes" style={{ background: stripes(colours) }} />}
+      </button>
+    </Mappable>
+  );
+  return (
+    <section className="touch-palettes" aria-label="Palettes">
+      <h3><Palette size={16} /> Palettes</h3>
+      {palettes.length ? <div>{button(0, "Own colors")}{palettes.map((p) => button(p.id, p.name, p.colours))}</div> : <p className="hint">Play all your scenes in blue, red or any other colors, with one press.</p>}
+      {palettes.length ? <button className="edit" onClick={editPalettes}><Pencil size={14} /> Edit</button> : <button className="primary" onClick={() => addReady()}>Add ready-made palettes</button>}
+    </section>
+  );
 }
 
 function Pads({ show }: { show: Snapshot }) {

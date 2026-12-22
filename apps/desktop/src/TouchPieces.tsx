@@ -1,8 +1,10 @@
-import { ArrowLeft, AudioLines, Clapperboard, LayoutDashboard, type LucideIcon, MousePointerClick, Palette, SlidersVertical, Theater, Type } from "lucide-react";
+import { ArrowLeft, AudioLines, Clapperboard, LayoutDashboard, type LucideIcon, MousePointerClick, Paintbrush, Palette, Pencil, SlidersVertical, Theater, Type } from "lucide-react";
 import { type CSSProperties, type PointerEvent, type ReactNode, useRef, useState } from "react";
 import { words } from "./mappings";
+import { stripes } from "./palettes";
 import { swatch } from "./Presets";
 import { sceneFolders } from "./sceneOrder";
+import { addReady, editPalettes } from "./ShowPalettes";
 import { useApp } from "./store";
 import { levelsOf } from "./touchActions";
 import { control, type Piece, scenePieces, type Start, STARTS } from "./touchStarts";
@@ -16,7 +18,7 @@ export function TouchPieces({ onAdd, onDrag, children }: { onAdd: (pieces: Piece
   const project = useApp((s) => s.show!.project);
   const selection = useApp((s) => s.selection);
   const [open, setOpen] = useState<string | null>(null);
-  const { scenes, presets, masters, timelines, controls } = project;
+  const { scenes, presets, masters, timelines, palettes, controls } = project;
   const one = (label: string, action: Action): Entry => ({ label, piece: { content: control(action), hue: null } });
   const names = new Map(scenes.map((s) => [s.id, s.name]));
   const speeds = masters.filter((m) => m.kind.type === "speed"), groups = masters.filter((m) => m.kind.type === "group");
@@ -30,7 +32,9 @@ export function TouchPieces({ onAdd, onDrag, children }: { onAdd: (pieces: Piece
       { title: selection.length ? `For the ${countLights(selection)} selected` : "Select lights to get faders for them", entries: levelsOf(project, selection).slice(0, 12)
         .map((attribute) => one(words(attribute), { type: "level", fixtures: selection, groups: [], attribute })) },
     ] },
-    { name: "Presets", icon: Palette, text: "Colors and positions", empty: "Presets you store under Control appear here.", lists: [{ title: "", entries: [...presets].sort((a, b) => a.page - b.page || a.slot - b.slot)
+    { name: "Palettes", icon: Palette, text: "Change the colors of all scenes", empty: "A palette button shows all scenes in the colors of the palette.", lists: [{ title: "", entries: palettes.length ? [
+      one("Own colors", { type: "palette", palette: 0 }), ...palettes.map((p) => ({ ...one(p.name, { type: "palette", palette: p.id }), stripes: stripes(p.colours) }))] : [] }] },
+    { name: "Presets", icon: Paintbrush, text: "Colors and positions", empty: "Presets you store under Control appear here.", lists: [{ title: "", entries: [...presets].sort((a, b) => a.page - b.page || a.slot - b.slot)
       .map((p) => ({ ...one(p.name, { type: "preset", preset: p.id, fixtures: [], groups: [] }), swatch: swatch(p) })) }] },
     { name: "Buttons", icon: MousePointerClick, text: "Tempo, blackout, stop", lists: [{ title: "", entries: [
       one("Tap tempo", { type: "tapTempo", master: 0 }), one("Blackout", { type: "blackout" }), one("Stop all", { type: "stopAll" }), one("Clear", { type: "clearProgrammer" }),
@@ -44,6 +48,10 @@ export function TouchPieces({ onAdd, onDrag, children }: { onAdd: (pieces: Piece
       <>
         <div className="bar"><button onClick={() => setOpen(null)}><ArrowLeft size={14} /> Back</button><h3>{kind.name}</h3></div>
         {kind.empty && !kind.lists.some((l) => l.entries.length) ? <p className="hint">{kind.empty}</p> : <p className="hint">Drag one onto the page, or press it.</p>}
+        {kind.name === "Palettes" && <div className="bar">
+          {!palettes.length && <button className="primary" onClick={() => addReady()}>Add ready-made palettes</button>}
+          <button onClick={editPalettes}><Pencil size={14} /> {palettes.length ? "Edit palettes" : "Make your own"}</button>
+        </div>}
         {kind.lists.map(({ title, entries }) => (
           <section key={title}>
             <div className="bar">
@@ -70,9 +78,9 @@ export function TouchPieces({ onAdd, onDrag, children }: { onAdd: (pieces: Piece
   );
 }
 
-interface Entry { label: string; piece: Piece; swatch?: string }
+interface Entry { label: string; piece: Piece; swatch?: string; stripes?: string }
 
-function PieceButton({ entry: { label, piece, swatch }, onAdd, onDrag, children }: { entry: Entry; onAdd: (pieces: Piece[]) => void; onDrag: Place; children?: ReactNode }) {
+function PieceButton({ entry: { label, piece, swatch, stripes }, onAdd, onDrag, children }: { entry: Entry; onAdd: (pieces: Piece[]) => void; onDrag: Place; children?: ReactNode }) {
   const from = useRef<{ x: number; y: number; far: boolean } | null>(null);
   const move = (event: PointerEvent) => {
     const start = from.current;
@@ -89,7 +97,7 @@ function PieceButton({ entry: { label, piece, swatch }, onAdd, onDrag, children 
       onPointerDown={(e) => { if (e.button === 0) { e.currentTarget.setPointerCapture(e.pointerId); from.current = { x: e.clientX, y: e.clientY, far: false }; } }}
       onPointerMove={move} onPointerUp={up} onPointerCancel={() => { if (from.current?.far) onDrag(piece, -1, -1, true); from.current = null; }}
       onClick={() => { if (!from.current?.far) onAdd([piece]); from.current = null; }}>
-      {children ?? label}
+      {children ?? label}{stripes && <i className="stripes" style={{ background: stripes }} />}
     </button>
   );
 }

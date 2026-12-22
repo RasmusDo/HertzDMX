@@ -2,13 +2,20 @@
 //! a part that suits it: strobes flash, blinders hit and die away, moving heads jump to a new place
 //! and washes keep the colour.
 //!
+//! A strobe with a white part and colours flashes only with the white part, and its colours go along
+//! with the washes.
+//!
 //! While some lights flash at the limit, no others pulse. Together they would flash faster than it.
 
+use crate::colours::Rgb;
 use crate::random::Random;
 use crate::rig::{alternate, full, ids, Kind, Light};
 use crate::script::{Maker, Positions};
+use crate::toolkit::{can_can, fly_out, two_step};
 use crate::travel::{fall, flash, hit, rise, roll, travel, Motion, Travel, HAS_MIDDLE};
-use hertz_model::{Attribute, EffectKind, Look, PresetId, PresetUse, StepTiming, Time, Wait};
+use hertz_model::{
+    Attribute, EffectKind, FixtureId, Look, PresetId, PresetUse, StepTiming, Time, Wait,
+};
 use std::collections::BTreeSet;
 
 /// All of these looks are this long, so that they fit into the phrases of the music.
@@ -20,6 +27,7 @@ pub struct Bank<'b, 'a> {
     /// The lights for each colour, and the presets of the colours.
     pub split: Vec<Vec<&'b Light<'a>>>,
     pub colours: &'b [PresetId],
+    pub scheme: &'b [Rgb],
     /// Empty when no light can change its colour.
     pub white: Option<PresetId>,
     pub positions: Option<&'b Positions>,
@@ -50,6 +58,11 @@ impl<'b, 'a> Bank<'b, 'a> {
             "climb" => self.climb(random),
             "drop" => Some(self.drop(random)),
             "slam" => self.slam(random),
+            "halftime" => Some(self.halftime(random)),
+            "two-step" => self.two_step(random),
+            "roller" => self.roller(random),
+            "fly out" => self.fly_out(),
+            "can-can" => self.can_can(),
             _ => self.strobe_chase(random),
         }
     }
@@ -70,7 +83,10 @@ impl<'b, 'a> Bank<'b, 'a> {
     /// The lights that carry the colour and the beat.
     fn main(&self) -> Lights<'b, 'a> {
         let rig = self.maker.rig;
-        let main = rig.only(|l| matches!(l.kind, Kind::Wash | Kind::Mover));
+        let main = rig.only(|l| {
+            let colours = !l.zones.is_empty() && !l.white_zones.is_empty();
+            matches!(l.kind, Kind::Wash | Kind::Mover) || colours
+        });
         if main.is_empty() {
             self.every()
         } else {
@@ -126,8 +142,18 @@ impl<'b, 'a> Bank<'b, 'a> {
         light_up(&mut look, &self.main(), 1.0);
         let flashing = self.flashing();
         self.all(&mut look, &self.blinders(), hit(0.0, beats));
-        self.whiten(&mut look, &flashing);
-        self.all(&mut look, &flashing, flash(self.maker.strobe_limit));
+        let (white, rest) = white_zones(&flashing);
+        self.whiten(&mut look, &rest);
+        for id in &white {
+            look.values
+                .entry(*id)
+                .or_default()
+                .insert(Attribute::Dimmer, 0.0);
+        }
+        turn_white(&mut look, &flashing);
+        let flashing = [ids(&rest), white].concat();
+        let kind = flash(self.maker.strobe_limit);
+        look.add_effect(self.maker.effect(flashing, 0.0, 0.0, kind));
         shot(beats, look)
     }
 
@@ -171,6 +197,7 @@ impl<'b, 'a> Bank<'b, 'a> {
         let mut others = every.clone();
         others.retain(|l| !blinding.contains(&l.id));
         self.whiten(&mut look, &every);
+        turn_white(&mut look, &every);
         self.all(&mut look, &blinders, rise(ROLL));
         self.all(&mut look, &others, flash(self.maker.strobe_limit));
         [shot(ROLL, look), shot(1.0, self.dark(0, UP))]
@@ -288,10 +315,144 @@ impl<'b, 'a> Bank<'b, 'a> {
         Some(shots.collect())
     }
 
+    // Drum and bass. The kick is on 1, the snare on 2 and 4, or only on 3 at half the speed.
+
+    fn places(random: &mut Random) -> [Aim; 4] {
+        let mut places = [FAN, CROSS, UP, FORWARD];
+        random.shuffle(&mut places);
+        places
+    }
+
+    /// The strobes hit once on every snare, and the rest of the time they are dark.
+    fn snares(&self, look: &mut Look) {
+        let rig = self.maker.rig;
+        let strobes = rig.kind(Kind::Strobe);
+        if strobes.is_empty() {
+            return;
+        }
+        let (white, rest) = white_zones(&strobes);
+        self.whiten(look, &rest);
+        turn_white(look, &strobes);
+        for id in &white {
+            let values = look.values.entry(*id).or_default();
+            values.insert(Attribute::Dimmer, 0.0);
+        }
+        let [_, snare] = two_step(1.0);
+        let lights = [ids(&rest), white].concat();
+        look.add_effect(self.maker.effect(lights, 0.0, 0.0, snare));
+    }
+
+    /// Heavy and slow: a hit of colour on 1 and a burst of strobes on 3, in every bar.
+    fn halftime(&self, random: &mut Random) -> Shots {
+        let places = Self::places(random);
+        let main = self.main();
+        let mut shots = Vec::new();
+        for bar in 0..BARS {
+            let mut look = self.dark(bar, places[bar]);
+            self.all(&mut look, &main, fall([1.0, 0.25], 2.0));
+            self.move_heads(&mut look, Motion::Circle, [30.0, 20.0], 16.0);
+            shots.push(shot(2.0, look));
+            // The last one leads on to what comes next.
+            let burst = if bar + 1 == BARS { 2.0 } else { 1.0 };
+            shots.push(self.burst(bar, places[bar], burst));
+            if burst < 2.0 {
+                let mut rest = self.dark(bar, places[(bar + 1) % BARS]);
+                light_up(&mut rest, &main, 0.15);
+                shots.push(shot(1.0, rest));
+            }
+        }
+        shots
+    }
+
+    /// Half of the lights kick and the other half answers with the snare. The moving heads snap to a
+    /// new place in every bar.
+    fn two_step(&self, random: &mut Random) -> Option<Shots> {
+        let main = self.main();
+        if main.len() < 2 {
+            return None;
+        }
+        let halves = alternate(&main);
+        let places = Self::places(random);
+        let shots = places.into_iter().enumerate().map(|(bar, aim)| {
+            let mut look = self.dark(bar, aim);
+            for (half, kind) in halves.iter().zip(two_step(1.0)) {
+                self.all(&mut look, half, kind);
+            }
+            self.snares(&mut look);
+            shot(4.0, look)
+        });
+        Some(shots.collect())
+    }
+
+    /// Light rolls over the stage as fast as the drums, and the strobes keep hitting the snare.
+    fn roller(&self, random: &mut Random) -> Option<Shots> {
+        let main = self.main();
+        if main.len() < 3 {
+            return None;
+        }
+        let mut ways = [
+            Travel::Across,
+            Travel::CenterOut,
+            Travel::Back,
+            Travel::OutsideIn,
+        ];
+        random.shuffle(&mut ways);
+        let places = [FAN, CROSS, FORWARD, CROSS];
+        let shots = ways.into_iter().zip(places).enumerate();
+        let shots = shots.map(|(bar, (how, aim))| {
+            let mut look = self.dark(bar, aim);
+            self.maker.chase(&mut look, &main, how, 1.0);
+            self.snares(&mut look);
+            self.move_heads(&mut look, Motion::Eight, [70.0, 35.0], 4.0);
+            shot(4.0, look)
+        });
+        Some(shots.collect())
+    }
+
+    // Looks around the moving heads. The other lights hold back.
+
+    fn around_heads(&self, aim: Aim, level: f32) -> Option<(Look, Lights<'b, 'a>)> {
+        let movers = self.maker.rig.movers();
+        if movers.is_empty() {
+            return None;
+        }
+        let mut look = self.dark(0, aim);
+        light_up(&mut look, &self.main(), level);
+        light_up(&mut look, &movers, 1.0);
+        Some((look, movers))
+    }
+
+    /// The beams rise over the audience and fade, again and again.
+    fn fly_out(&self) -> Option<Shots> {
+        let (mut fan, movers) = self.around_heads(FAN, 0.25)?;
+        let (mut cross, _) = self.around_heads(CROSS, 0.25)?;
+        for look in [&mut fan, &mut cross] {
+            fly_out(self.maker, look, &movers, 2.0, true);
+        }
+        Some(vec![shot(8.0, fan), shot(8.0, cross)])
+    }
+
+    /// Every other head kicks up while its neighbours are down.
+    fn can_can(&self) -> Option<Shots> {
+        let (mut look, movers) = self.around_heads(FORWARD, 0.0)?;
+        if movers.len() < 2 {
+            return None;
+        }
+        can_can(self.maker, &mut look, &movers, 2.0);
+        let mut others = self.main();
+        others.retain(|l| l.reach.is_none());
+        self.all(&mut look, &others, hit(0.1, 1.0));
+        self.snares(&mut look);
+        Some(vec![shot(16.0, look)])
+    }
+
     /// White flashes run over the lights while the others hold the colour.
     fn strobe_chase(&self, random: &mut Random) -> Option<Shots> {
         let flashing = self.flashing();
-        if flashing.len() < 3 {
+        let zones: Vec<_> = flashing.iter().flat_map(|l| l.zones.clone()).collect();
+        // A few lights with many parts have more places for a flash to go.
+        let through = flashing.len() < 3;
+        if through && zones.len() < 3 {
             return None;
         }
         let ways = [
@@ -307,9 +468,27 @@ impl<'b, 'a> Bank<'b, 'a> {
             }
             let mut look = self.dark(i, aim);
             light_up(&mut look, &self.main(), 0.4);
-            self.whiten(&mut look, &flashing);
-            self.maker
-                .chase(&mut look, &flashing, random.pick(&ways), 2.0);
+            let how = random.pick(&ways);
+            if through {
+                self.whiten(&mut look, &flashing);
+                self.maker.chase_zones(&mut look, &zones, how, 2.0);
+            } else {
+                self.whiten(&mut look, &white_zones(&flashing).1);
+                turn_white(&mut look, &flashing);
+                let colours = flashing.iter().filter(|l| !l.white_zones.is_empty());
+                let colours: Vec<_> = colours.flat_map(|l| l.zones.clone()).collect();
+                self.maker
+                    .colour_zones(&mut look, &colours, how, self.scheme);
+                for mut run in travel(&flashing, how) {
+                    for id in &mut run.fixtures {
+                        // The colours of a light with a white part stay on.
+                        let light = flashing.iter().find(|l| l.id == *id);
+                        let white = light.and_then(|l| l.white_zones.first());
+                        *id = white.map_or(*id, |(zone, _)| *zone);
+                    }
+                    self.maker.chase_run(&mut look, run, 2.0);
+                }
+            }
             self.move_heads(&mut look, Motion::Eight, [50.0, 30.0], 4.0);
             shot(beats, look)
         });
@@ -321,5 +500,19 @@ pub fn light_up(look: &mut Look, lights: &[&Light], level: f32) {
     for light in lights {
         let values = look.values.entry(light.id).or_default();
         values.insert(Attribute::Dimmer, level);
+    }
+}
+
+/// The white parts of these lights, and the lights that have none.
+fn white_zones<'l, 'a>(lights: &[&'l Light<'a>]) -> (Vec<FixtureId>, Lights<'l, 'a>) {
+    let zones = lights.iter().flat_map(|l| &l.white_zones);
+    let rest = lights.iter().filter(|l| l.white_zones.is_empty());
+    (zones.map(|(id, _)| *id).collect(), rest.copied().collect())
+}
+
+/// A colour for the whole light turns its white parts off.
+pub fn turn_white(look: &mut Look, lights: &[&Light]) {
+    for (id, white) in lights.iter().flat_map(|l| &l.white_zones) {
+        look.values.entry(*id).or_default().extend(white);
     }
 }

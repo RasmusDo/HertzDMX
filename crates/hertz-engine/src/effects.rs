@@ -30,9 +30,9 @@ impl Masters {
 /// Which lights and zones each effect moves, and in which order. That only changes with the project,
 /// and working it out for every frame would take most of the time in a show with many zones.
 #[derive(Debug, Default)]
-pub struct Casts(RefCell<BTreeMap<EffectId, Vec<Known>>>);
+pub struct Casts(RefCell<BTreeMap<EffectId, Vec<Planned>>>);
 
-type Known = (Effect, Arc<(Cast, Steps)>);
+type Planned = (Effect, Arc<(Cast, Steps)>);
 
 impl Casts {
     /// Has to be called for every change of the project.
@@ -53,6 +53,18 @@ impl Casts {
         known.push((effect.clone(), new.clone()));
         new
     }
+}
+
+/// The show as it is now, with what is known about it. It goes along through every layer.
+#[derive(Debug, Clone, Copy)]
+pub struct Known<'a> {
+    pub project: &'a Project,
+    pub casts: &'a Casts,
+}
+
+/// How many lights and zones an effect moves.
+pub fn cast_size(effect: &Effect, project: &Project) -> usize {
+    project.cast(effect).members.len()
 }
 
 /// How often the first fixture has gone round since the effect started, before `phase.start`.
@@ -276,6 +288,7 @@ pub fn apply(
             if colours.is_empty() {
                 return;
             }
+            let colours = layer.in_palette(colours);
             let hold = hold(*delay, *fade, clocks, masters.of(effect).0);
             for (id, unit) in &cast.members {
                 let at = wrap(cycles - behind(*unit)) * colours.len() as f32;

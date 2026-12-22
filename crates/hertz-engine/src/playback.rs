@@ -1,8 +1,9 @@
 //! Runs scenes: which step is on, how far its fade or wait has come, and what comes next.
 
 use crate::clock::{Clocks, Origin, Passed};
-use crate::effects::{Casts, Masters};
+use crate::effects::{Known, Masters};
 use crate::layers::{cover, crossfade, mark, render_look, Frame, Source, Sources};
+use crate::recolour::Recolour;
 use hertz_model::{
     Attribute, FixtureId, Project, Scene, SceneId, Step, StepId, Time, Wait, MAIN_MASTER,
 };
@@ -275,26 +276,27 @@ impl Player {
         &self,
         frame: &mut Frame,
         sources: &mut Sources,
-        project: &Project,
-        casts: &Casts,
+        known: Known,
         clocks: &Clocks,
+        recolour: Option<&Recolour>,
         starts: Range<u64>,
     ) {
         let running = self.running.iter();
         for playback in running.filter(|p| starts.contains(&p.started)) {
-            let Some(scene) = project.scene(playback.scene) else {
+            let Some(scene) = known.project.scene(playback.scene) else {
                 continue;
             };
             let masters = Masters {
                 beat: scene.settings.beat_master,
                 speed: scene.settings.speed_master,
             };
+            let swaps = recolour.and_then(|r| r.of_scene(scene.id));
             let mut mixed = Frame::new();
             for voice in &playback.voices {
                 let look = match find(scene, voice.step) {
                     Some((_, step)) => {
                         let origin = |_| &voice.origin;
-                        render_look(&step.look, frame, project, casts, clocks, masters, origin)
+                        render_look(&step.look, frame, known, clocks, masters, origin, |_| swaps)
                     }
                     None => Frame::new(),
                 };

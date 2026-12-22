@@ -22,7 +22,7 @@ one repeats after its own number of beats. **Half speed** and **Double speed** c
 
 The color track is made of boxes. Click a box, or drag over several, and press a color. Choose how long a box is under **One box is**,
 from two beats down to a quarter. **Jump** and **Fade** set how one color goes over into the next. **Save these colors** keeps them as
-a palette for other effects.
+a palette for other effects. The same palettes can also [change the colors of all scenes](help:touch).
 
 ## How it moves across the lights
 

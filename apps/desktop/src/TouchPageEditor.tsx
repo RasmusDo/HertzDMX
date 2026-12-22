@@ -10,17 +10,12 @@ import { isFader, levelsOf, lightsOf, nameOf } from "./touchActions";
 import { COLUMNS, moved, reshaped, resized, ROWS } from "./touchLayout";
 import { placeOf, TouchContent } from "./TouchPageView";
 import { TouchPieces, TouchStarts } from "./TouchPieces";
-import { addPieces, control, type Piece, startItems } from "./touchStarts";
+import { addPieces, control, type Piece, sizeOf, startItems } from "./touchStarts";
 import type { Action, Attribute, Snapshot, TouchItem, TouchPage } from "./types";
 
-type Content = TouchItem["content"];
 type Drag = { id: number; resize: boolean; startX: number; startY: number };
 
 const HUES = [0, 28, 52, 130, 175, 210, 260, 310];
-
-/** Large enough for a finger, on a screen of any size. */
-const sizeOf = (content: Content): [number, number] =>
-  content.type === "stage" ? [6, 5] : content.type === "text" ? [3, 1] : isFader(content.action) ? [1, 4] : [2, 1];
 
 /** The page with everything on it standing still, so that it can be moved without changing the lights. */
 export function TouchPageEditor({ page }: { page: TouchPage }) {

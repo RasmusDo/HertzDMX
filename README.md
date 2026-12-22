@@ -66,6 +66,8 @@ Press `F1` for the manual. It starts with **Your first show**, which you can fol
 - Autoscripting: Hertz makes groups, presets, scenes and effect loops from what your lights can do and where they stand
   on the stage view, for you to change.
 - Build-ups and drops in which every kind of light does what suits it, with strobes as fast as you choose.
+- Moving head animations for beams, spots and washes, with a delay between the heads so that the beams trail each other.
+- Autoscript for the lights you select: movement, dimmer, strobe or color, with buttons for all of it on a Touch page.
 - Send up to 256 universes over Art-Net and sACN, 40 times a second, with a status for every output.
 - Follow the beat of a DJ on CDJs or an XDJ-AZ over PRO DJ LINK.
 

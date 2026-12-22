@@ -1,20 +1,21 @@
 import { folderHues } from "./folderHues";
 import { sceneFolders } from "./sceneOrder";
+import { isFader } from "./touchActions";
 import { COLUMNS, freePlace, ROWS } from "./touchLayout";
-import type { Action, Project, TouchItem } from "./types";
+import type { Action, Project, Scene, TouchItem } from "./types";
 
 export type TouchContent = TouchItem["content"];
 /** Something to put on a page, before it has a place. */
 export interface Piece { content: TouchContent; hue: number | null; label?: string }
 
-type Shown = Pick<Project, "scenes" | "presets" | "masters">;
+type Shown = Pick<Project, "scenes" | "presets" | "masters" | "palettes">;
 type Area = { x: number; y: number; width: number; height: number };
 
 export const control = (action: Action): TouchContent => ({ type: "control", action, button: "toggle" });
 const plain = (action: Action): Piece => ({ content: control(action), hue: null });
 
 /** Buttons for scenes, in the order and the colors of their folders. */
-export function scenePieces(scenes: Project["scenes"], folder?: string): Piece[] {
+export function scenePieces(scenes: Pick<Scene, "id" | "folder">[], folder?: string): Piece[] {
   const hues = folderHues(scenes);
   return sceneFolders(scenes).filter(([name]) => folder === undefined || name === folder)
     .flatMap(([name, inside]) => inside.map(({ id }) => ({ content: control({ type: "scene", scene: id }), hue: name ? hues.get(name)! : null })));
@@ -28,7 +29,7 @@ export const STARTS = [
 ] as const;
 export type Start = (typeof STARTS)[number][0];
 
-export function startItems(start: Start, { scenes, presets, masters }: Shown): TouchItem[] {
+export function startItems(start: Start, { scenes, presets, masters, palettes }: Shown): TouchItem[] {
   const items: TouchItem[] = [];
   const put = ({ content, hue, label = "" }: Piece, place: Area) => items.push({ id: items.length + 1, ...place, label, hue, content });
   /** As many as fit, row by row. */
@@ -38,7 +39,9 @@ export function startItems(start: Start, { scenes, presets, masters }: Shown): T
   };
   if (start === "all") {
     put({ content: { type: "stage" }, hue: null }, { x: 0, y: 0, width: 8, height: 5 });
-    fill({ x: 8, y: 0, width: 4, height: 5 }, 2, 1, [...presets].sort((a, b) => a.page - b.page || a.slot - b.slot).map((p) => plain({ type: "preset", preset: p.id, fixtures: [], groups: [] })));
+    const colours = palettes.length ? [0, ...palettes.map((p) => p.id)].slice(0, 6) : [], below = Math.ceil(colours.length / 2);
+    fill({ x: 8, y: 0, width: 4, height: below }, 2, 1, colours.map((palette) => plain({ type: "palette", palette })));
+    fill({ x: 8, y: below, width: 4, height: 5 - below }, 2, 1, [...presets].sort((a, b) => a.page - b.page || a.slot - b.slot).map((p) => plain({ type: "preset", preset: p.id, fixtures: [], groups: [] })));
     fill({ x: 0, y: 5, width: 12, height: 4 }, 2, 1, scenePieces(scenes));
   } else if (start === "stage") put({ content: { type: "stage" }, hue: null }, { x: 0, y: 0, width: 12, height: ROWS });
   else fill({ x: 0, y: 0, width: 12, height: ROWS }, 2, 1, scenePieces(scenes));
@@ -52,6 +55,10 @@ export function startItems(start: Start, { scenes, presets, masters }: Shown): T
   ]);
   return items;
 }
+
+/** Large enough for a finger, on a screen of any size. */
+export const sizeOf = (content: TouchContent): [number, number] =>
+  content.type === "stage" ? [6, 5] : content.type === "text" ? [3, 1] : isFader(content.action) ? [1, 4] : [2, 1];
 
 /** Puts pieces in the first free places. Says how many did not fit. */
 export function addPieces(items: TouchItem[], pieces: Piece[], sizeOf: (content: TouchContent) => [number, number]): { items: TouchItem[]; left: number } {

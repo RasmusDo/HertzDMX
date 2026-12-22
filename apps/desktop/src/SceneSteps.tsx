@@ -10,8 +10,11 @@ import { isProgrammerEmpty, send, useApp } from "./store";
 import type { Look, Scene, SceneSettings, StepPlace, StepTiming } from "./types";
 import { showPanel } from "./workspace";
 
-export const settingsOf = ({ name, loop, fadeOut, beatMaster, speedMaster, restartEffects, folder }: Scene): SceneSettings =>
-  ({ name, loop, fadeOut, beatMaster, speedMaster, restartEffects, folder });
+export const settingsOf = ({ name, loop, fadeOut, beatMaster, speedMaster, restartEffects, folder, colours }: Scene): SceneSettings =>
+  ({ name, loop, fadeOut, beatMaster, speedMaster, restartEffects, folder, colours });
+
+/** Whether a palette leaves the scene alone. */
+export const keepsColours = ({ colours }: Scene) => colours?.length === 0;
 
 /** The effects that play during a step. Pressing one opens it in the Effects panel. */
 function StepEffects({ place, look, active }: { place: StepPlace; look: Look; active: boolean }) {
@@ -89,6 +92,9 @@ export function SceneSteps() {
         <TimeField label="Fade out" value={scene.fadeOut} onChange={(fadeOut) => change({ fadeOut })} />
         <MasterChoice type="beat" value={scene.beatMaster} onChange={(beatMaster) => change({ beatMaster })} />
         <MasterChoice type="speed" value={scene.speedMaster} onChange={(speedMaster) => change({ speedMaster })} />
+        <label className="check" title="Shows the scene in the colors of the palette that is on. Without it, the scene always keeps its own colors.">
+          <input type="checkbox" checked={!keepsColours(scene)} onChange={() => change({ colours: keepsColours(scene) ? null : [] })} />Follows palettes
+        </label>
       </div>
       <table>
         <thead><tr><th>#</th><th>Name</th><th>Fade</th><th>Wait</th><th /></tr></thead>

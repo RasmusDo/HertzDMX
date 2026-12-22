@@ -1,8 +1,8 @@
 //! Pages for the touch screen, with buttons and faders that the user placed. They are part of the show.
 
 use crate::{
-    Action, ButtonMode, FixtureId, GroupId, Layer, MasterId, MasterKind, PresetId, Project,
-    SceneId, TimelineId, MAIN_MASTER,
+    Action, ButtonMode, FixtureId, GroupId, Layer, MasterId, MasterKind, PaletteId, PresetId,
+    Project, SceneId, TimelineId, MAIN_MASTER,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -108,6 +108,10 @@ impl TouchPage {
         self.keep(|action| !action.uses_timeline(gone));
     }
 
+    pub fn forget_palette(&mut self, gone: PaletteId) {
+        self.keep(|action| !action.uses_palette(gone));
+    }
+
     pub fn forget_master(&mut self, gone: MasterId) {
         self.keep(|action| !action.uses_master(gone));
     }
@@ -161,6 +165,9 @@ impl Project {
             | Action::DoubleTempo { master: id }
             | Action::HalfTempo { master: id } => {
                 *id == MAIN_MASTER || master(*id, |kind| matches!(kind, MasterKind::Beat))
+            }
+            Action::Palette { palette } => {
+                *palette == 0 || self.palettes.iter().any(|p| p.id == *palette)
             }
             Action::Layer { layer } => self.controls.layers.iter().any(|l| l.id == *layer),
             Action::Blackout

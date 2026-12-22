@@ -1,5 +1,6 @@
 import { turnsOf } from "./effects/cast";
 import { type Rgb, toHex } from "./effects/shapes";
+import { swapped } from "./palettes";
 import type { Look, Snapshot, Values } from "./types";
 import { lightOf } from "./zones";
 
@@ -16,11 +17,11 @@ function mixed(values: Values): Rgb | null {
   return colour.map((c) => Math.min(1, c)) as Rgb;
 }
 
-/** The color that a look gives each of its lights, as a still picture. */
-export function pictureOf(project: Project, look: Look): Map<number, string> {
+/** The color that a look gives each of its lights, as a still picture. With a palette on, in its colors. */
+export function pictureOf(project: Project, look: Look, swaps?: [Rgb, Rgb][]): Map<number, string> {
   const picture = new Map<number, string>();
   // The picture has one dot for each light, whatever its zones do.
-  const paint = (part: number, colour: Rgb | null) => { const id = lightOf(part); if (colour || !picture.has(id)) picture.set(id, toHex(colour ?? PLAIN)); };
+  const paint = (part: number, colour: Rgb | null) => { const id = lightOf(part); if (colour || !picture.has(id)) picture.set(id, toHex(colour ? swapped(colour, swaps) : PLAIN)); };
   const visit = ({ values, presets, effects }: Look) => {
     for (const { preset, fixtures } of presets) {
       const kind = project.presets.find((p) => p.id === preset)?.kind;
