@@ -1,18 +1,48 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useRef } from "react";
+import { controlsOf } from "./attributes";
 import { NumberField, TimeField } from "./fields";
 import { MasterChoice } from "./Masters";
-import { words } from "./mappings";
 import { newGesture, send, useApp } from "./store";
-import type { Attribute, Effect, EffectKind } from "./types";
+import type { Attribute, Curve, Effect, EffectKind } from "./types";
 
-const TITLES: [EffectKind["type"], string][] = [["colour", "Color"], ["curve", "Dimmer"], ["position", "Position"]];
+const TITLES: [EffectKind["type"], string][] = [["colour", "Color"], ["curve", "Curve"], ["position", "Position"]];
 
 const toHex = (colour: number[]) => `#${colour.map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}`;
 const fromHex = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255) as [number, number, number];
 
 /** What lights need for this effect to show. */
-const NEEDS: Record<EffectKind["type"], Attribute[]> = { colour: ["red", "cyan"], curve: ["dimmer"], position: ["pan", "tilt"] };
+const NEEDS: Record<EffectKind["type"], Attribute[]> = { colour: ["red", "cyan"], curve: [], position: ["pan", "tilt"] };
+
+/** Which function a curve moves, and between which values. */
+function CurveTarget({ effect, curve, onChange }: { effect: Effect; curve: Curve; onChange: (curve: Curve) => void }) {
+  const project = useApp((s) => s.show?.project);
+  const lights = project?.fixtures.filter((f) => effect.fixtures.includes(f.id)) ?? [];
+  const controls = new Map(lights.flatMap((f) => {
+    const mode = project?.profiles.find((p) => p.id === f.profileId)?.modes[f.mode];
+    return (mode ? controlsOf(mode) : []).map((c) => [c.attribute, c.label] as const);
+  }));
+  // Lights without a dimmer can still be dimmed by an effect.
+  if (!controls.has("dimmer")) controls.set("dimmer", "Dimmer");
+  const heights = curve.points.map((p) => p.y);
+  const low = Math.min(...heights);
+  const high = Math.max(...heights);
+  const stretch = (to: [number, number]) => onChange({
+    ...curve, points: curve.points.map((p) => ({ ...p, y: high === low ? to[1] : to[0] + ((p.y - low) / (high - low)) * (to[1] - to[0]) })),
+  });
+  return (
+    <>
+      <select aria-label="Function" value={curve.attribute} onChange={(e) => onChange({ ...curve, attribute: e.target.value as Attribute })}>
+        {[...controls].map(([attribute, label]) => <option key={attribute} value={attribute}>{label}</option>)}
+      </select>
+      <span className="hint">from</span>
+      <NumberField label="Lowest, in percent" value={low * 100} min={0} max={Math.max(0, high * 100 - 1)} onChange={(v) => stretch([v / 100, high])} />
+      <span className="hint">to</span>
+      <NumberField label="Highest, in percent" value={high * 100} min={Math.min(100, low * 100 + 1)} max={100} onChange={(v) => stretch([low, v / 100])} />
+      <span className="hint">%</span>
+    </>
+  );
+}
 
 function Editor({ effect }: { effect: Effect }) {
   const gesture = useRef(0);
@@ -23,7 +53,10 @@ function Editor({ effect }: { effect: Effect }) {
   return (
     <section className="effect">
       <div className="bar">
-        <strong>{kind.type === "curve" ? kind.curves.map((c) => words(c.attribute)).join(", ") : TITLES.find(([t]) => t === kind.type)?.[1]}</strong>
+        {kind.type !== "curve" && <strong>{TITLES.find(([t]) => t === kind.type)?.[1]}</strong>}
+        {kind.type === "curve" && kind.curves.map((curve, i) => (
+          <CurveTarget key={i} effect={effect} curve={curve} onChange={(next) => change({ curves: kind.curves.map((c, at) => (at === i ? next : c)) })} />
+        ))}
         <span className="hint">{count} {count === 1 ? "light" : "lights"}</span>
         <span className="space" />
         <button aria-label="Remove effect" title="Remove" onClick={() => send({ type: "deleteEffect", effect: effect.id })}><Trash2 size={12} /></button>
@@ -82,7 +115,7 @@ export function Effects() {
   const selection = useApp((s) => s.selection);
   if (!show) return null;
   const has = (type: EffectKind["type"]) =>
-    show.project.fixtures.some((f) => selection.includes(f.id) &&
+    !NEEDS[type].length ? selection.length > 0 : show.project.fixtures.some((f) => selection.includes(f.id) &&
       show.project.profiles.find((p) => p.id === f.profileId)?.modes[f.mode]?.channels.some((c) => NEEDS[type].includes(c.attribute)));
   const add = (kind: EffectKind) => send({
     type: "saveEffect",
