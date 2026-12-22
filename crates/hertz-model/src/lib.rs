@@ -2,15 +2,19 @@
 
 mod effect;
 mod look;
+mod media;
 mod profile;
 mod shared;
+mod timeline;
 
 pub use effect::*;
 pub use look::*;
+pub use media::*;
 pub use profile::*;
 use serde::{Deserialize, Serialize};
 pub use shared::Shared;
 use std::collections::{BTreeMap, BTreeSet};
+pub use timeline::*;
 
 pub const UNIVERSE_SIZE: u16 = 512;
 pub const MAX_UNIVERSE: u16 = 256;
@@ -51,6 +55,11 @@ pub struct Project {
     pub scenes: Vec<Shared<Scene>>,
     #[serde(default)]
     pub masters: Vec<Master>,
+    #[serde(default)]
+    pub timelines: Vec<Shared<Timeline>>,
+    /// Sound files the timelines use. The `.hertz` file holds them, and this only lists them.
+    #[serde(default)]
+    pub media: Vec<MediaFile>,
     /// How long presets take to appear when used live.
     #[serde(default)]
     pub preset_fade: Time,
@@ -66,6 +75,8 @@ impl Default for Project {
             presets: Vec::new(),
             scenes: Vec::new(),
             masters: Vec::new(),
+            timelines: Vec::new(),
+            media: Vec::new(),
             preset_fade: Time::default(),
         }
     }
@@ -87,6 +98,8 @@ pub enum ModelError {
     NestedPreset(String),
     #[error("The fixture profile \"{0}\" is not valid.")]
     BadProfile(String),
+    #[error("The timeline \"{0}\" is not valid.")]
+    BadTimeline(String),
 }
 
 impl Project {
@@ -131,6 +144,12 @@ impl Project {
         unique("masters", self.masters.iter().map(|m| m.id))?;
         for scene in &self.scenes {
             unique("steps", scene.steps.iter().map(|s| s.id))?;
+        }
+        unique("timelines", self.timelines.iter().map(|t| t.id))?;
+        for timeline in &self.timelines {
+            if !timeline.is_valid() {
+                return Err(ModelError::BadTimeline(timeline.settings.name.clone()));
+            }
         }
         for preset in &self.presets {
             if self.has_nested_look(preset) {

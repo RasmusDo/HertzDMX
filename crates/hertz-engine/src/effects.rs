@@ -3,7 +3,7 @@
 use crate::clock::{Clocks, Origin};
 use crate::layers::Layer;
 use hertz_model::{
-    Attribute, Blend, CurvePoint, Effect, EffectKind, Line, MasterId, Path, Project, Shape, Time,
+    Attribute, Blend, CurvePoint, Effect, EffectKind, MasterId, Path, Project, Shape, Time,
     MAIN_MASTER,
 };
 use std::f32::consts::TAU;
@@ -149,33 +149,7 @@ pub fn sample(points: &[CurvePoint], x: f32) -> f32 {
         return from.y;
     };
     let t = (x - from.x) / (to.x - from.x);
-    let mix = match from.line {
-        Line::Linear => t,
-        Line::Smooth => t * t * (3.0 - 2.0 * t),
-        Line::Hold => 0.0,
-        Line::Bezier { from, to } => bezier(from, to, t),
-    };
-    lerp(from.y, to.y, mix)
-}
-
-/// CSS `cubic-bezier`: finds the point on the curve at time `x` and returns its height.
-fn bezier(a: [f32; 2], b: [f32; 2], x: f32) -> f32 {
-    let axis = |a: f32, b: f32, t: f32| {
-        let u = 1.0 - t;
-        3.0 * u * u * t * a + 3.0 * u * t * t * b + t * t * t
-    };
-    // Time only moves forward when the control points stay within the segment.
-    let (ax, bx) = (a[0].clamp(0.0, 1.0), b[0].clamp(0.0, 1.0));
-    let (mut low, mut high) = (0.0, 1.0);
-    for _ in 0..20 {
-        let middle = (low + high) / 2.0;
-        if axis(ax, bx, middle) < x {
-            low = middle;
-        } else {
-            high = middle;
-        }
-    }
-    axis(a[1], b[1], (low + high) / 2.0)
+    lerp(from.y, to.y, from.line.mix(t))
 }
 
 /// Offset from the center of the path at `x`, which runs from 0.0 to 1.0.
