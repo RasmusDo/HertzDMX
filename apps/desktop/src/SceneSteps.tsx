@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, Pause, Play, Plus, SkipForward, Square, Trash2 } fr
 import { openContextMenu } from "./ContextMenu";
 import { FolderField, TextField, TimeField } from "./fields";
 import { MasterChoice } from "./Masters";
+import { NewScene } from "./NewScene";
 import { isProgrammerEmpty, send, useApp } from "./store";
 import type { Scene, SceneSettings, StepTiming } from "./types";
 
@@ -12,7 +13,15 @@ export function SceneSteps() {
   const show = useApp((s) => s.show);
   const scene = useApp((s) => s.show?.project.scenes.find((o) => o.id === s.scene));
   const run = useApp((s) => s.live?.scenes.find((r) => r.scene === s.scene));
-  if (!show || !scene) return <p className="panel hint">Choose a scene in the scene list to see its steps.</p>;
+  if (!show) return null;
+  if (!scene) {
+    return (
+      <div className="panel">
+        <div className="bar"><NewScene /></div>
+        <p className="hint">Set some lights or add an effect, then press Scene to store them as the first step. To see the steps of another scene, choose it under Scene buttons or Scene list.</p>
+      </div>
+    );
+  }
 
   const id = scene.id;
   const empty = isProgrammerEmpty(show);
@@ -27,6 +36,8 @@ export function SceneSteps() {
         <button className="primary" disabled={empty} title="Stores the programmer as a new step" onClick={() => send({ type: "addStep", scene: id })}>
           <Plus size={12} /> Add step
         </button>
+        <span className="space" />
+        <NewScene />
       </div>
       <div className="bar">
         <TextField label="Scene name" value={scene.name} onChange={(name) => change({ name })} />

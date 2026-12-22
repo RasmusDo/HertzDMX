@@ -1,10 +1,11 @@
-import { Pencil, Play, Plus, Repeat, SkipForward, Square } from "lucide-react";
+import { Pencil, Play, Repeat, SkipForward, Square } from "lucide-react";
 import { type CSSProperties, useLayoutEffect, useState } from "react";
 import { openContextMenu } from "./ContextMenu";
 import { byFolder } from "./fields";
 import { folderHues } from "./folderHues";
 import { sceneMenu } from "./sceneMenu";
-import { isProgrammerEmpty, send, useApp } from "./store";
+import { NewScene } from "./NewScene";
+import { send, useApp } from "./store";
 import { SCENE_DRAG } from "./timeline";
 import type { Scene } from "./types";
 import { showPanel } from "./workspace";
@@ -34,7 +35,6 @@ export function SceneBoard({ large = false }: { large?: boolean }) {
   const { setArea, rows } = useRows(large ? ROW.large : ROW.small);
   if (!show) return null;
   const { scenes } = show.project;
-  const empty = isProgrammerEmpty(show);
   const folders = byFolder(scenes, (s) => s.folder);
   const hues = folderHues(scenes);
   const hue = (name: string) => ({ "--hue": hues.get(name) }) as CSSProperties;
@@ -49,10 +49,7 @@ export function SceneBoard({ large = false }: { large?: boolean }) {
             <button key={name} style={hue(name)} aria-pressed={open === name} onClick={() => setFolder(name)}>{name || "Scenes"}</button>
           ))}
           <span className="space" />
-          {!large && (
-            <button disabled={empty} title={empty ? "Set some lights first, then store them as a scene" : "Stores the programmer as a new scene"}
-              onClick={() => { send({ type: "createScene", name: `Scene ${scenes.length + 1}` }); showPanel("scene"); }}><Plus size={13} /> Scene</button>
-          )}
+          {!large && <NewScene />}
         </div>
       )}
       {!scenes.length && <p className="hint">{large ? "Scenes you make under Control appear here as buttons." : "Set some lights, then press Scene to store them."}</p>}
