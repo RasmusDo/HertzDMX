@@ -207,6 +207,9 @@ export interface Preset {
     | { type: "look"; look: Look };
 }
 
+/** One step of one scene. */
+export interface StepPlace { scene: number; step: number }
+
 export interface SceneSettings {
   name: string;
   loop: boolean;
@@ -622,12 +625,13 @@ export type Command =
   | { type: "storeStep"; scene: number; step: number; merge: boolean }
   | { type: "setStepTiming"; scene: number; step: number; timing: StepTiming }
   | { type: "moveStep"; scene: number; step: number; to: number }
+  | { type: "duplicateStep"; scene: number; step: number }
   | { type: "deleteStep"; scene: number; step: number }
   | { type: "loadStep"; scene: number; step: number }
   | { type: "usePreset"; preset: number; fixtures?: number[] }
   | { type: "releasePreset"; preset: number }
-  | { type: "saveEffect"; effect: Effect; gesture?: number }
-  | { type: "deleteEffect"; effect: number }
+  | { type: "saveEffect"; effect: Effect; /** Without one, the effect goes to the programmer. */ step?: StepPlace; gesture?: number }
+  | { type: "deleteEffect"; effect: number; step?: StepPlace }
   | { type: "releaseProgrammer"; fixtures?: number[]; fade?: Time }
   // Timelines. Numbers inside a timeline belong to that timeline only.
   | { type: "createTimeline"; name: string }

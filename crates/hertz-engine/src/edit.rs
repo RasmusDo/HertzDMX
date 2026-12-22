@@ -1,6 +1,6 @@
 //! Changes to the saved looks: groups, presets, scenes, masters and the programmer.
 
-use crate::show::State;
+use crate::show::{State, StepPlace};
 use hertz_model::{
     next_id, Attribute, Clip, Effect, EffectId, FixtureId, Group, GroupId, Look, Master, MasterId,
     MasterKind, Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Scene, SceneId,
@@ -494,19 +494,32 @@ impl State {
         }
     }
 
-    pub fn save_effect(&mut self, effect: Effect) -> Result<(), String> {
-        let effects = &mut self.programmer.effects;
+    /// The look of a step, or the programmer.
+    fn look_mut(&mut self, step: Option<StepPlace>) -> Result<&mut Look, String> {
+        match step {
+            Some(StepPlace { scene, step }) => Ok(&mut self.step_mut(scene, step)?.look),
+            None => Ok(&mut self.programmer),
+        }
+    }
+
+    pub fn save_effect(&mut self, effect: Effect, step: Option<StepPlace>) -> Result<(), String> {
+        let look = self.look_mut(step)?;
         if effect.id == 0 {
-            self.programmer.add_effect(effect);
+            look.add_effect(effect);
             return Ok(());
         }
-        let old = effects.iter_mut().find(|e| e.id == effect.id);
-        *old.ok_or("That effect is no longer in the programmer.")? = effect;
+        let old = look.effects.iter_mut().find(|e| e.id == effect.id);
+        *old.ok_or(if step.is_some() {
+            "That effect is no longer in the step."
+        } else {
+            "That effect is no longer in the programmer."
+        })? = effect;
         Ok(())
     }
 
-    pub fn delete_effect(&mut self, id: EffectId) {
-        self.programmer.effects.retain(|e| e.id != id);
+    pub fn delete_effect(&mut self, id: EffectId, step: Option<StepPlace>) -> Result<(), String> {
+        self.look_mut(step)?.effects.retain(|e| e.id != id);
+        Ok(())
     }
 
     /// Makes a scene with the programmer as its first step.
@@ -586,6 +599,18 @@ impl State {
             return Err(EMPTY_PROGRAMMER.into());
         }
         Ok(self.programmer.clone())
+    }
+
+    pub fn duplicate_step(&mut self, scene: SceneId, step: StepId) -> Result<(), String> {
+        let steps = &mut self.scene_mut(scene)?.steps;
+        let at = steps.iter().position(|s| s.id == step);
+        let at = at.ok_or("That step is no longer in the scene.")?;
+        let copy = Step {
+            id: next_id(steps.iter().map(|s| s.id)),
+            ..steps[at].clone()
+        };
+        steps.insert(at + 1, copy);
+        Ok(())
     }
 
     pub fn delete_step(&mut self, scene: SceneId, step: StepId) -> Result<(), String> {
