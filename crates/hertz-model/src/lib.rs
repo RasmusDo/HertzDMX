@@ -3,12 +3,14 @@
 mod control;
 mod effect;
 mod look;
+mod media;
 mod profile;
 mod shared;
 
 pub use control::*;
 pub use effect::*;
 pub use look::*;
+pub use media::*;
 pub use profile::*;
 
 use serde::{Deserialize, Serialize};
@@ -17,8 +19,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const UNIVERSE_SIZE: u16 = 512;
 pub const MAX_UNIVERSE: u16 = 256;
-/// Raise this, and add an upgrade step in `hertz-project`, when saved data changes shape.
-pub const PROJECT_VERSION: u32 = 1;
+/// Raise this in every build that saves something new, even when old projects still open. An older
+/// Hertz would otherwise open the project, drop what it does not know and lose it on the next save.
+/// Each new version needs an upgrade step in `hertz-project`.
+pub const PROJECT_VERSION: u32 = 2;
 
 pub type FixtureId = u32;
 pub type Universe = [u8; UNIVERSE_SIZE as usize];
@@ -93,6 +97,9 @@ pub struct Project {
     /// How long presets take to appear when used live.
     #[serde(default)]
     pub preset_fade: Time,
+    /// Every audio file the show uses. Saving packs them into the project file.
+    #[serde(default)]
+    pub media: Vec<MediaFile>,
 }
 
 impl Default for Project {
@@ -107,6 +114,7 @@ impl Default for Project {
             scenes: Vec::new(),
             masters: Vec::new(),
             preset_fade: Time::default(),
+            media: Vec::new(),
         }
     }
 }
@@ -127,6 +135,8 @@ pub enum ModelError {
     NestedPreset(String),
     #[error("The fixture profile \"{0}\" is not valid.")]
     BadProfile(String),
+    #[error("The audio file \"{0}\" is in the project twice.")]
+    DuplicateMedia(String),
     #[error(transparent)]
     Control(#[from] ControlError),
 }
@@ -174,6 +184,12 @@ impl Project {
         unique("masters", self.masters.iter().map(|m| m.id))?;
         for scene in &self.scenes {
             unique("steps", scene.steps.iter().map(|s| s.id))?;
+        }
+        let mut media = BTreeSet::new();
+        for file in &self.media {
+            if !media.insert(&file.id) {
+                return Err(ModelError::DuplicateMedia(file.name.clone()));
+            }
         }
         for preset in &self.presets {
             if self.has_nested_look(preset) {

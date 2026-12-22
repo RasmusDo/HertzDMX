@@ -9,7 +9,9 @@ What works today:
 - Arrange lights on a stage view that shows their live color.
 - Scenes with steps, linked presets, effects, masters and tap tempo. The engine plays them, and their panels come next.
 - Send DMX over Art-Net, 40 times a second.
-- Save and open `.hertz` project files. They work the same on Windows and macOS.
+- Save and open `.hertz` project files. Each one holds everything the show needs, so a show made on Windows opens on
+  macOS.
+- Automatic backups. After a crash, Hertz offers the changes that were not saved, up to the last 10 seconds.
 
 ## Run it
 
@@ -53,7 +55,7 @@ save it.
 | `crates/hertz-engine` | Owns the show, plays scenes and effects and renders DMX on its own thread |
 | `crates/hertz-output` | Art-Net |
 | `crates/hertz-control` | MIDI controllers and keyboard: learning, mappings, layers and controller lights |
-| `crates/hertz-project` | Saves and opens `.hertz` files |
+| `crates/hertz-project` | Saves, opens and upgrades `.hertz` files, and keeps backups |
 | `apps/desktop/src-tauri` | Desktop app that connects the engine and the interface |
 | `apps/desktop/src` | Interface in React |
 

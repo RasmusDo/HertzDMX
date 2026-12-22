@@ -235,3 +235,8 @@ label.bar { display: flex; }
 .patch-form .next { grid-column: span 4; }
 .add .check { display: flex; height: auto; }
 .add .check input { width: auto; }
+
+.backups { width: 460px; }
+.backups > div { display: grid; gap: 14px; }
+.backups .scroll { max-height: 50vh; overflow-y: auto; }
+.backups td:last-child { text-align: right; }

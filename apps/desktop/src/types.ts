@@ -11,6 +11,15 @@ export type Attribute =
   | "effect" | "effectSpeed" | "soundSensitivity" | "fog" | "control" | "unused"
   | `other${number}`;
 
+/** A copy of a show on this computer. */
+export interface Backup {
+  id: string;
+  /** In milliseconds since 1970. */
+  time: number;
+  /** Null if the show was never saved. */
+  path: string | null;
+}
+
 export type Values = Partial<Record<Attribute, number>>;
 
 export interface Range {

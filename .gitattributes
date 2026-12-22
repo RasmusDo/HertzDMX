@@ -2,4 +2,5 @@
 *.png binary
 *.ico binary
 *.icns binary
+*.hertz binary
 *.zip binary

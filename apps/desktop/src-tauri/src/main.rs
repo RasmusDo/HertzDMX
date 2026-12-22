@@ -2,6 +2,7 @@
 
 mod control;
 mod fixtures;
+mod projects;
 
 use hertz_control::Controls;
 use hertz_engine::{Command, Engine, Event, Snapshot};
@@ -11,7 +12,7 @@ use serde::{de::DeserializeOwned, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
 #[tauri::command(async)]
 fn apply(engine: State<Engine>, command: Command) -> Result<(), String> {
@@ -44,31 +45,6 @@ fn snapshot(engine: State<Engine>) -> Result<serde_json::Value, String> {
 #[tauri::command]
 fn effect_templates() -> Vec<EffectTemplate> {
     hertz_model::effect_templates()
-}
-
-#[tauri::command(async)]
-fn new_project(engine: State<Engine>, controls: State<Controls>) -> Result<(), String> {
-    engine.load(Project::default())?;
-    controls.reset();
-    Ok(())
-}
-
-#[tauri::command(async)]
-fn open_project(
-    engine: State<Engine>,
-    controls: State<Controls>,
-    path: PathBuf,
-) -> Result<(), String> {
-    engine.load(hertz_project::load(&path).map_err(|e| e.to_string())?)?;
-    controls.reset();
-    Ok(())
-}
-
-#[tauri::command(async)]
-fn save_project(engine: State<Engine>, path: PathBuf) -> Result<(), String> {
-    let project = engine.project()?;
-    hertz_project::save(&path, &project).map_err(|e| e.to_string())?;
-    engine.mark_saved(project)
 }
 
 #[tauri::command(async)]
@@ -175,6 +151,7 @@ fn main() {
             }
             fixtures::start(app.handle())?;
             app.manage(control::start(app.handle(), engine.clone()));
+            projects::start(app.handle(), engine.clone())?;
             app.manage(engine);
             Ok(())
         })
@@ -182,9 +159,14 @@ fn main() {
             apply,
             snapshot,
             effect_templates,
-            new_project,
-            open_project,
-            save_project,
+            projects::project_status,
+            projects::new_project,
+            projects::open_project,
+            projects::save_project,
+            projects::backups,
+            projects::restore_backup,
+            projects::decline_recovery,
+            projects::discard_changes,
             outputs,
             set_outputs,
             fixtures::library_problems,
@@ -205,8 +187,13 @@ fn main() {
             control::control_settings,
             control::set_control_settings
         ])
-        .run(tauri::generate_context!())
-        .expect("Hertz could not start");
+        .build(tauri::generate_context!())
+        .expect("Hertz could not start")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                projects::finish(app);
+            }
+        });
 }
 
 #[cfg(test)]

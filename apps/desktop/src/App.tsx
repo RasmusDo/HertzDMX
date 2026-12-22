@@ -1,10 +1,11 @@
 import { Cable, CirclePlus, Clapperboard, Eraser, EyeOff, Grid3x3, Keyboard, LayoutDashboard, Lightbulb, type LucideIcon, Moon, OctagonX, Redo2, Save, SlidersVertical, Undo2, Waves } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AboutDialog } from "./AboutDialog";
+import { BackupsDialog, RecoveryDialog } from "./Backups";
 import { forwardKeys, stopLearning } from "./keys";
 import { Menu } from "./Menu";
 import { OutputDialog } from "./OutputDialog";
-import { isProgrammerEmpty, newProject, openProject, saveProject, select, send, useApp } from "./store";
+import { fileName, isProgrammerEmpty, newProject, openProject, saveProject, select, send, useApp } from "./store";
 import { applyLayout, LAYOUTS, PANELS, type PanelId, showPanel, Workspace } from "./workspace";
 
 const selectAll = () => select(useApp.getState().show?.project.fixtures.map((f) => f.id) ?? []);
@@ -52,7 +53,7 @@ function Tool({ icon: Icon, label, onClick, disabled, pressed, title }: {
   );
 }
 
-function MenuBar({ onOutputs, onAbout }: { onOutputs: () => void; onAbout: () => void }) {
+function MenuBar({ onOutputs, onBackups, onAbout }: { onOutputs: () => void; onBackups: () => void; onAbout: () => void }) {
   const show = useApp((s) => s.show);
   const path = useApp((s) => s.path);
   const selection = useApp((s) => s.selection);
@@ -64,6 +65,7 @@ function MenuBar({ onOutputs, onAbout }: { onOutputs: () => void; onAbout: () =>
         { label: "Open", shortcut: `${MOD}O`, run: () => void openProject() },
         { label: "Save", shortcut: `${MOD}S`, run: () => void saveProject() },
         { label: "Save as", shortcut: `${MOD}Shift+S`, run: () => void saveProject(true) },
+        { label: "Restore a backup", run: onBackups },
         { label: "DMX output settings", run: onOutputs },
       ]} />
       <Menu label="Edit" items={[
@@ -76,7 +78,7 @@ function MenuBar({ onOutputs, onAbout }: { onOutputs: () => void; onAbout: () =>
       <Menu label="Layout" items={LAYOUTS.map((name) => ({ label: name, run: () => applyLayout(name) }))} />
       <Menu label="Window" items={(Object.keys(PANELS) as PanelId[]).map((id) => ({ label: PANELS[id], run: () => showPanel(id) }))} />
       <Menu label="Help" items={[{ label: "About Hertz", run: onAbout }]} />
-      <span className="project-name">{path?.split(/[\\/]/).at(-1) ?? "Untitled"}{show?.unsaved && " (unsaved)"}</span>
+      <span className="project-name">{fileName(path)}{show?.unsaved && " (unsaved)"}</span>
     </header>
   );
 }
@@ -174,11 +176,12 @@ export function App() {
   useEffect(forwardKeys, []);
   const [outputsOpen, setOutputsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [backupsOpen, setBackupsOpen] = useState(false);
   const openOutputs = () => setOutputsOpen(true);
   const error = useApp((s) => s.error);
   return (
     <div className="app">
-      <MenuBar onOutputs={openOutputs} onAbout={() => setAboutOpen(true)} />
+      <MenuBar onOutputs={openOutputs} onBackups={() => setBackupsOpen(true)} onAbout={() => setAboutOpen(true)} />
       <Toolbar onOutputs={openOutputs} />
       {error && (
         <div className="error" role="alert">
@@ -188,6 +191,8 @@ export function App() {
       )}
       <Workspace />
       <StatusBar onOutputs={openOutputs} />
+      <RecoveryDialog />
+      {backupsOpen && <BackupsDialog onClose={() => setBackupsOpen(false)} />}
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
       {outputsOpen && <OutputDialog onClose={() => setOutputsOpen(false)} />}
     </div>
