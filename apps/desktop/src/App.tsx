@@ -7,16 +7,26 @@ import { forwardKeys, stopLearning } from "./keys";
 import { Menu } from "./Menu";
 import { OutputDialog } from "./OutputDialog";
 import { summarize } from "./outputs";
-import { attempt, fileName, isProgrammerEmpty, newProject, openProject, saveProject, select, send, useApp } from "./store";
+import { attempt, fadeOutProgrammer, fileName, isProgrammerEmpty, newProject, openProject, saveProject, select, send, SNEAK_MS, useApp } from "./store";
+import { Touch } from "./Touch";
+import type { Snapshot } from "./types";
 import { LayoutsDialog } from "./LayoutsDialog";
-import { applyLayout, LAYOUTS, openLayout, ownLayouts, PANELS, type PanelId, showPanel, Workspace } from "./workspace";
+import { applyLayout, LAYOUTS, type LayoutName, layoutsOf, openLayout, openTab, ownLayouts, PANELS, type PanelId, showPanel, TABS, useTab, Workspace } from "./workspace";
 
 const selectAll = () => select(useApp.getState().show?.project.fixtures.map((f) => f.id) ?? []);
-const SNEAK_MS = 2000;
+
+/** What each built-in layout is for. */
+const LAYOUT_TOOLS: Record<LayoutName, [LucideIcon, string]> = {
+  Patch: [Grid3x3, "Layout for adding and addressing lights"],
+  Controls: [Keyboard, "Layout for MIDI and keyboard mappings"],
+  Scenes: [Clapperboard, "Layout for building scenes and effects"],
+  Timeline: [AudioLines, "Layout for scenes along music"],
+  Stage: [LayoutDashboard, "Layout with a large stage view"],
+};
 const MOD = navigator.userAgent.includes("Mac") ? "Cmd+" : "Ctrl+";
 
 /** Only here does Delete mean the selected lights. After a click in the scene list, for example, it must not touch the patch. */
-const SHOWS_LIGHTS = ".stage, .patch-list, .universe";
+const SHOWS_LIGHTS = ".dv-content-container .stage, .patch-list, .universe";
 
 function useShortcuts() {
   useEffect(() => {
@@ -32,6 +42,7 @@ function useShortcuts() {
         if (key === "s") void saveProject(event.shiftKey);
         else if (key === "o") void openProject();
         else if (key === "n") void newProject();
+        else if (TABS[Number(key) - 1]) openTab(TABS[Number(key) - 1]![0]);
         else if (typing) return;
         else if (key === "y" || (key === "z" && event.shiftKey)) send({ type: "redo" });
         else if (key === "z") send({ type: "undo" });
@@ -65,13 +76,18 @@ function Tool({ icon: Icon, label, onClick, disabled, pressed, title }: {
   );
 }
 
-function MenuBar({ onOutputs, onBackups, onAbout, onLayouts }: { onOutputs: () => void; onBackups: () => void; onAbout: () => void; onLayouts: () => void }) {
+function TopBar({ onOutputs, onBackups, onAbout, onLayouts }: { onOutputs: () => void; onBackups: () => void; onAbout: () => void; onLayouts: () => void }) {
   const show = useApp((s) => s.show);
   const path = useApp((s) => s.path);
   const selection = useApp((s) => s.selection);
+  const tab = useTab((s) => s.tab);
   return (
-    <header className="menu-bar">
-      <strong>Hertz</strong>
+    <header className="top-bar">
+      <nav className="tabs" aria-label="Tabs">
+        {TABS.map(([id, label, title], i) => (
+          <button key={id} aria-current={tab === id ? "page" : undefined} title={`${title} (${MOD}${i + 1})`} onClick={() => openTab(id)}>{label}</button>
+        ))}
+      </nav>
       <Menu label="File" items={[
         { label: "New", shortcut: `${MOD}N`, run: () => void newProject() },
         { label: "Open", shortcut: `${MOD}O`, run: () => void openProject() },
@@ -88,20 +104,39 @@ function MenuBar({ onOutputs, onBackups, onAbout, onLayouts }: { onOutputs: () =
         { label: "Delete selected lights", shortcut: "Delete", disabled: !selection.length, run: () => send({ type: "unpatch", fixtures: selection }) },
       ]} />
       <Menu label="Layout" items={[
-        ...LAYOUTS.map((name) => ({ label: name, run: () => applyLayout(name) })),
+        ...(Object.keys(LAYOUTS) as LayoutName[]).map((name) => ({ label: name, run: () => applyLayout(name) })),
         ...Object.keys(ownLayouts()).map((name) => ({ label: name, run: () => void attempt(async () => openLayout(name)) })),
-        { label: "Save or delete layouts", run: onLayouts },
+        { label: "Save or delete layouts", disabled: tab === "touch", run: onLayouts },
       ]} />
       <Menu label="Window" items={(Object.keys(PANELS) as PanelId[]).map((id) => ({ label: PANELS[id], run: () => showPanel(id) }))} />
       <Menu label="Help" items={[{ label: "About Hertz", run: onAbout }]} />
       <span className="project-name">{fileName(path)}{show?.unsaved && " (unsaved)"}</span>
+      {show && tab !== "touch" && <Live show={show} />}
     </header>
+  );
+}
+
+/** What has to stay in reach on every tab. The Touch page has its own, larger ones. */
+function Live({ show }: { show: Snapshot }) {
+  return (
+    <div className="live">
+      <Tempo />
+      <label className="master" title="Grand master">
+        <SlidersVertical size={15} />
+        <input type="range" aria-label="Grand master" min={0} max={1} step={0.01} value={show.grandMaster}
+          onChange={(e) => send({ type: "setGrandMaster", value: e.target.valueAsNumber })} />
+        <output>{Math.round(show.grandMaster * 100)}%</output>
+      </label>
+      <Tool icon={Moon} label="Blackout" pressed={show.blackout} onClick={() => send({ type: "setBlackout", on: !show.blackout })} />
+      <Tool icon={OctagonX} label="Stop all" title="Stops every running scene and timeline" onClick={() => send({ type: "stopAll" })} />
+    </div>
   );
 }
 
 function Toolbar({ onOutputs }: { onOutputs: () => void }) {
   const show = useApp((s) => s.show);
   const selection = useApp((s) => s.selection);
+  const tab = useTab((s) => s.tab);
   if (!show) return <div className="toolbar" />;
   const highlighting = show.highlight.length > 0;
   return (
@@ -113,7 +148,7 @@ function Toolbar({ onOutputs }: { onOutputs: () => void }) {
       <Tool icon={Eraser} label="Clear" title="Clears the programmer at once" disabled={isProgrammerEmpty(show)} onClick={() => send({ type: "clearProgrammer" })} />
       <Tool icon={Waves} label="Fade out" disabled={isProgrammerEmpty(show)}
         title={`Clears the ${selection.length ? "selected lights" : "programmer"} over ${SNEAK_MS / 1000} seconds`}
-        onClick={() => send({ type: "releaseProgrammer", fixtures: selection, fade: { unit: "ms", value: SNEAK_MS } })} />
+        onClick={fadeOutProgrammer} />
       <Tool icon={EyeOff} label="Blind" pressed={show.blind} title="Lets you build a look without showing it on the lights"
         onClick={() => send({ type: "setBlind", on: !show.blind })} />
       <Tool icon={Lightbulb} label="Highlight" pressed={highlighting} disabled={!highlighting && !selection.length}
@@ -122,23 +157,12 @@ function Toolbar({ onOutputs }: { onOutputs: () => void }) {
       <Tool icon={CirclePlus} label="Quick scene" title="Stores the programmer as a new scene" disabled={isProgrammerEmpty(show)}
         onClick={() => { send({ type: "createScene", name: `Scene ${show.project.scenes.length + 1}` }); showPanel("scene"); }} />
       <hr />
-      <Tool icon={Grid3x3} label="Patch" title="Layout for adding and addressing lights" onClick={() => applyLayout("Patch")} />
-      <Tool icon={Clapperboard} label="Scenes" title="Layout for building scenes and effects" onClick={() => applyLayout("Scenes")} />
-      <Tool icon={AudioLines} label="Timeline" title="Layout for scenes along music" onClick={() => applyLayout("Timeline")} />
-      <Tool icon={LayoutDashboard} label="Stage" title="Layout with a large stage view" onClick={() => applyLayout("Stage")} />
-      <Tool icon={Keyboard} label="Controls" title="Layout for MIDI and keyboard mappings" onClick={() => applyLayout("Controls")} />
+      {layoutsOf(tab).map((name) => {
+        const [icon, title] = LAYOUT_TOOLS[name];
+        return <Tool key={name} icon={icon} label={name} title={title} onClick={() => applyLayout(name)} />;
+      })}
       <hr />
       <Tool icon={Cable} label="DMX output" onClick={onOutputs} />
-      <span className="space" />
-      <Tempo />
-      <label className="master" title="Grand master">
-        <SlidersVertical size={15} />
-        <input type="range" aria-label="Grand master" min={0} max={1} step={0.01} value={show.grandMaster}
-          onChange={(e) => send({ type: "setGrandMaster", value: e.target.valueAsNumber })} />
-        <output>{Math.round(show.grandMaster * 100)}%</output>
-      </label>
-      <Tool icon={Moon} label="Blackout" pressed={show.blackout} onClick={() => send({ type: "setBlackout", on: !show.blackout })} />
-      <Tool icon={OctagonX} label="Stop all" title="Stops every running scene and timeline" onClick={() => send({ type: "stopAll" })} />
     </div>
   );
 }
@@ -197,17 +221,18 @@ export function App() {
   const [layoutsOpen, setLayoutsOpen] = useState(false);
   const openOutputs = () => setOutputsOpen(true);
   const error = useApp((s) => s.error);
+  const tab = useTab((s) => s.tab);
   return (
     <div className="app">
-      <MenuBar onOutputs={openOutputs} onBackups={() => setBackupsOpen(true)} onAbout={() => setAboutOpen(true)} onLayouts={() => setLayoutsOpen(true)} />
-      <Toolbar onOutputs={openOutputs} />
+      <TopBar onOutputs={openOutputs} onBackups={() => setBackupsOpen(true)} onAbout={() => setAboutOpen(true)} onLayouts={() => setLayoutsOpen(true)} />
+      {tab !== "touch" && <Toolbar onOutputs={openOutputs} />}
       {error && (
         <div className="error" role="alert">
           {error}
           <button onClick={() => useApp.setState({ error: null })}>Dismiss</button>
         </div>
       )}
-      <Workspace />
+      {tab === "touch" ? <Touch /> : <Workspace key={tab} tab={tab} />}
       <StatusBar onOutputs={openOutputs} />
       <ContextMenu />
       <RecoveryDialog />

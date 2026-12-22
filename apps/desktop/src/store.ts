@@ -39,6 +39,10 @@ export const send = createQueue((command) => invoke("apply", { command }), showE
 export const isProgrammerEmpty = (show: Snapshot) =>
   !Object.keys(show.programmer).length && !show.programmerPresets.length && !show.programmerEffects.length;
 
+export const SNEAK_MS = 2000;
+/** Slowly lets go of the selected lights, or of everything when no light is selected. */
+export const fadeOutProgrammer = () => send({ type: "releaseProgrammer", fixtures: useApp.getState().selection, fade: { unit: "ms", value: SNEAK_MS } });
+
 let gesture = Date.now();
 /** Every change made with the same number becomes one undo step. */
 export const newGesture = () => ++gesture;

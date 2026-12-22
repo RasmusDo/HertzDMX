@@ -6,7 +6,9 @@ What works today:
 
 - Patch generic fixtures and see which addresses are in use or clash.
 - Control lights with faders, a color picker and a pan/tilt pad, with undo and redo.
-- Arrange lights on a stage view that shows their live color.
+- Three tabs along the top: Setup for the patch, Control for scenes and effects, and Touch with large buttons and faders
+  for running the show.
+- Arrange lights on a stage view that draws each kind of light, with its live color and where it points.
 - Scenes with steps, linked presets, effects, masters and tap tempo.
 - Timelines that hold scenes and sound, with the lights in step with what comes out of the speakers.
 - Send up to 256 universes over Art-Net and sACN, 40 times a second, with a status for every output.
