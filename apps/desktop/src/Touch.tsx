@@ -21,7 +21,7 @@ export function Touch() {
   if (!show) return <main />;
   const pages = show.project.touchPages;
   const page = pages.find((p) => p.id === open.page);
-  const editing = open.editing && !!page;
+  const { editing } = open;
   const add = () => {
     const id = Math.max(0, ...pages.map((p) => p.id)) + 1;
     send({ type: "saveTouchPage", page: { id: 0, name: `Page ${pages.length + 1}`, items: [] } });
@@ -36,17 +36,17 @@ export function Touch() {
         <span className="space" />
         {/* The overview has its own. A page can not leave it out. */}
         {page && <LaserSwitch className="" size={16} />}
-        {page && <button aria-pressed={editing} onClick={() => useOpen.setState({ editing: !editing })}><Pencil size={13} /> {editing ? "Done" : "Edit"}</button>}
+        {(page || !!show.project.scenes.length) && <button aria-pressed={editing} title={page ? "Add, move and remove what is on this page" : "Move scenes and sort them into folders"} onClick={() => useOpen.setState({ editing: !editing })}><Pencil size={13} /> {editing ? "Done" : "Edit"}</button>}
       </nav>
-      {!page ? <Overview show={show} /> : editing ? <TouchPageEditor key={page.id} page={page} /> : <TouchPageView page={page} />}
+      {!page ? <Overview show={show} editing={editing} /> : editing ? <TouchPageEditor key={page.id} page={page} /> : <TouchPageView page={page} />}
     </main>
   );
 }
 
-function Overview({ show }: { show: Snapshot }) {
+function Overview({ show, editing }: { show: Snapshot; editing: boolean }) {
   return (
     <div className="touch">
-      <SceneBoard large />
+      <SceneBoard large editing={editing} />
       <Faders show={show} />
       <div className="touch-stage"><StageView touch /></div>
       <Pads show={show} />

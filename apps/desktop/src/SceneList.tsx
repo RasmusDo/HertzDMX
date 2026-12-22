@@ -1,9 +1,10 @@
 import { Play, Square, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { openContextMenu } from "./ContextMenu";
-import { byFolder, FolderButton, useClosed } from "./fields";
+import { FolderButton, useClosed } from "./fields";
 import { NewScene } from "./NewScene";
 import { send, useApp } from "./store";
+import { sceneFolders } from "./sceneOrder";
 import { sceneMenu } from "./sceneMenu";
 import { SCENE_DRAG } from "./timeline";
 
@@ -24,7 +25,7 @@ export function SceneList() {
         <NewScene />
       </div>
       {!scenes.length && <p className="hint">Set some lights, then press Scene to store them.</p>}
-      {byFolder(found, (s) => s.folder).map(([folder, inside]) => (
+      {sceneFolders(found).map(([folder, inside]) => (
         <section key={folder}>
           {folder && <FolderButton name={folder} count={inside.length} closed={isClosed(folder)} onClick={() => toggle(folder)} />}
           {!isClosed(folder) && <ul className="scene-list">

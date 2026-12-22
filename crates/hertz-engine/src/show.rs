@@ -1,5 +1,5 @@
 use crate::clock::{Clocks, LiveBeat, Origin, Passed};
-use crate::edit::{NewLane, NewLooks};
+use crate::edit::{NewLane, NewLooks, ScenePlace};
 use crate::effects::{cycles, places, Masters};
 use crate::lasers::LaserSlots;
 use crate::layers::{blend, cover, mark, render_look, EffectKey, Frame, Layer, Source, Sources};
@@ -196,6 +196,11 @@ pub enum Command {
     },
     DeleteScene {
         scene: SceneId,
+    },
+    /// Puts scenes in this order and in these folders. Scenes that are left out keep their folder
+    /// and follow after the others.
+    ArrangeScenes {
+        scenes: Vec<ScenePlace>,
     },
     SetSceneSettings {
         scene: SceneId,
@@ -1254,6 +1259,7 @@ impl State {
             Command::SetPresetFade { fade } => self.project.preset_fade = fade,
             Command::CreateScene { name } => self.create_scene(name)?,
             Command::DeleteScene { scene } => self.delete_scene(scene),
+            Command::ArrangeScenes { scenes } => self.arrange_scenes(scenes)?,
             Command::SetSceneSettings { scene, settings } => {
                 self.scene_mut(scene)?.settings = settings;
             }

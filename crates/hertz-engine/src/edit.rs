@@ -20,6 +20,12 @@ pub struct NewLooks {
     pub scenes: Vec<Scene>,
 }
 
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct ScenePlace {
+    pub scene: SceneId,
+    pub folder: String,
+}
+
 impl NewLooks {
     pub fn is_empty(&self) -> bool {
         self.groups.is_empty()
@@ -540,6 +546,21 @@ impl State {
         for page in &mut self.project.touch_pages {
             page.forget_scene(id);
         }
+    }
+
+    pub fn arrange_scenes(&mut self, places: Vec<ScenePlace>) -> Result<(), String> {
+        let mut order = BTreeMap::new();
+        for (index, ScenePlace { scene, folder }) in places.into_iter().enumerate() {
+            let moved = self.project.scenes.iter().find(|s| s.id == scene);
+            // Editing makes a copy for undo, so scenes that stay in their folder are left alone.
+            if moved.is_none_or(|s| s.settings.folder != folder) {
+                self.scene_mut(scene)?.settings.folder = folder;
+            }
+            order.entry(scene).or_insert(index);
+        }
+        let place = |scene: &Shared<Scene>| order.get(&scene.id).copied().unwrap_or(usize::MAX);
+        self.project.scenes.sort_by_key(place);
+        Ok(())
     }
 
     pub fn scene_mut(&mut self, id: SceneId) -> Result<&mut Scene, String> {
