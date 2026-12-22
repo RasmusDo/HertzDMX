@@ -114,6 +114,11 @@ export interface Effect {
   kind: EffectKind;
 }
 
+export interface EffectTemplate {
+  name: string;
+  kind: EffectKind;
+}
+
 export type EffectKind =
   | { type: "colour"; colours: [number, number, number][]; delay: Time; fade: Time }
   | { type: "curve"; curves: Curve[]; duration: Time; loop: boolean; blend: "replace" | "highest" | "relative" }
@@ -207,6 +212,9 @@ export interface LiveScene {
   remainingMs: number | null;
 }
 
+/** What the engine sends after a change. The project is null when it is still the same. */
+export type ShowUpdate = Omit<Snapshot, "project"> & { project: Snapshot["project"] | null };
+
 export interface Snapshot {
   project: {
     version: number;
@@ -217,6 +225,7 @@ export interface Snapshot {
     scenes: Scene[];
     masters: Master[];
     presetFade: Time;
+    controls: ControlMap;
   };
   programmer: Record<string, Values>;
   programmerPresets: PresetUse[];
@@ -233,6 +242,50 @@ export interface Snapshot {
   canUndo: boolean;
   canRedo: boolean;
   unsaved: boolean;
+}
+
+export type MidiAddress =
+  | { type: "note"; channel: number; note: number }
+  | { type: "cc" | "cc14"; channel: number; controller: number }
+  | { type: "pitchBend"; channel: number };
+
+export type Control =
+  /** `code` is `KeyboardEvent.code`, so it stays the same key on every keyboard language. */
+  | { type: "key"; code: string }
+  | { type: "midi"; device: string; address: MidiAddress; kind: { type: "button" | "fader" | "encoder"; steps?: string } };
+
+export type Action =
+  | { type: "blackout" | "grandMaster" | "clearProgrammer" | "undo" | "redo" | "blind" | "stopAll" }
+  | { type: "level"; fixtures: number[]; groups: number[]; attribute: Attribute }
+  | { type: "preset"; preset: number; fixtures: number[]; groups: number[] }
+  | { type: "scene" | "nextStep" | "pauseScene" | "sceneLevel"; scene: number }
+  | { type: "groupMaster" | "speed" | "tapTempo" | "syncBeat" | "doubleTempo" | "halfTempo"; master: number }
+  | { type: "layer"; layer: number };
+
+export interface Mapping {
+  id: number;
+  /** null for a mapping that always works. */
+  layer: number | null;
+  control: Control;
+  action: Action;
+  button: "toggle" | "hold";
+  low: number;
+  high: number;
+  pickup: boolean;
+  feedback: { off: number; on: number; blink: boolean } | null;
+}
+
+export interface ControlMap {
+  layers: { id: number; name: string }[];
+  mappings: Mapping[];
+}
+
+export interface ControlStatus {
+  devices: { device: string; port: string | null; error: string | null }[];
+  ports: string[];
+  /** Layers that are on. */
+  layers: number[];
+  learn: { type: "waiting" | "turnBack" } | { type: "learned"; control: Control } | null;
 }
 
 export interface LiveFixture {
@@ -269,6 +322,7 @@ export type Command =
   | { type: "setGrandMaster"; value: number }
   | { type: "setBlackout"; on: boolean }
   | { type: "setHighlight"; fixtures: number[] }
+  | { type: "setControls"; controls: ControlMap }
   | { type: "undo" }
   | { type: "redo" }
   | { type: "saveGroup"; group: Group }

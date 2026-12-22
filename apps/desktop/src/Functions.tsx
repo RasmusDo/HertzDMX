@@ -1,33 +1,36 @@
-import { ArrowDownToLine, ArrowUpToLine, Droplet, Lightbulb, List, type LucideIcon, Move, Palette, Sun, Zap } from "lucide-react";
+import { ArrowDownToLine, ArrowUpToLine, Droplet, Lightbulb, List, type LucideIcon, Move, Palette, Settings2, Sun, Zap } from "lucide-react";
 import { type CSSProperties, type PointerEvent, type ReactNode, useRef, useState } from "react";
+import { type Category, choiceAt, type Control, controlsOf, middle } from "./attributes";
 import { newGesture, send, useApp } from "./store";
 import type { Attribute, Snapshot, Values } from "./types";
 
-type Category = "All" | "Dimmer" | "Color" | "Position" | "Beam";
-
-const CATEGORIES: [Category, LucideIcon][] = [
-  ["All", List], ["Dimmer", Sun], ["Color", Palette], ["Position", Move], ["Beam", Lightbulb],
+const CATEGORIES: ["All" | Category, LucideIcon][] = [
+  ["All", List], ["Dimmer", Sun], ["Color", Palette], ["Position", Move], ["Beam", Lightbulb], ["Other", Settings2],
 ];
+const LOOKS: Record<Category, [LucideIcon, string]> = {
+  Dimmer: [Sun, "#b58a1b"], Color: [Droplet, "#7d8590"], Position: [Move, "#2c8a4b"], Beam: [Lightbulb, "#6b7280"], Other: [Settings2, "#6b7280"],
+};
+const TINTS: Partial<Record<Attribute, string>> = {
+  red: "#c0392b", green: "#2c8a4b", blue: "#2f66c8", amber: "#c77a12", uv: "#7442c8", lime: "#7a9a1c", indigo: "#4b3fb0", warmWhite: "#a8875a",
+  addCyan: "#1c93a3", addMagenta: "#b0379b", addYellow: "#a8921a", cyan: "#1c93a3", magenta: "#b0379b", yellow: "#a8921a",
+};
 
-const FADERS: { attribute: Attribute; label: string; category: Category; icon: LucideIcon; tint: string }[] = [
-  { attribute: "dimmer", label: "Dimmer", category: "Dimmer", icon: Sun, tint: "#b58a1b" },
-  { attribute: "strobe", label: "Strobe", category: "Beam", icon: Zap, tint: "#6b7280" },
-  { attribute: "red", label: "Red", category: "Color", icon: Droplet, tint: "#c0392b" },
-  { attribute: "green", label: "Green", category: "Color", icon: Droplet, tint: "#2c8a4b" },
-  { attribute: "blue", label: "Blue", category: "Color", icon: Droplet, tint: "#2f66c8" },
-  { attribute: "white", label: "White", category: "Color", icon: Droplet, tint: "#7d8590" },
-  { attribute: "amber", label: "Amber", category: "Color", icon: Droplet, tint: "#c77a12" },
-  { attribute: "uv", label: "UV", category: "Color", icon: Droplet, tint: "#7442c8" },
-];
+interface Part { control: Control; values: number[] }
 
-/** The current value for each selected fixture that has this attribute. */
-function valuesOf(show: Snapshot, selection: number[], attribute: Attribute): number[] {
-  return selection.flatMap((id) => {
+/** What the selected lights can do together, with the current value of each light that can do it. */
+function partsOf(show: Snapshot, selection: number[]): Map<Attribute, Part> {
+  const parts = new Map<Attribute, Part>();
+  for (const id of selection) {
     const fixture = show.project.fixtures.find((f) => f.id === id);
     const mode = show.project.profiles.find((p) => p.id === fixture?.profileId)?.modes[fixture?.mode ?? 0];
-    const channel = mode?.channels.find((c) => c.attribute === attribute);
-    return channel ? [show.programmer[id]?.[attribute] ?? channel.default] : [];
-  });
+    for (const control of mode ? controlsOf(mode) : []) {
+      const value = show.programmer[id]?.[control.attribute] ?? control.default;
+      const part = parts.get(control.attribute);
+      if (part) part.values.push(value);
+      else parts.set(control.attribute, { control, values: [value] });
+    }
+  }
+  return parts;
 }
 
 function Card({ label, icon: Icon, tint, touched, children }: {
@@ -117,13 +120,17 @@ const hex = (value: number) => Math.round(value * 255).toString(16).padStart(2, 
 export function Functions() {
   const show = useApp((s) => s.show);
   const selection = useApp((s) => s.selection);
-  const [category, setCategory] = useState<Category>("All");
+  const [category, setCategory] = useState<"All" | Category>("All");
   const gesture = useRef(0);
 
   const change = (values: Values, id: number) => send({ type: "setValues", fixtures: selection, values, gesture: id });
-  const values = (a: Attribute) => (show ? valuesOf(show, selection, a) : []);
+  const parts = show ? partsOf(show, selection) : new Map<Attribute, Part>();
+  const values = (a: Attribute) => parts.get(a)?.values ?? [];
   const touched = (...list: Attribute[]) => selection.some((id) => list.some((a) => show?.programmer[id]?.[a] !== undefined));
   const shows = (c: Category) => category === "All" || category === c;
+  const isPad = values("pan").length > 0 && values("tilt").length > 0;
+  const cards = (c: Category) => [...parts.values()].filter(({ control }) => control.category === c && shows(c)
+    && !(isPad && (control.attribute === "pan" || control.attribute === "tilt"))).map(renderCard);
   const fader = (attribute: Attribute, label: string) => {
     const all = values(attribute);
     return all[0] === undefined ? null : (
@@ -142,7 +149,7 @@ export function Functions() {
       </nav>
       {!selection.length && <p className="hint">Select one or more lights to control them.</p>}
       <div className="cards">
-        {FADERS.filter((f) => f.category === "Dimmer" && shows("Dimmer")).map(renderFader)}
+        {cards("Dimmer")}
         {shows("Color") && red !== undefined && green !== undefined && blue !== undefined && (
           <Card label="Color" icon={Palette} tint="#2f66c8" touched={touched("red", "green", "blue")}>
             <input type="color" aria-label="Color" value={`#${hex(red)}${hex(green)}${hex(blue)}`}
@@ -153,7 +160,7 @@ export function Functions() {
               }} />
           </Card>
         )}
-        {FADERS.filter((f) => f.category === "Color" && shows("Color")).map(renderFader)}
+        {cards("Color")}
         {shows("Position") && pan !== undefined && tilt !== undefined && (
           <Card label="Pan/Tilt" icon={Move} tint="#2c8a4b" touched={touched("pan", "tilt")}>
             <PositionPad pan={pan} tilt={tilt} onChange={change} />
@@ -161,13 +168,31 @@ export function Functions() {
             {fader("tilt", "Tilt")}
           </Card>
         )}
-        {FADERS.filter((f) => f.category === "Beam" && shows("Beam")).map(renderFader)}
+        {cards("Position")}
+        {cards("Beam")}
+        {cards("Other")}
       </div>
     </div>
   );
 
-  function renderFader({ attribute, label, icon, tint }: (typeof FADERS)[number]) {
-    const content = fader(attribute, label);
-    return content && <Card key={attribute} label={label} icon={icon} tint={tint} touched={touched(attribute)}>{content}</Card>;
+  function renderCard({ control, values: all }: Part) {
+    const { attribute, label, choices } = control;
+    const [icon, tint] = LOOKS[control.category];
+    const value = all[0] ?? control.default;
+    const chosen = all.every((v) => v === value) ? choiceAt(choices, value) : -1;
+    return (
+      <Card key={attribute} label={label} icon={attribute === "strobe" ? Zap : icon} tint={TINTS[attribute] ?? tint} touched={touched(attribute)}>
+        {fader(attribute, label)}
+        {choices.length > 0 && (
+          <select className="choices" size={2} aria-label={`${label} choice`} value={chosen}
+            onChange={(e) => {
+              const range = choices[Number(e.target.value)];
+              if (range) change({ [attribute]: middle(range) }, newGesture());
+            }}>
+            {choices.map((range, i) => <option key={i} value={i}>{range.label}</option>)}
+          </select>
+        )}
+      </Card>
+    );
   }
 }

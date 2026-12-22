@@ -1,10 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod control;
+mod fixtures;
 
 use hertz_control::Controls;
 use hertz_engine::{Command, Engine, Event, Snapshot};
-use hertz_model::{DmxOutput, FixtureProfile, Project};
+use hertz_model::{DmxOutput, EffectTemplate, Project};
 use hertz_output::{ArtNetConfig, ArtNetOutput};
 use serde::{de::DeserializeOwned, Serialize};
 use std::fs;
@@ -17,14 +18,32 @@ fn apply(engine: State<Engine>, command: Command) -> Result<(), String> {
     engine.apply(command)
 }
 
+/// What the window gets after a change.
+#[derive(Clone, Serialize)]
+struct Update<'a> {
+    /// Left out when it is still the same, so that moving a fader stays quick in a large show.
+    project: Option<&'a Project>,
+    #[serde(flatten)]
+    show: &'a Snapshot,
+}
+
+impl<'a> Update<'a> {
+    fn since(previous: Option<&Snapshot>, show: &'a Snapshot) -> Self {
+        let same = previous.is_some_and(|previous| previous.project == show.project);
+        let project = (!same).then_some(&show.project);
+        Self { project, show }
+    }
+}
+
 #[tauri::command(async)]
-fn snapshot(engine: State<Engine>) -> Result<Snapshot, String> {
-    engine.snapshot()
+fn snapshot(engine: State<Engine>) -> Result<serde_json::Value, String> {
+    let show = engine.snapshot()?;
+    serde_json::to_value(Update::since(None, &show)).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn fixture_library() -> Vec<FixtureProfile> {
-    hertz_fixtures::builtin()
+fn effect_templates() -> Vec<EffectTemplate> {
+    hertz_model::effect_templates()
 }
 
 #[tauri::command(async)]
@@ -127,6 +146,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let handle = app.handle().clone();
+            let mut previous: Option<Arc<Snapshot>> = None;
             let engine = Engine::start(move |event| {
                 // Nothing is listening while the window loads, so a failed send is fine.
                 let _ = match event {
@@ -135,7 +155,10 @@ fn main() {
                         if let Some(controls) = handle.try_state::<Controls>() {
                             controls.show_changed(snapshot.clone());
                         }
-                        handle.emit("show-changed", &*snapshot)
+                        let update = Update::since(previous.as_deref(), &snapshot);
+                        let sent = handle.emit("show-changed", update);
+                        previous = Some(snapshot);
+                        sent
                     }
                     Event::Frame(frame) => {
                         if let Some(controls) = handle.try_state::<Controls>() {
@@ -150,6 +173,7 @@ fn main() {
             if let Ok(configs) = configs.and_then(|path| read_settings::<Vec<_>>(&path)) {
                 let _ = start_outputs(&engine, &configs);
             }
+            fixtures::start(app.handle())?;
             app.manage(control::start(app.handle(), engine.clone()));
             app.manage(engine);
             Ok(())
@@ -157,12 +181,22 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             apply,
             snapshot,
-            fixture_library,
+            effect_templates,
             new_project,
             open_project,
             save_project,
             outputs,
             set_outputs,
+            fixtures::library_problems,
+            fixtures::library_search,
+            fixtures::library_profile,
+            fixtures::library_import,
+            fixtures::library_delete,
+            fixtures::share_user,
+            fixtures::share_sign_in,
+            fixtures::share_sign_out,
+            fixtures::share_search,
+            fixtures::share_download,
             control::control_status,
             control::control_key,
             control::release_keys,
@@ -173,4 +207,30 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("Hertz could not start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hertz_engine::Show;
+
+    #[test]
+    fn the_project_is_sent_only_when_it_changed() {
+        let mut show = Show::default();
+        let first = show.snapshot();
+        show.apply(Command::SetGrandMaster { value: 0.5 }).unwrap();
+        let faded = show.snapshot();
+        show.apply(Command::SetPresetFade {
+            fade: hertz_model::Time::Ms(700.0),
+        })
+        .unwrap();
+        let edited = show.snapshot();
+
+        let json = |previous, show| serde_json::to_value(Update::since(previous, show)).unwrap();
+        assert!(json(None, &first)["project"].is_object());
+        let update = json(Some(&first), &faded);
+        assert!(update["project"].is_null());
+        assert_eq!(update["grandMaster"], 0.5);
+        assert!(json(Some(&faded), &edited)["project"].is_object());
+    }
 }

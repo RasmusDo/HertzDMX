@@ -40,7 +40,7 @@ The first start takes a few minutes, because Rust builds everything once. `npm r
 Hertz comes with the fixtures of the [Open Fixture Library](https://open-fixture-library.org), which many people
 made together under the MIT licence. It also reads GDTF files, and can search [GDTF Share](https://gdtf-share.com)
 for more. That needs a free GDTF Share account of your own. Hertz sends your password only to GDTF Share and does not
-save it. The window for searching and importing fixtures is still being built.
+save it.
 
 <img src="apps/desktop/src/assets/gdtf.svg" alt="GDTF" width="48"> Powered by GDTF
 
