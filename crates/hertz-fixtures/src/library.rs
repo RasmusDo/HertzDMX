@@ -272,13 +272,13 @@ fn order(summary: &Summary) -> (String, String) {
 }
 
 /// Text prepared for searching, so that "par64" and "PAR 64" both find "PAR-64".
-struct SearchText {
-    words: Vec<String>,
+pub(crate) struct SearchText {
+    pub words: Vec<String>,
     joined: String,
 }
 
 impl SearchText {
-    fn new(text: &str) -> Self {
+    pub fn new(text: &str) -> Self {
         let words: Vec<String> = text
             .to_lowercase()
             .split(|c: char| !c.is_alphanumeric())
@@ -298,7 +298,7 @@ impl SearchText {
     }
 
     /// Lower is better. Nothing if a word is not found at all.
-    fn rank(&self, words: &[String]) -> Option<u32> {
+    pub fn rank(&self, words: &[String]) -> Option<u32> {
         words
             .iter()
             .map(|word| {

@@ -13,6 +13,7 @@ roxmltree = { version = "0.21.3", default-features = false, features = ["std"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no-default", "cookies", "gzip"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]

@@ -6,6 +6,8 @@ mod draft;
 mod gdtf;
 mod library;
 mod ofl;
+mod share;
 
 pub use builtin::builtin;
 pub use library::{Imported, Library, LibraryError, ModeSummary, Summary};
+pub use share::{GdtfShare, ShareError, ShareFixture, Uploader};

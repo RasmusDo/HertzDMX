@@ -55,6 +55,38 @@ export interface FixtureProfile {
   source?: { library: string; licence?: string; version?: string; url?: string; authors?: string[] };
 }
 
+export interface ModeSummary { name: string; channels: number }
+
+/** A fixture in the library, without its channels. */
+export interface FixtureSummary {
+  id: string;
+  manufacturer: string;
+  name: string;
+  aliases: string[];
+  categories: string[];
+  modes: ModeSummary[];
+  source: FixtureProfile["source"] | null;
+  own: boolean;
+}
+
+export interface Imported { added: FixtureSummary[]; errors: string[] }
+
+/** A fixture that can be downloaded from GDTF Share. */
+export interface ShareFixture {
+  revisionId: number;
+  /** The ID it gets in the library. */
+  id: string;
+  manufacturer: string;
+  name: string;
+  revision: string;
+  /** Always show this in lists. GDTF Share asks for it. */
+  uploader: "manufacturer" | "user";
+  creator: string;
+  rating: number | null;
+  modified: number;
+  modes: ModeSummary[];
+}
+
 export interface Fixture {
   id: number;
   name: string;
