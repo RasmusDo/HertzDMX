@@ -1,6 +1,6 @@
 use crate::clock::{Clocks, LiveBeat, Origin, Passed};
 use crate::edit::{NewLane, NewLooks};
-use crate::effects::{cycles, Masters};
+use crate::effects::{cycles, places, Masters};
 use crate::lasers::LaserSlots;
 use crate::layers::{blend, cover, mark, render_look, EffectKey, Frame, Layer, Source, Sources};
 use crate::patch::Place;
@@ -471,6 +471,8 @@ pub struct LiveEffect {
     pub effect: EffectId,
     /// Counts up. The fraction is how far the first fixture is into its round, before its phase.
     pub cycles: f64,
+    /// Only for random effects: how far each light is along the curve. 1.0 waits for its turn.
+    pub places: Vec<f32>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -986,9 +988,12 @@ impl Show {
         effects
             .map(|effect| {
                 let origin = self.origins.get(&(None, effect.id)).unwrap_or(&start);
+                let fixtures = self.state.project.members(&effect.fixtures, &effect.groups);
+                let masters = Masters::default();
                 LiveEffect {
                     effect: effect.id,
-                    cycles: cycles(effect, &self.clocks, origin, Masters::default()),
+                    cycles: cycles(effect, &self.clocks, origin, masters),
+                    places: places(effect, &fixtures, &self.clocks, origin, masters),
                 }
             })
             .collect()

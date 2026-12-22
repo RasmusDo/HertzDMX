@@ -159,8 +159,11 @@ export interface EffectTemplate {
 
 export type EffectKind =
   | { type: "colour"; colours: [number, number, number][]; delay: Time; fade: Time }
-  | { type: "curve"; curves: Curve[]; duration: Time; loop: boolean; blend: "replace" | "highest" | "relative" }
+  | { type: "curve"; curves: Curve[]; duration: Time; loop: boolean; blend: "replace" | "highest" | "relative"; random: Random | null }
   | { type: "position"; path: Path; duration: Time; relative: boolean };
+
+/** Every `every`, other lights play the curve once. It replaces the phase and `loop`. */
+export interface Random { every: Time; lights: number }
 
 export interface Curve {
   attribute: Attribute;
@@ -510,7 +513,7 @@ export interface LiveFrame {
   scenes: LiveScene[];
   timelines: LiveTimeline[];
   /** Effects in the programmer. The fraction of `cycles` is how far the first light is into its round, before `phase.start`. */
-  effects: { effect: number; cycles: number }[];
+  effects: { effect: number; cycles: number; /** Only for random effects: how far each light is along the curve. 1 waits for its turn. */ places: number[] }[];
   /** `beat` counts up, and its fraction is how far into the beat it is. */
   beats: { master: number; bpm: number; beat: number }[];
 }
