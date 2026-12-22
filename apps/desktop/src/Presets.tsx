@@ -18,7 +18,7 @@ const CONTENTS: [Content, string][] = [
 ];
 
 const attributesIn = (show: Snapshot, category: Category): Attribute[] =>
-  [...new Set(show.project.profiles.flatMap((p) => p.modes.flatMap(controlsOf)).filter((c) => c.category === category).map((c) => c.attribute))];
+  [...new Set(show.project.profiles.flatMap((p) => p.modes.flatMap((mode) => controlsOf(mode))).filter((c) => c.category === category).map((c) => c.attribute))];
 
 /** What a preset looks like in the grid, for presets that hold a color. */
 export function swatch({ kind }: Preset): string | undefined {

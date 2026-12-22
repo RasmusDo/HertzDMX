@@ -54,10 +54,10 @@ function keys(direction: Direction, lights: Placed[]): number[] {
   });
 }
 
-/** The step of each light, counted from 0, and how many there are. */
-export function steps({ direction, mirror, together, repeat }: Pattern, lights: Placed[]): { at: number[]; total: number } {
+/** The step of each light, counted from 0, and how many there are. Zones sit closer to each other than lights, by `closeness`. */
+export function steps({ direction, mirror, together, repeat }: Pattern, lights: Placed[], closeness = 1): { at: number[]; total: number } {
   const key = keys(direction, lights);
-  const tolerance = direction === "picked" || direction === "random" ? 0 : direction === "around" ? SAME_ANGLE : SAME_STEP;
+  const tolerance = (direction === "picked" || direction === "random" ? 0 : direction === "around" ? SAME_ANGLE : SAME_STEP) * closeness;
   const order = lights.map((_, i) => i).sort((a, b) => key[a]! - key[b]!);
   let at = lights.map(() => 0);
   let step = 0;

@@ -29,6 +29,9 @@ a palette for other effects. The same palettes can also [change the colors of al
 Press a picture to choose where the effect starts and where it goes, such as **To the right**, **Middle out** or **Random**. The numbers
 on the stage show when each light has its turn. **As picked** follows the order you selected the lights in.
 
+**Run across the zones of each light** gives every segment or pixel a turn of its own, for lights that have
+[zones](help:stage). Without it, all of one light does the same.
+
 **Same for everything** moves all tracks the same way. The button next to it changes only the open track.
 
 ## Effects in a scene

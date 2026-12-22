@@ -103,8 +103,8 @@ export function gradient(colours: Rgb[], hold: number): string {
   return `linear-gradient(to right, ${stops.join(", ")})`;
 }
 
-/** The lights of an effect, in the order they were picked. */
-export function members(effect: Effect, groups: Group[]): number[] {
+/** The lights and zones of an effect, in the order they were picked. */
+export function members(effect: Pick<Effect, "fixtures" | "groups">, groups: Group[]): number[] {
   const grouped = effect.groups.flatMap((id) => groups.find((g) => g.id === id)?.fixtures ?? []);
   return [...new Set([...effect.fixtures, ...grouped])];
 }

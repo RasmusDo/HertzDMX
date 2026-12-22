@@ -7,7 +7,8 @@
 //! What belongs to no zone, such as a shared strobe channel, is the rest of the light. `rest_id` is
 //! for a look that keeps its value there while other looks have the zones.
 //!
-//! The drawing side of this is `apps/desktop/src/zones.ts`.
+//! The drawing side of this is `apps/desktop/src/zones.ts` and `effects/cast.ts`. Both are tested
+//! with `tests/zones.json`.
 
 use crate::{Attribute, Channel, Effect, Fixture, FixtureId, Mode, Project, Values};
 use std::collections::{BTreeMap, BTreeSet};
@@ -457,6 +458,8 @@ impl Project {
 mod tests {
     use super::*;
     use crate::{Attribute::*, Channel, Pixel};
+    use serde::Deserialize;
+    use serde_json::json;
 
     fn channel(attribute: Attribute, pixel: Option<u16>, default: f32) -> Channel {
         Channel {
@@ -543,5 +546,82 @@ mod tests {
         let body = mode.body();
         assert_eq!(tube.half[0], body[0]);
         assert!((left.half[0] - body[0] / 2.0).abs() < 1e-6);
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Shared {
+        mode: Mode,
+        body: [f32; 2],
+        zones: Vec<SharedZone>,
+        lights: Vec<(FixtureId, [f32; 2], f32)>,
+        casts: Vec<SharedCast>,
+    }
+
+    #[derive(Deserialize)]
+    struct SharedZone {
+        place: [f32; 2],
+        half: [f32; 2],
+        resting: Values,
+    }
+
+    #[derive(Deserialize)]
+    struct SharedCast {
+        name: String,
+        fixtures: Vec<FixtureId>,
+        zones: bool,
+        moves: Attribute,
+        closeness: f32,
+        units: Vec<(FixtureId, [f32; 2])>,
+    }
+
+    fn near(a: impl IntoIterator<Item = f32>, b: impl IntoIterator<Item = f32>) -> bool {
+        a.into_iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5)
+    }
+
+    #[test]
+    fn zones_are_where_the_screen_draws_them() {
+        let shared: Shared = serde_json::from_str(include_str!("../tests/zones.json")).unwrap();
+        assert!(near(shared.mode.body(), shared.body));
+        let zones = shared.mode.zones();
+        assert_eq!(zones.len(), shared.zones.len());
+        for (zone, expected) in zones.iter().zip(&shared.zones) {
+            assert!(near(zone.place, expected.place) && near(zone.half, expected.half));
+            assert_eq!(zone.resting, expected.resting);
+        }
+
+        let mut project = Project::default();
+        let lights = shared.lights.iter().map(|(id, [x, y], size)| {
+            let light = json!({
+                "id": id, "name": "", "profileId": "a/b", "mode": 0, "universe": 1, "address": 1,
+                "x": x, "y": y, "size": size,
+            });
+            serde_json::from_value(light).unwrap()
+        });
+        project.fixtures = lights.collect();
+        let profile =
+            json!({"id": "a/b", "manufacturer": "A", "name": "B", "modes": [shared.mode]});
+        project.profiles = vec![serde_json::from_value(profile).unwrap()];
+        for case in shared.casts {
+            let effect = json!({
+                "fixtures": case.fixtures, "zones": case.zones,
+                "kind": {"type": "curve", "curves": [{"attribute": case.moves, "points": []}],
+                    "duration": {"unit": "beats", "value": 1.0}, "loop": true, "blend": "replace"},
+            });
+            let cast = project.cast(&serde_json::from_value(effect).unwrap());
+            let ids = |units: &[(FixtureId, [f32; 2])]| -> Vec<_> {
+                units.iter().map(|(id, _)| *id).collect()
+            };
+            let places = |units: &[(FixtureId, [f32; 2])]| -> Vec<_> {
+                units.iter().flat_map(|(_, place)| *place).collect()
+            };
+            assert_eq!(ids(&cast.units), ids(&case.units), "{}", case.name);
+            assert!(
+                near(places(&cast.units), places(&case.units)),
+                "{}",
+                case.name
+            );
+            assert!(near([cast.closeness], [case.closeness]), "{}", case.name);
+        }
     }
 }

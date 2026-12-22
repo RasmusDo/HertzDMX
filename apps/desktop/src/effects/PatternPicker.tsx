@@ -24,8 +24,8 @@ function Picture({ direction }: { direction: Direction }) {
 }
 
 /** Which lights go first, together and last. */
-export function PatternPicker({ effect, lights, bpm, name, alone, onAlone, onChange }: {
-  effect: Effect; lights: number; bpm: number; name: string;
+export function PatternPicker({ effect, lights, zoned, bpm, name, alone, onAlone, onChange }: {
+  effect: Effect; lights: number; /** Some of the lights have zones. */ zoned: boolean; bpm: number; name: string;
   /** Whether changes are only for this track. null when there is no other. */
   alone: boolean | null; onAlone: (alone: boolean) => void; onChange: (change: (effect: Effect) => Partial<Effect>, gesture?: number) => void;
 }) {
@@ -55,6 +55,11 @@ export function PatternPicker({ effect, lights, bpm, name, alone, onAlone, onCha
             onClick={() => set({ direction })}><Picture direction={direction} />{label}</button>
         ))}
       </div>
+      {zoned && pattern.direction !== "together" && (
+        <label className="check" title="Each segment or pixel takes a step of its own. Without this, all of one light does the same.">
+          <input type="checkbox" checked={effect.zones} onChange={(e) => onChange(() => ({ zones: e.target.checked }))} />Run across the zones of each light
+        </label>
+      )}
       {!together && (
         <div className="bar wide">
           <span className="pair" title="How many steps next to each other do the same">Steps together

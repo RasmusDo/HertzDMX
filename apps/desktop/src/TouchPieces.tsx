@@ -9,6 +9,7 @@ import { useApp } from "./store";
 import { levelsOf } from "./touchActions";
 import { control, type Piece, scenePieces, type Start, STARTS } from "./touchStarts";
 import type { Action } from "./types";
+import { countLights } from "./zones";
 
 type Place = (piece: Piece, x: number, y: number, drop: boolean) => void;
 
@@ -28,7 +29,7 @@ export function TouchPieces({ onAdd, onDrag, children }: { onAdd: (pieces: Piece
     { name: "Faders", icon: SlidersVertical, text: "Brightness, speed and more", lists: [
       { title: "", entries: [one("Grand master", { type: "grandMaster" }), ...groups.map((m) => one(m.name, { type: "groupMaster", master: m.id })),
         one("Speed", { type: "speed", master: 0 }), ...speeds.map((m) => one(m.name, { type: "speed", master: m.id }))] },
-      { title: selection.length ? `For the ${selection.length} selected lights` : "Select lights to get faders for them", entries: levelsOf(project, selection).slice(0, 12)
+      { title: selection.length ? `For the ${countLights(selection)} selected` : "Select lights to get faders for them", entries: levelsOf(project, selection).slice(0, 12)
         .map((attribute) => one(words(attribute), { type: "level", fixtures: selection, groups: [], attribute })) },
     ] },
     { name: "Palettes", icon: Palette, text: "Change the colors of all scenes", empty: "A palette button shows all scenes in the colors of the palette.", lists: [{ title: "", entries: palettes.length ? [

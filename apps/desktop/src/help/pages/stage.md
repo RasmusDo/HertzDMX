@@ -13,6 +13,19 @@ the back of the stage. It shows what Hertz sends, so it works without any lights
 
 The order you pick lights in matters. Effects and values that spread over several lights follow it.
 
+## Lights with several zones
+
+Some lights are made of parts, such as the segments of a bar or the white tube and the colors of a strobe. The stage shows each of
+these zones in its own color.
+
+- Select a light and press **Zones** to select all of its zones. Press it again for the whole light.
+- Or click a light twice to pick the zone under the pointer.
+- While zones of a light are selected, a click or a box picks single zones of it. **Every 2nd**, **Swap** and groups work with them
+  too.
+
+Zones have their own dimmer, color, presets and effects. What you set for the whole light goes to all of its zones. Moving,
+addressing and deleting always concern the whole light. A laser has no zones, because its limits are for all of it.
+
 ## Place lights
 
 Drag lights to where they stand in the room. **Arrange** puts the selected lights in a row, a grid or a circle, or mirrors them.

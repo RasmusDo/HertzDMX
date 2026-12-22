@@ -4,6 +4,7 @@ import { hueOf } from "./lightColor";
 import { lightMenu } from "./lightMenu";
 import { words } from "./mappings";
 import { select, send, useApp } from "./store";
+import { covers, lightOf, wholeLights, zoneId, zonesOf } from "./zones";
 
 const ADDRESSES = Array.from({ length: 512 }, (_, i) => i);
 const SOURCES = ["Default", "Scene", "Programmer", "Highlight or held"];
@@ -25,6 +26,8 @@ export function UniverseGrid() {
   const chooseView = (next: boolean) => { setValues(next); localStorage.setItem(VIEW, next ? "values" : "lights"); };
   const show = useApp((s) => s.show);
   const selection = useApp((s) => s.selection);
+  /** Lights with a selected zone count too. */
+  const chosen = wholeLights(selection);
   const planned = useApp((s) => s.planned);
   const data = useApp((s) => s.live?.universes[universe]);
 
@@ -82,13 +85,13 @@ export function UniverseGrid() {
   const press = (event: PointerEvent, ids: number[], cell: number) => {
     if (event.button !== 0) return;
     // Where lights overlap, a picked one stays picked.
-    const hit = ids.find((id) => selection.includes(id)) ?? ids[0];
+    const hit = ids.find((id) => chosen.includes(id)) ?? ids[0];
     const adding = event.shiftKey || event.ctrlKey || event.metaKey;
     if (hit === undefined) return adding ? undefined : select([]);
-    if (adding) return select(selection.includes(hit) ? selection.filter((id) => id !== hit) : [...selection, hit]);
-    const picked = selection.includes(hit) ? selection : [hit];
+    if (adding) return select(chosen.includes(hit) ? selection.filter((id) => lightOf(id) !== hit) : [...selection, hit]);
+    const picked = chosen.includes(hit) ? selection : [hit];
     if (picked !== selection) select(picked);
-    const here = (project?.fixtures ?? []).filter((f) => f.universe === universe && picked.includes(f.id));
+    const here = (project?.fixtures ?? []).filter((f) => f.universe === universe && wholeLights(picked).includes(f.id));
     setDrag({ ids: here.map((f) => f.id), hit, from: cell, to: cell });
   };
 
@@ -120,7 +123,9 @@ export function UniverseGrid() {
           // The name stands at the first channel, and again where a light continues on the next row.
           const named = !values && owner && ids.length === 1 && (owners[i - 1]?.[0] !== owner.id || owners[i - 1]!.length > 1 || i % columns === 0);
           const start = ids.length > 0 && ids[0] !== owners[i - 1]?.[0];
-          const state = ids.length > 1 ? "clash" : ids.some((id) => selection.includes(id)) ? "picked" : ids.length ? "used" : "";
+          // Of a light with selected zones, only their channels.
+          const part = owner && (channel?.pixel === undefined || !zonesOf(project!, owner).length ? owner.id : zoneId(owner.id, channel.pixel + 1));
+          const state = ids.length > 1 ? "clash" : part !== undefined && covers(selection, part) ? "picked" : ids.length ? "used" : "";
           return (
             <div key={i} data-source={ids.length ? sources?.[i] : undefined} className={`${state} ${start ? "start" : ""}`} 
               style={{ "--level": `${value / 2.55}%`, "--hue": owner && hueOf(owner.id) } as CSSProperties}
@@ -130,7 +135,7 @@ export function UniverseGrid() {
               ].filter(Boolean).join("\n")}
               data-target={(by ? target : marked).has(i) ? "" : undefined}
               onPointerDown={(e) => press(e, ids, i)}
-              onContextMenu={(e) => { if (ids[0] !== undefined) openContextMenu(e, lightMenu(ids.find((id) => selection.includes(id)) ?? ids[0])); }}
+              onContextMenu={(e) => { if (ids[0] !== undefined) openContextMenu(e, lightMenu(ids.find((id) => chosen.includes(id)) ?? ids[0])); }}
               onPointerEnter={() => setDrag((d) => d && { ...d, to: i })}>
               <small>{i + 1}</small>
               {values && ids.length ? value : ""}

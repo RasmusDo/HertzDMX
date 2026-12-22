@@ -1,10 +1,10 @@
 import { Droplet, Lightbulb, List, type LucideIcon, Move, Palette, Settings2, Sun, Zap } from "lucide-react";
 import { useRef, useState } from "react";
-import { type Category, choiceAt, type Control, controlsOf, middle } from "./attributes";
+import { type Category, choiceAt, type Control, middle } from "./attributes";
 import { evaluate } from "./expressions";
 import { Card, Fader, PositionPad } from "./faders";
 import { LaserFunctions } from "./LaserFunctions";
-import { programmed } from "./programmer";
+import { levelsAt } from "./programmer";
 import { newGesture, send, showError, useApp } from "./store";
 import type { Attribute, Snapshot, Values } from "./types";
 
@@ -21,8 +21,8 @@ const TINTS: Partial<Record<Attribute, string>> = {
 
 export interface Part {
   control: Control;
-  /** For each light that can do it, in the order they were picked. */
-  lights: { id: number; value: number; degrees?: [number, number] }[];
+  /** For each light or zone that can do it, in the order they were picked. `mixed` when the zones of a light differ. */
+  lights: { id: number; value: number; mixed?: boolean; degrees?: [number, number] }[];
   touched: boolean;
 }
 
@@ -30,18 +30,14 @@ export interface Part {
 function partsOf(show: Snapshot, selection: number[]): Map<Attribute, Part> {
   const parts = new Map<Attribute, Part>();
   for (const id of selection) {
-    const fixture = show.project.fixtures.find((f) => f.id === id);
-    const mode = show.project.profiles.find((p) => p.id === fixture?.profileId)?.modes[fixture?.mode ?? 0];
-    const set = programmed(show, id);
-    for (const control of mode ? controlsOf(mode) : []) {
-      const value = set[control.attribute] ?? control.default;
-      const touched = control.attribute in set;
+    for (const { control, value, mixed, touched } of levelsAt(show, id)) {
+      const light = { id, value, mixed, degrees: control.degrees };
       const part = parts.get(control.attribute);
       if (part) {
-        part.lights.push({ id, value, degrees: control.degrees });
+        part.lights.push(light);
         part.touched ||= touched;
       } else {
-        parts.set(control.attribute, { control, lights: [{ id, value, degrees: control.degrees }], touched });
+        parts.set(control.attribute, { control, lights: [light], touched });
       }
     }
   }
@@ -59,6 +55,7 @@ export function Functions() {
   const change = (values: Values, id: number) => send({ type: "setValues", fixtures: selection, values, gesture: id });
   const parts = show ? partsOf(show, selection) : new Map<Attribute, Part>();
   const values = (a: Attribute) => parts.get(a)?.lights.map((light) => light.value) ?? [];
+  const mixed = (a: Attribute) => parts.get(a)?.lights.some((light) => light.mixed || light.value !== values(a)[0]) ?? false;
   const touched = (...list: Attribute[]) => list.some((a) => parts.get(a)?.touched);
   const shows = (c: Category) => category === "All" || category === c;
   const isPad = values("pan").length > 0 && values("tilt").length > 0;
@@ -67,7 +64,7 @@ export function Functions() {
   const fader = (attribute: Attribute, label: string) => {
     const all = values(attribute);
     return all[0] === undefined ? null : (
-      <Fader key={`${attribute}/${selection.join()}`} label={label} value={all[0]} mixed={all.some((v) => v !== all[0])}
+      <Fader key={`${attribute}/${selection.join()}`} label={label} value={all[0]} mixed={mixed(attribute)}
         onChange={(value, id) => change({ [attribute]: value }, id)}
         onType={(text) => {
           const { lights } = parts.get(attribute)!;
@@ -120,7 +117,7 @@ export function Functions() {
     const { attribute, choices, label } = control;
     const [icon, tint] = LOOKS[control.category];
     const value = all[0] ?? control.default;
-    const chosen = all.every((v) => v === value) ? choiceAt(choices, value) : -1;
+    const chosen = mixed(attribute) ? -1 : choiceAt(choices, value);
     return (
       <Card key={attribute} label={label} icon={attribute === "strobe" ? Zap : icon} tint={TINTS[attribute] ?? tint} touched={touched(attribute)}>
         {fader(attribute, label)}

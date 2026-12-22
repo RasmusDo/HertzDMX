@@ -2,11 +2,12 @@ import { Play } from "lucide-react";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { type ContextItem, openContextMenu } from "./ContextMenu";
 import { contentsOf, nameLights } from "./contents";
+import { castOf, hasZones, turnsOf } from "./effects/cast";
 import { ColourSettings } from "./effects/ColourSettings";
 import { useDrafts } from "./effects/draft";
 import { Gallery } from "./effects/Gallery";
 import { canShow, functionsOf, titleOf, useTempo } from "./effects/parts";
-import { seenPattern, steps } from "./effects/pattern";
+import { seenPattern } from "./effects/pattern";
 import { PatternPicker } from "./effects/PatternPicker";
 import { CurveSettings, MoreSettings, PathSettings } from "./effects/ShapeSettings";
 import { members, textOf } from "./effects/shapes";
@@ -15,8 +16,9 @@ import { categoriesOf, FIRST, firstCurve, fresh, lengthOf, scaled, type Slot, sl
 import "./effects/effects.css";
 import { Menu } from "./Menu";
 import { changeStep, isProgrammerEmpty, newGesture, select, send, stepAt, useApp } from "./store";
-import type { Effect, EffectKind, Look, Pattern, Snapshot, StepPlace } from "./types";
+import type { Effect, EffectKind, LiveFrame, Look, Pattern, Snapshot, StepPlace } from "./types";
 import { showPanel } from "./workspace";
+import { covers, fixtureOf, lightOf, tidy, touch, zoneOf } from "./zones";
 
 const NONE: Effect[] = [];
 /** The timeline is at least this long, and no longer than that. */
@@ -47,8 +49,8 @@ function StepBar({ project, step }: { project: Snapshot["project"]; step: StepPl
   );
 }
 
-/** The lights of a step, to use while none are selected. */
-const lightsOf = ({ values, effects }: Look, groups: Snapshot["project"]["groups"]) => [...new Set([...effects.flatMap((e) => members(e, groups)), ...Object.keys(values).map(Number)])];
+/** The lights and zones of a step, to use while none are selected. */
+const lightsOf = ({ values, effects }: Look, project: Snapshot["project"]) => tidy(project, [...effects.flatMap((e) => members(e, project.groups)), ...Object.keys(values).map(Number)]);
 
 /** Where all tracks are right now. They share one start, so any that repeats can tell. */
 function Playhead({ tracks, span, bpm }: { tracks: Effect[]; span: number; bpm: number }) {
@@ -65,15 +67,21 @@ function InScene({ lights }: { lights: number[] }) {
   const running = useApp((s) => s.live?.scenes.map((r) => r.scene).join() ?? "");
   if (!show) return null;
   const scenes = running.split(",").map(Number).toReversed().flatMap((id) => show.project.scenes.filter((s) => s.id === id));
-  const scene = scenes.find(({ steps: [first, ...rest] }) => first && !rest.length && contentsOf(show.project, [first.look]).lights.some((id) => lights.includes(id)));
+  const scene = scenes.find(({ steps: [first, ...rest] }) => first && !rest.length && touch(contentsOf(show.project, [first.look]).lights, lights));
   if (!scene) return null;
   return <p className="bar"><span>These lights follow the scene “{scene.name}”.</span><button onClick={() => changeStep({ scene: scene.id, step: scene.steps[0]!.id })}>Change it</button></p>;
+}
+
+/** Whether a light or zone is dark now. One that is not there does not shine either. */
+function isDark(live: LiveFrame, id: number): boolean {
+  const light = live.fixtures.find((f) => f.id === lightOf(id));
+  return !(zoneOf(id) ? light?.zones?.[zoneOf(id) - 1] : light)?.intensity;
 }
 
 /** Offers to turn on lights that stay dark whatever the tracks do. A gap in a scene that blinks does not count. */
 function Dark({ lights }: { lights: number[] }) {
   const dark = useApp(({ show, live }) => !!show && !!live && !show.blind && !show.blackout && show.grandMaster > 0
-    && live.fixtures.every((f) => !lights.includes(f.id) || !f.intensity));
+    && lights.every((id) => isDark(live, id)));
   const [shown, setShown] = useState(false);
   useEffect(() => {
     if (!dark) return;
@@ -85,10 +93,11 @@ function Dark({ lights }: { lights: number[] }) {
 }
 
 /** Everything about how a track moves across the lights, to compare and copy. */
-const wayOf = (effect: Effect) => {
+const wayOf = (effect: Effect, zones: boolean) => {
   const pattern = seenPattern(effect);
+  if (pattern.direction === "together") return "together";
   // A curve picks lights at random by itself, so nothing else can be compared.
-  return pattern.direction === "random" || pattern.direction === "together" ? pattern.direction : textOf([pattern, effect.phase.spread]);
+  return textOf([zones && effect.zones, ...(pattern.direction === "random" ? ["random"] : [pattern, effect.phase.spread])]);
 };
 
 function Panel({ step }: { step?: StepPlace }) {
@@ -131,16 +140,17 @@ function Panel({ step }: { step?: StepPlace }) {
   // The stage shows in which order the lights take their turn.
   const order = useMemo(() => {
     if (!current || !project || (current.kind.type === "curve" && current.kind.random)) return null;
-    const lights = members(current, project.groups).flatMap((id) => project.fixtures.filter((f) => f.id === id));
-    const { at, total } = steps(seenPattern(current), lights);
-    return total > 1 ? new Map(lights.map((f, i) => [f.id, at[i]! + 1])) : null;
-  }, [current && JSON.stringify([current.fixtures, current.groups, wayOf(current)]), project]);
+    const { units, at, total } = turnsOf(project, current);
+    return total > 1 ? new Map(units.map((unit, i) => [unit.id, at[i]! + 1])) : null;
+  }, [current && JSON.stringify([current.fixtures, current.groups, wayOf(current, true), current.kind.type === "curve" && current.kind.curves.map((c) => c.attribute)]), project]);
   useEffect(() => { useApp.setState({ order }); return () => useApp.setState({ order: null }); }, [order]);
 
   if (!project) return null;
   const { groups } = project;
-  const lights = selection.length || !look ? selection : lightsOf(look, groups);
-  const patched = (effect: Effect) => members(effect, groups).filter((id) => project.fixtures.some((f) => f.id === id));
+  const lights = selection.length || !look ? selection : lightsOf(look, project);
+  const patched = (effect: Effect) => members(effect, groups).filter((id) => fixtureOf(project, id));
+  /** How many take a step of their own. */
+  const unitsOf = (effect: Effect) => castOf(project, effect).units.length;
   const functions = functionsOf(project, lights.length ? lights : tracks.flatMap(patched));
   const lasers = project.fixtures.some((f) => f.limits && lights.includes(f.id));
   const nameOf = ({ kind }: Effect) => {
@@ -156,11 +166,13 @@ function Panel({ step }: { step?: StepPlace }) {
   const save = (effect: Effect) => { setGallery(false); send({ type: "saveEffect", effect, step, replace: true }); };
   /** Without a pattern of its own, a new effect moves across the lights like the tracks that are already there. */
   const add = (kind: EffectKind, pattern?: Partial<Pattern>) => {
-    const effect = fresh(kind, lights, pattern ?? { direction: "right" });
-    const like = pattern ? undefined : tracks[0];
+    const first = tracks[0];
+    const made = fresh(kind, lights, pattern ?? { direction: "right" });
+    const effect = { ...made, zones: made.zones || !!first?.zones };
+    const like = pattern ? undefined : first;
     if (!like) return save(effect);
     const { direction } = seenPattern(like);
-    save({ ...effect, pattern: like.pattern, phase: { ...effect.phase, spread: like.phase.spread }, ...(direction === "random" ? travel(effect, { direction }, lights.length, bpm) : {}) });
+    save({ ...effect, zones: like.zones, pattern: like.pattern, phase: { ...effect.phase, spread: like.phase.spread }, ...(direction === "random" ? travel(effect, { direction }, lights.length, bpm) : {}) });
   };
   const remove = (effect: Effect) => send({ type: "deleteEffect", effect: effect.id, step });
 
@@ -168,7 +180,8 @@ function Panel({ step }: { step?: StepPlace }) {
   const every = Math.ceil(span / NUMBERS);
   const speed = (by: number) => { const gesture = newGesture(); tracks.forEach((t) => change(t.id, { kind: scaled(t.kind, by) }, gesture)); };
 
-  const differ = new Set(tracks.map(wayOf)).size > 1;
+  const zoned = tracks.some((t) => hasZones(project, t));
+  const differ = new Set(tracks.map((t) => wayOf(t, zoned))).size > 1;
   const own = alone || differ;
   const onAlone = (next: boolean) => {
     setAlone(next);
@@ -177,7 +190,7 @@ function Panel({ step }: { step?: StepPlace }) {
     const way = seenPattern(current);
     for (const t of tracks) {
       if (t === current) continue;
-      const moved = travel(t, way, patched(t).length, bpm);
+      const moved = { zones: current.zones, ...travel(t, way, unitsOf({ ...t, zones: current.zones }), bpm) };
       change(t.id, way.direction === "random" ? moved : { ...moved, phase: { ...t.phase, spread: current.phase.spread } }, gesture);
     }
   };
@@ -195,13 +208,14 @@ function Panel({ step }: { step?: StepPlace }) {
     const own = patched(effect);
     const same = own.length === selection.length && own.every((id) => selection.includes(id));
     if (same) return null;
-    const inside = own.every((id) => selection.includes(id));
+    const inside = own.every((id) => covers(selection, id));
+    const among = (lights: number[]) => ({ fixtures: lights, groups: [], zones: effect.zones || lights.some((id) => zoneOf(id) > 0) });
     return (
       <span className="pair note">
         <button className={own.length ? "plain" : "empty"} title="Selects the lights of this track" onClick={() => select(own)}>{own.length ? nameLights(project, own) : "No lights"}</button>
         {selection.length > 0 && (inside
-          ? <button title="Moves all selected lights with this track" onClick={() => save({ ...effect, fixtures: selection, groups: [] })}>Use on all selected</button>
-          : <button title="Gives the selected lights a track of their own, to change apart from the others" onClick={() => save({ ...effect, id: 0, fixtures: selection, groups: [] })}>Only the selected</button>)}
+          ? <button title="Moves all selected lights with this track" onClick={() => save({ ...effect, ...among(selection) })}>Use on all selected</button>
+          : <button title="Gives the selected lights a track of their own, to change apart from the others" onClick={() => save({ ...effect, id: 0, ...among(selection) })}>Only the selected</button>)}
       </span>
     );
   };
@@ -259,9 +273,9 @@ function Panel({ step }: { step?: StepPlace }) {
           {current && kind && (
             <>
               {kind.type === "colour" && <ColourSettings kind={kind} bpm={bpm} picked={boxes} onPick={setPicked} onChange={(next, gesture) => change(current.id, { kind: next }, gesture)} />}
-              {kind.type === "curve" && <CurveSettings key={current.id} effect={current} kind={kind} name={nameOf(current)} lights={patched(current).length} bpm={bpm} functions={functions} onChange={(part, gesture) => change(current.id, { kind: { ...kind, ...part } }, gesture)} />}
-              {kind.type === "position" && <PathSettings effect={current} kind={kind} name={nameOf(current)} lights={patched(current).length} onChange={(part, gesture) => change(current.id, { kind: { ...kind, ...part } }, gesture)} />}
-              <PatternPicker effect={current} lights={patched(current).length} bpm={bpm} name={nameOf(current)} alone={tracks.length > 1 ? own : null} onAlone={onAlone} onChange={onPattern} />
+              {kind.type === "curve" && <CurveSettings key={current.id} effect={current} kind={kind} name={nameOf(current)} lights={unitsOf(current)} bpm={bpm} functions={functions} onChange={(part, gesture) => change(current.id, { kind: { ...kind, ...part } }, gesture)} />}
+              {kind.type === "position" && <PathSettings effect={current} kind={kind} name={nameOf(current)} lights={unitsOf(current)} onChange={(part, gesture) => change(current.id, { kind: { ...kind, ...part } }, gesture)} />}
+              <PatternPicker effect={current} lights={unitsOf(current)} zoned={hasZones(project, current)} bpm={bpm} name={nameOf(current)} alone={tracks.length > 1 ? own : null} onAlone={onAlone} onChange={onPattern} />
               <MoreSettings effect={current} lights={patched(current)} bpm={bpm} onChange={(part, gesture) => change(current.id, part, gesture)} />
             </>
           )}

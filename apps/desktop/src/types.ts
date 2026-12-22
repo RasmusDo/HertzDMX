@@ -31,6 +31,8 @@ export interface Range {
   /** "#rrggbb", two for a split colour. */
   colours?: string[];
   gobo?: string;
+  /** Flashes a second at the start and at the end, if the manual says so. */
+  hertz?: [number, number];
   /** The light moves by itself here, so no limit on its size or position can hold. */
   moves?: boolean;
 }
@@ -53,7 +55,20 @@ export interface Mode {
   name: string;
   /** One entry per DMX slot, in order. */
   channels: Channel[];
-  pixels?: { label: string; x: number; y: number }[];
+  /** The zones of the light. */
+  pixels?: Pixel[];
+}
+
+export interface Pixel {
+  label: string;
+  /** Its middle. Only the places compared to each other matter. */
+  x: number;
+  y: number;
+  /** 1 without it. */
+  width?: number;
+  height?: number;
+  /** The dimmer of the whole light does not reach it. */
+  apart?: boolean;
 }
 
 export interface FixtureProfile {
@@ -136,8 +151,11 @@ export type Wait = Time | { unit: "user" };
 export interface Effect {
   /** 0 creates a new effect. */
   id: number;
+  /** Lights and zones. */
   fixtures: number[];
   groups: number[];
+  /** Every zone takes a step of its own. Without it, the zones of one light move together. */
+  zones: boolean;
   /** Degrees. A spread of 360 divides one cycle over the steps of the pattern. */
   phase: { start: number; spread: number };
   pattern: Pattern;
@@ -550,7 +568,11 @@ export interface LiveFixture {
   /** 0 is steady light. Above that, slow to fast. */
   strobe: number;
   gobo: number | null;
+  /** In the order of the pixels, for a light that has zones. */
+  zones?: LiveZone[];
 }
+
+export type LiveZone = Pick<LiveFixture, "colour" | "intensity" | "strobe">;
 
 export interface LiveFrame {
   fixtures: LiveFixture[];
@@ -562,7 +584,7 @@ export interface LiveFrame {
   scenes: LiveScene[];
   timelines: LiveTimeline[];
   /** Effects in the programmer. The fraction of `cycles` is how far the first light is into its round, before `phase.start`. */
-  effects: { effect: number; cycles: number; /** Only for random effects: how far each light is along the curve. 1 waits for its turn. */ places: number[] }[];
+  effects: { effect: number; cycles: number; /** Only for random effects: how far each light or zone is along the curve. 1 waits for its turn. */ places: number[] }[];
   /** `beat` counts up, and its fraction is how far into the beat it is. */
   beats: { master: number; bpm: number; beat: number }[];
 }

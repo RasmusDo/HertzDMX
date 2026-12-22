@@ -3,9 +3,11 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { controlsOf } from "../attributes";
 import { canDim, laserLabel, patternOf } from "../laser";
 import { useApp } from "../store";
-import type { Attribute, Effect, EffectKind, Fixture, Random, Snapshot, Time } from "../types";
+import type { Attribute, Effect, EffectKind, Random, Snapshot, Time } from "../types";
+import { controlsAt, fixtureOf, modeOf } from "../zones";
+import { castOf } from "./cast";
 import { steps } from "./pattern";
-import { gradient, holdPart, members, pathAt, progress, sample } from "./shapes";
+import { gradient, holdPart, pathAt, progress, sample } from "./shapes";
 
 type Type = EffectKind["type"];
 
@@ -21,20 +23,19 @@ export const useTempo = (master: number | null) => useApp((s) => {
   return (beats?.find((b) => b.master === master) ?? beats?.find((b) => b.master === 0))?.bpm ?? START_BPM;
 });
 
-const modeOf = (project: Snapshot["project"], light: Fixture) => project.profiles.find((p) => p.id === light.profileId)?.modes[light.mode];
-
 /** The other functions of a laser choose patterns and programs, which a curve would only run through. */
 const MOVES_A_LASER = /^(pan|tilt|zoom)2?$/;
 
 /** Functions of the lights that a curve can move, with their names. */
 export function functionsOf(project: Snapshot["project"], lights: number[]): Map<Attribute, string> {
   let dims = !lights.length;
-  const own = project.fixtures.filter((f) => lights.includes(f.id)).flatMap((f) => {
+  const own = lights.flatMap((id) => {
+    const f = fixtureOf(project, id);
     const mode = modeOf(project, f);
-    if (!mode) return [];
+    if (!f || !mode) return [];
     // Lights without a dimmer can still be dimmed by an effect, but a laser only turns on and off.
     dims ||= !f.limits || canDim(mode);
-    if (!f.limits) return controlsOf(mode).map((c) => [c.attribute, c.label] as const);
+    if (!f.limits) return controlsAt(project, id).map((c) => [c.attribute, c.label] as const);
     const moving = controlsOf(mode).filter((c) => MOVES_A_LASER.test(c.attribute));
     const two = moving.some((c) => patternOf(c) === "B");
     return moving.map((c) => [c.attribute, two ? `${laserLabel(c)} ${patternOf(c)}` : laserLabel(c)] as const);
@@ -45,7 +46,7 @@ export function functionsOf(project: Snapshot["project"], lights: number[]): Map
 /** Whether at least one of the lights can show this kind of effect. */
 export function canShow(project: Snapshot["project"], lights: number[], type: Type): boolean {
   const { needs } = KINDS[type];
-  return project.fixtures.some((f) => lights.includes(f.id) && (!needs.length || modeOf(project, f)?.channels.some((c) => needs.includes(c.attribute))));
+  return lights.some((id) => !needs.length || controlsAt(project, id).some((c) => needs.includes(c.attribute)));
 }
 
 const SHAPES = { circle: "Circle", eight: "Eight", square: "Square", points: "Custom path" };
@@ -89,15 +90,15 @@ export function Choice<T extends string>({ label, value, options, onChange }: {
 /** More numbers than this only hide each other. */
 const NUMBERED = 32;
 
-/** Marks where every light is right now. The numbers are the steps of the pattern, as on the stage. */
+/** Marks where every light or zone is right now. The numbers are the steps of the pattern, as on the stage. */
 export function Markers({ effect, lights, at }: { effect: Effect; lights: number; at: (x: number) => [x: number, y: number] }) {
   // The live frames only know the effects in the programmer, not those of a step.
   const live = useApp((s) => (s.editing ? undefined : s.live?.effects.find((e) => e.effect === effect.id)));
   const project = useApp((s) => s.show?.project);
   if (!live || !project) return null;
   const random = effect.kind.type === "curve" && effect.kind.random !== null;
-  const placed = members(effect, project.groups).flatMap((id) => project.fixtures.filter((f) => f.id === id));
-  const { total } = steps(effect.pattern, placed);
+  const { units, closeness } = castOf(project, effect);
+  const { total } = steps(effect.pattern, units, closeness);
   // Lights on the same step are at the same place.
   const count = random ? lights : total;
   const numbered = count <= NUMBERED;
