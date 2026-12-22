@@ -24,6 +24,10 @@ pub enum Attribute {
     Uv,
     Lime,
     Indigo,
+    /// Cyan, magenta and yellow lamps, which add light. Most lights have the filters below instead.
+    AddCyan,
+    AddMagenta,
+    AddYellow,
     /// Cyan, magenta and yellow are filters: 0.0 lets all light through.
     Cyan,
     Magenta,
@@ -128,6 +132,9 @@ impl Attribute {
             Self::Uv => [0.4, 0.0, 1.0],
             Self::Lime => [0.7, 1.0, 0.0],
             Self::Indigo => [0.3, 0.0, 1.0],
+            Self::AddCyan => [0.0, 1.0, 1.0],
+            Self::AddMagenta => [1.0, 0.0, 1.0],
+            Self::AddYellow => [1.0, 1.0, 0.0],
             _ => return None,
         })
     }
@@ -157,6 +164,9 @@ impl Attribute {
             | Self::Uv
             | Self::Lime
             | Self::Indigo
+            | Self::AddCyan
+            | Self::AddMagenta
+            | Self::AddYellow
             | Self::Cyan
             | Self::Magenta
             | Self::Yellow

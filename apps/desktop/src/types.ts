@@ -3,6 +3,7 @@
 export type Attribute =
   | "dimmer" | "shutter" | "strobe"
   | "red" | "green" | "blue" | "white" | "warmWhite" | "coldWhite" | "amber" | "uv" | "lime" | "indigo"
+  | "addCyan" | "addMagenta" | "addYellow"
   | "cyan" | "magenta" | "yellow" | "colourTemperature" | "colourWheel" | "colourWheel2" | "colourPreset"
   | "pan" | "tilt" | "panRotation" | "tiltRotation" | "panTiltSpeed"
   | "zoom" | "focus" | "iris" | "frost"

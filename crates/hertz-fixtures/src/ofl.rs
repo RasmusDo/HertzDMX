@@ -2,7 +2,7 @@
 //!
 //! The format is described in `docs/fixture-format.md` of that project.
 
-use crate::draft::{finish, Draft, DraftAlternative, OTHER};
+use crate::draft::{finish, keep_in_reach, middle, says, value_at, Draft, DraftAlternative, OTHER};
 use hertz_model::{Attribute, Channel, FixtureProfile, Level, Mode, Pixel, Range, Source};
 use indexmap::IndexMap;
 use regex::Regex;
@@ -587,30 +587,6 @@ impl Found<'_> {
     }
 }
 
-/// Middle of a range as a position from 0.0 to 1.0.
-fn middle(from: u8, to: u8) -> f32 {
-    (f32::from(from) + f32::from(to - from) / 2.0).floor() / 255.0
-}
-
-/// The value of the channel's main attribute at a position, if the main attribute applies there.
-fn value_at(channel: &Channel, raw: f32) -> Option<f32> {
-    if channel.ranges.iter().all(|r| r.level.is_none()) {
-        return Some(raw);
-    }
-    let byte = raw * 255.0;
-    let range = channel
-        .ranges
-        .iter()
-        .find(|r| byte >= f32::from(r.from) && byte < f32::from(r.to) + 1.0)?;
-    let level = range.level.filter(|l| l.attribute == channel.attribute)?;
-    let along = if range.to == range.from {
-        0.0
-    } else {
-        ((byte - f32::from(range.from)) / f32::from(range.to - range.from)).min(1.0)
-    };
-    Some(level.start + along * (level.end - level.start))
-}
-
 fn degrees(attribute: Attribute, ranges: &[(u8, u8, &Capability)]) -> Option<[f32; 2]> {
     let kind = match attribute {
         Attribute::Pan => "Pan",
@@ -714,41 +690,7 @@ fn add_levels(attribute: Attribute, sources: &[(u8, u8, &Capability)], ranges: &
             _ => None,
         };
     }
-    // The rest of such a channel stays within reach through an attribute of its own.
-    let main = |r: &Range| r.level.is_some();
-    if ranges.iter().any(main) {
-        if !ranges
-            .iter()
-            .any(|r| r.level.is_some_and(|l| l.attribute == attribute))
-        {
-            // Only the strobe is known, so the position itself has to stay in charge.
-            ranges.iter_mut().for_each(|r| r.level = None);
-            return;
-        }
-        for range in ranges.iter_mut().filter(|r| r.level.is_none()) {
-            let (from, to) = (f32::from(range.from), f32::from(range.to));
-            range.level = level(OTHER, from / 255.0, to / 255.0);
-        }
-    }
-}
-
-/// True if the attribute's own name already says what the channel is called.
-fn says(attribute: Attribute, name: &str) -> bool {
-    let plain = |text: &str| {
-        text.chars()
-            .filter(char::is_ascii_alphanumeric)
-            .collect::<String>()
-            .to_lowercase()
-            .replace("color", "colour")
-    };
-    let name = plain(name);
-    name == plain(&format!("{attribute:?}"))
-        || matches!(
-            (attribute, name.as_str()),
-            (Attribute::Dimmer, "masterdimmer" | "intensity")
-                | (Attribute::Shutter, "shutterstrobe" | "strobe")
-                | (Attribute::Gobo, "gobowheel")
-        )
+    keep_in_reach(attribute, ranges);
 }
 
 impl Capability {
