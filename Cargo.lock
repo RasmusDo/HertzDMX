@@ -1254,12 +1254,14 @@ dependencies = [
 name = "hertz-desktop"
 version = "0.1.0"
 dependencies = [
+ "hertz-control",
  "hertz-engine",
  "hertz-fixtures",
  "hertz-model",
  "hertz-output",
  "hertz-project",
  "objc2-foundation",
+ "serde",
  "serde_json",
  "tauri",
  "tauri-build",

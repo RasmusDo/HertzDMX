@@ -42,6 +42,7 @@ The first start takes a few minutes, because Rust builds everything once. `npm r
 | `crates/hertz-fixtures` | Fixture library |
 | `crates/hertz-engine` | Owns the show, applies commands and renders DMX on its own thread |
 | `crates/hertz-output` | Art-Net |
+| `crates/hertz-control` | MIDI controllers and keyboard: learning, mappings, layers and controller lights |
 | `crates/hertz-project` | Saves and opens `.hertz` files |
 | `apps/desktop/src-tauri` | Desktop app that connects the engine and the interface |
 | `apps/desktop/src` | Interface in React |

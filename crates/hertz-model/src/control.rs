@@ -263,3 +263,81 @@ impl MidiAddress {
         (1..=16).contains(&channel) && number < limit
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Project;
+
+    fn project(controls: &str) -> Project {
+        let json = format!(r#"{{"version":1,"profiles":[],"fixtures":[]{controls}}}"#);
+        serde_json::from_str(&json).unwrap()
+    }
+
+    #[test]
+    fn projects_from_before_mappings_still_open() {
+        let project = project("");
+        assert_eq!(project.controls, ControlMap::default());
+        assert_eq!(project.validate(), Ok(()));
+    }
+
+    #[test]
+    fn a_short_mapping_gets_safe_defaults() {
+        let project = project(
+            r#","controls":{"mappings":[{"id":1,
+                "control":{"type":"midi","device":"Pad","address":{"type":"pitchBend","channel":1},
+                    "kind":{"type":"fader"}},
+                "action":{"type":"grandMaster"},"feedback":{}}]}"#,
+        );
+        assert_eq!(project.validate(), Ok(()));
+        let mapping = &project.controls.mappings[0];
+        assert!(mapping.pickup && mapping.button == ButtonMode::Toggle);
+        assert_eq!((mapping.low, mapping.high), (0.0, 1.0));
+        assert_eq!(mapping.feedback.map(|f| (f.off, f.on)), Some((0, 127)));
+        let json = serde_json::to_string(&project).unwrap();
+        assert_eq!(serde_json::from_str::<Project>(&json).unwrap(), project);
+    }
+
+    #[test]
+    fn broken_mappings_are_refused() {
+        let mapping = |id, action| Mapping {
+            id,
+            layer: None,
+            control: Control::Key {
+                code: "KeyB".into(),
+            },
+            action,
+            button: ButtonMode::Toggle,
+            low: 0.0,
+            high: 1.0,
+            pickup: true,
+            feedback: None,
+        };
+        let check = |mappings| {
+            let map = ControlMap {
+                layers: Vec::new(),
+                mappings,
+            };
+            map.validate()
+        };
+        let good = mapping(1, Action::Blackout);
+        assert_eq!(
+            check(vec![good.clone(), good.clone()]),
+            Err(ControlError::DuplicateMapping(1))
+        );
+        assert_eq!(
+            check(vec![mapping(1, Action::Layer { layer: 4 })]),
+            Err(ControlError::MissingLayer)
+        );
+        let mut loud = good.clone();
+        loud.high = f32::NAN;
+        assert_eq!(check(vec![loud]), Err(ControlError::OutOfRange));
+        let mut channel = good;
+        channel.control = Control::Midi {
+            device: "Pad".into(),
+            address: MidiAddress::PitchBend { channel: 0 },
+            kind: ControlKind::Fader,
+        };
+        assert_eq!(check(vec![channel]), Err(ControlError::OutOfRange));
+    }
+}

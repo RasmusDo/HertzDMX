@@ -644,12 +644,11 @@ mod tests {
 
     impl Desk {
         fn new(mappings: Vec<Mapping>) -> Self {
+            let mut library = hertz_fixtures::builtin().into_iter();
+            let profile = library.find(|p| p.id == "generic/dimmer").unwrap();
             let mut show = Show::default();
             show.apply(Command::Patch {
-                profile: hertz_fixtures::builtin()
-                    .into_iter()
-                    .find(|p| p.id == "generic/dimmer")
-                    .unwrap(),
+                profile: Box::new(profile),
                 mode: 0,
                 name: String::new(),
                 count: 2,
