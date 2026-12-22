@@ -1,6 +1,8 @@
 //! Plays a new look on a copy of the show, so that it can be seen before it is added.
 
-use crate::rig::{full, Rig};
+use crate::colours::paint;
+use crate::drops::turn_white;
+use crate::rig::{turn_on, Rig};
 use hertz_engine::{Command, LiveFixture, NewLooks, Show};
 use hertz_model::{
     FixtureId, Look, Mode, Project, Scene, SceneId, SceneSettings, Step, StepTiming, Time, Wait,
@@ -77,8 +79,17 @@ pub fn preview(
         let rig = Rig::new(&project, &everything);
         let mut look = Look::default();
         for light in &rig.lights {
-            look.values.insert(light.id, full(light));
+            turn_on(&mut look, light);
         }
+        // Without a colour, lights that mix one would stay dark.
+        let coloured = rig.coloured();
+        let (white, own) = paint([1.0; 3], &coloured);
+        for light in &coloured {
+            let values = look.values.entry(light.id).or_default();
+            values.extend(&white);
+            values.extend(own.get(&light.id).into_iter().flatten());
+        }
+        turn_white(&mut look, &coloured);
         looks.scenes.push(Scene {
             id,
             settings: SceneSettings::new(String::new()),

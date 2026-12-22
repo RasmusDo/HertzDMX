@@ -9,7 +9,7 @@
 
 use crate::colours::Rgb;
 use crate::random::Random;
-use crate::rig::{alternate, full, ids, Kind, Light};
+use crate::rig::{alternate, ids, turn_on, units, Kind, Light};
 use crate::script::{Maker, Positions};
 use crate::toolkit::{can_can, fly_out, two_step};
 use crate::travel::{fall, flash, hit, rise, roll, travel, Motion, Travel, HAS_MIDDLE};
@@ -25,7 +25,7 @@ pub const BARS: usize = 4;
 pub struct Bank<'b, 'a> {
     pub maker: &'b Maker<'a>,
     /// The lights for each colour, and the presets of the colours.
-    pub split: Vec<Vec<&'b Light<'a>>>,
+    pub split: Vec<Vec<FixtureId>>,
     pub colours: &'b [PresetId],
     pub scheme: &'b [Rgb],
     /// Empty when no light can change its colour.
@@ -101,14 +101,14 @@ impl<'b, 'a> Bank<'b, 'a> {
     fn dark(&self, turn: usize, aim: Aim) -> Look {
         let mut look = Look::default();
         for light in &self.maker.rig.lights {
-            look.values.insert(light.id, full(light));
+            turn_on(&mut look, light);
         }
         light_up(&mut look, &self.every(), 0.0);
         for (i, lights) in self.split.iter().enumerate() {
             if !lights.is_empty() {
                 look.presets.push(PresetUse {
                     preset: self.colours[(i + turn) % self.colours.len()],
-                    fixtures: ids(lights).into_iter().collect(),
+                    fixtures: lights.iter().copied().collect(),
                 });
             }
         }
@@ -123,8 +123,11 @@ impl<'b, 'a> Bank<'b, 'a> {
     }
 
     fn whiten(&self, look: &mut Look, lights: &[&Light]) {
-        let coloured = lights.iter().filter(|l| l.has_colour());
-        let fixtures: BTreeSet<_> = coloured.map(|l| l.id).collect();
+        let coloured = lights.iter().filter(|l| l.has_colour()).copied();
+        let coloured: Vec<&Light> = coloured.collect();
+        let mut fixtures: BTreeSet<_> = ids(&coloured).into_iter().collect();
+        // Zones that got a colour of their own before have to lose it too.
+        fixtures.extend(units(&coloured, false).into_iter().flatten());
         if let (Some(preset), false) = (self.white, fixtures.is_empty()) {
             look.presets.push(PresetUse { preset, fixtures });
         }
@@ -161,7 +164,7 @@ impl<'b, 'a> Bank<'b, 'a> {
     fn blinders(&self) -> Lights<'b, 'a> {
         let flashing = ids(&self.flashing());
         let mut blinders = self.maker.rig.kind(Kind::Blinder);
-        blinders.retain(|l| !flashing.contains(&l.id));
+        blinders.retain(|l| !flashing.contains(&l.parts[0]));
         blinders
     }
 
@@ -169,11 +172,12 @@ impl<'b, 'a> Bank<'b, 'a> {
     fn beats(&self, turn: usize, aim: Aim, beats: f32, together: bool) -> (StepTiming, Look) {
         let mut look = self.dark(turn, aim);
         let main = self.main();
-        if together || main.len() < 2 {
+        if together || self.maker.places(&main, false) < 2 {
             self.all(&mut look, &main, hit(0.05, 1.0));
         } else {
-            for (half, start) in alternate(&main).iter().zip([0.0, 180.0]) {
-                let effect = self.maker.effect(ids(half), start, 0.0, hit(0.0, 2.0));
+            let halves = self.maker.halves(&main, false).into_iter();
+            for (half, start) in halves.zip([0.0, 180.0]) {
+                let effect = self.maker.effect(half, start, 0.0, hit(0.0, 2.0));
                 look.add_effect(effect);
             }
         }
@@ -195,7 +199,7 @@ impl<'b, 'a> Bank<'b, 'a> {
         let every = self.every();
         let blinding = ids(&blinders);
         let mut others = every.clone();
-        others.retain(|l| !blinding.contains(&l.id));
+        others.retain(|l| !blinding.contains(&l.parts[0]));
         self.whiten(&mut look, &every);
         turn_white(&mut look, &every);
         self.all(&mut look, &blinders, rise(ROLL));
@@ -231,32 +235,29 @@ impl<'b, 'a> Bank<'b, 'a> {
         /// How bright the lights stay that came on before.
         const REST: f32 = 0.6;
         let main = self.main();
-        if main.len() < HAS_MIDDLE {
+        if self.maker.places(&main, false) < HAS_MIDDLE {
             return None;
         }
         let how = random.pick(&[Travel::CenterOut, Travel::OutsideIn, Travel::Across]);
-        let runs = travel(&main, how);
+        let along = self.maker.along(&main, how);
         let mut shots = Vec::new();
         for (step, moves) in [8.0, 4.0, 2.0].into_iter().enumerate() {
             let mut look = self.dark(step, [FORWARD, FAN, CROSS][step]);
             let on = |step: usize, length: usize| (length * step).div_ceil(STEPS);
-            for run in &runs {
-                let place = |i: usize| i + run.from;
-                for (i, id) in run.fixtures.iter().enumerate() {
-                    let lit = place(i) < on(step + 1, run.length);
-                    let level = if lit { REST } else { 0.0 };
-                    let values = look.values.entry(*id).or_default();
-                    values.insert(Attribute::Dimmer, level);
+            let mut new = Vec::new();
+            for (id, place, length) in &along {
+                let lit = *place < on(step + 1, *length);
+                let level = if lit { REST } else { 0.0 };
+                let values = look.values.entry(*id).or_default();
+                values.insert(Attribute::Dimmer, level);
+                if lit && *place >= on(step, *length) {
+                    new.push(*id);
                 }
-                // The new ones hit on every beat, so that the eye follows them.
-                let new = on(step, run.length)..on(step + 1, run.length);
-                let fixtures = run.fixtures.iter().enumerate();
-                let new = fixtures.filter(|(i, _)| new.contains(&place(*i)));
-                let new: Vec<_> = new.map(|(_, id)| *id).collect();
-                if !new.is_empty() {
-                    let kind = fall([1.0, REST], 1.0);
-                    look.add_effect(self.maker.effect(new, 0.0, 0.0, kind));
-                }
+            }
+            // The new ones hit on every beat, so that the eye follows them.
+            if !new.is_empty() {
+                let kind = fall([1.0, REST], 1.0);
+                look.add_effect(self.maker.effect(new, 0.0, 0.0, kind));
             }
             self.move_heads(&mut look, Motion::Circle, [40.0, 25.0], moves);
             shots.push(shot(4.0, look));
@@ -287,24 +288,32 @@ impl<'b, 'a> Bank<'b, 'a> {
     fn slam(&self, random: &mut Random) -> Option<Shots> {
         const HITS: usize = 8;
         let main = self.main();
-        if main.len() < 2 {
+        if self.maker.places(&main, false) < 2 {
             return None;
         }
         let mut places = [FAN, CROSS, UP, FORWARD];
         random.shuffle(&mut places);
         let still: Vec<&Light> = main.iter().filter(|l| l.reach.is_none()).copied().collect();
         let movers = self.maker.rig.movers();
-        let halves = alternate(&still);
+        // Whole lights take turns when there are enough of them, because a hit should be heavy.
+        let halves = if still.len() > 1 {
+            alternate(&still).map(|half| ids(&half))
+        } else {
+            self.maker.halves(&still, false)
+        };
+        let in_turns = halves.iter().all(|half| !half.is_empty());
+        let in_turns = in_turns && (!movers.is_empty() || still.len() == 1);
         let shots = (0..HITS).map(|i| {
             if i % 4 == 3 {
                 return self.burst(i, places[i % places.len()], 2.0);
             }
             let mut look = self.dark(i, places[i % places.len()]);
             light_up(&mut look, &still, 0.15);
-            if movers.is_empty() || still.len() < 2 {
-                self.all(&mut look, &still, hit(0.15, 2.0));
+            if in_turns {
+                let half = halves[i % 2].clone();
+                look.add_effect(self.maker.effect(half, 0.0, 0.0, hit(0.15, 2.0)));
             } else {
-                self.all(&mut look, &halves[i % 2], hit(0.15, 2.0));
+                self.all(&mut look, &still, hit(0.15, 2.0));
             }
             self.all(&mut look, &movers, hit(0.1, 2.0));
             if i % 4 == 0 {
@@ -368,15 +377,15 @@ impl<'b, 'a> Bank<'b, 'a> {
     /// new place in every bar.
     fn two_step(&self, random: &mut Random) -> Option<Shots> {
         let main = self.main();
-        if main.len() < 2 {
+        if self.maker.places(&main, false) < 2 {
             return None;
         }
-        let halves = alternate(&main);
+        let halves = self.maker.halves(&main, false);
         let places = Self::places(random);
         let shots = places.into_iter().enumerate().map(|(bar, aim)| {
             let mut look = self.dark(bar, aim);
             for (half, kind) in halves.iter().zip(two_step(1.0)) {
-                self.all(&mut look, half, kind);
+                look.add_effect(self.maker.effect(half.clone(), 0.0, 0.0, kind));
             }
             self.snares(&mut look);
             shot(4.0, look)
@@ -387,7 +396,7 @@ impl<'b, 'a> Bank<'b, 'a> {
     /// Light rolls over the stage as fast as the drums, and the strobes keep hitting the snare.
     fn roller(&self, random: &mut Random) -> Option<Shots> {
         let main = self.main();
-        if main.len() < 3 {
+        if self.maker.places(&main, false) < 3 {
             return None;
         }
         let mut ways = [
@@ -401,7 +410,7 @@ impl<'b, 'a> Bank<'b, 'a> {
         let shots = ways.into_iter().zip(places).enumerate();
         let shots = shots.map(|(bar, (how, aim))| {
             let mut look = self.dark(bar, aim);
-            self.maker.chase(&mut look, &main, how, 1.0);
+            self.maker.chase(&mut look, &main, false, how, 1.0);
             self.snares(&mut look);
             self.move_heads(&mut look, Motion::Eight, [70.0, 35.0], 4.0);
             shot(4.0, look)
@@ -449,9 +458,10 @@ impl<'b, 'a> Bank<'b, 'a> {
     /// White flashes run over the lights while the others hold the colour.
     fn strobe_chase(&self, random: &mut Random) -> Option<Shots> {
         let flashing = self.flashing();
-        let zones: Vec<_> = flashing.iter().flat_map(|l| l.zones.clone()).collect();
+        let zones = units(&flashing, false).unwrap_or_default();
         // A few lights with many parts have more places for a flash to go.
-        let through = flashing.len() < 3;
+        let plain = flashing.iter().all(|l| l.white_zones.is_empty());
+        let through = flashing.len() < 3 || (plain && !zones.is_empty());
         if through && zones.len() < 3 {
             return None;
         }
@@ -482,7 +492,7 @@ impl<'b, 'a> Bank<'b, 'a> {
                 for mut run in travel(&flashing, how) {
                     for id in &mut run.fixtures {
                         // The colours of a light with a white part stay on.
-                        let light = flashing.iter().find(|l| l.id == *id);
+                        let light = flashing.iter().find(|l| l.parts.contains(id));
                         let white = light.and_then(|l| l.white_zones.first());
                         *id = white.map_or(*id, |(zone, _)| *zone);
                     }
@@ -498,8 +508,10 @@ impl<'b, 'a> Bank<'b, 'a> {
 
 pub fn light_up(look: &mut Look, lights: &[&Light], level: f32) {
     for light in lights {
-        let values = look.values.entry(light.id).or_default();
-        values.insert(Attribute::Dimmer, level);
+        for part in &light.parts {
+            let values = look.values.entry(*part).or_default();
+            values.insert(Attribute::Dimmer, level);
+        }
     }
 }
 

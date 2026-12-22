@@ -10,7 +10,7 @@ import { useOpenPage } from "../Touch";
 import type { Palette, Project, Timeline } from "../types";
 import { beatLater, faster, findTempo, setTempo } from "../tempo";
 import { openTab, showPanel } from "../workspace";
-import { wholeLights } from "../zones";
+import { countLights, tidy } from "../zones";
 import "./autoscript.css";
 import { Music } from "./Music";
 import { Stage } from "./Stage";
@@ -171,7 +171,7 @@ function MusicSettings({ timelines, song }: { timelines: Timeline[]; song: Song 
   );
 }
 
-function Settings({ schemes, palettes, selection, timelines, song }: { schemes: Scheme[]; palettes: Palette[]; selection: number; timelines: Timeline[]; song: Song | null }) {
+function Settings({ schemes, palettes, selection, timelines, song }: { schemes: Scheme[]; palettes: Palette[]; selection: number[]; timelines: Timeline[]; song: Song | null }) {
   const state = useChoices();
   const { seed, selected, energies, loops, strobeLimit, single, functions } = state;
   const strobes = !single || functions.includes("strobe") || functions.includes("dimmer");
@@ -180,7 +180,7 @@ function Settings({ schemes, palettes, selection, timelines, song }: { schemes: 
       <h3>Lights</h3>
       <div className="bar">
         <button aria-pressed={!selected} onClick={() => change({ selected: false })}>All lights</button>
-        <button aria-pressed={selected} title="Select lights on the stage view first" onClick={() => change({ selected: true })}>Selected ({selection})</button>
+        <button aria-pressed={selected} title="Select lights on the stage view first, or some of their zones" onClick={() => change({ selected: true })}>Selected ({countLights(selection)})</button>
       </div>
       <h3>What to make</h3>
       <div className="bar">
@@ -287,7 +287,7 @@ function StrobeSettings({ strobeLimit }: { strobeLimit: number }) {
 export function Autoscript() {
   const project = useApp((s) => s.show?.project);
   const selected = useApp((s) => s.selection);
-  const selection = wholeLights(selected);
+  const selection = project ? tidy(project, selected) : NONE;
   const liveBpm = useApp((s) => Math.round(s.live?.beats.find((b) => b.master === 0)?.bpm ?? START_BPM));
   const ready = useSchemes();
   const state = useChoices();
@@ -362,7 +362,7 @@ export function Autoscript() {
 
   return (
     <div className="autoscript-panel"><div className="panel autoscript">
-      <Settings schemes={ready} palettes={palettes} selection={selection.length} timelines={timelines} song={song} />
+      <Settings schemes={ready} palettes={palettes} selection={selection} timelines={timelines} song={song} />
       <div className="result">
         <div className="stage-preview">
           <Stage preview={problem ? null : preview} />

@@ -5,7 +5,7 @@
 use crate::colours::Rgb;
 use crate::drops::turn_white;
 use crate::random::Random;
-use crate::rig::{alternate, ids, Colour, Head, Kind, Light};
+use crate::rig::{alternate, ids, units, Colour, Head, Kind, Light};
 use crate::script::{by_model, Function, Maker, Parts, Positions};
 use crate::travel::{
     blink, colours as colour_effect, flash, hit, hits, random_flash, random_spark, rise, swell,
@@ -249,7 +249,8 @@ impl<'a> Toolkit<'_, 'a> {
             Attribute::Prism,
             Attribute::PrismRotation,
         ];
-        let lights: Vec<&Light> = self.maker.rig.lights.iter().collect();
+        // The zones of a light share all of this, so it is not for some of them alone.
+        let lights = self.maker.rig.only(|l| !l.is_partial());
         let mut open = Look::default();
         for light in &lights {
             let mut values = light.mode.defaults();
@@ -344,8 +345,14 @@ impl<'a> Toolkit<'_, 'a> {
 
     fn dimmer(&mut self) {
         let lights: Vec<&Light> = self.maker.rig.lights.iter().collect();
-        let [first, second] = alternate(&lights);
         let maker = &*self.maker;
+        let places = maker.places(&lights, true);
+        // Whole lights take turns when there are enough of them.
+        let [first, second] = if lights.len() > 1 {
+            alternate(&lights).map(|half| ids(&half))
+        } else {
+            maker.halves(&lights, true)
+        };
         let all = |kind: EffectKind| {
             let mut look = Look::default();
             look.add_effect(maker.effect(ids(&lights), 0.0, 0.0, kind));
@@ -353,7 +360,7 @@ impl<'a> Toolkit<'_, 'a> {
         };
         let run = |how, spread: f32, kind: EffectKind| {
             let mut look = Look::default();
-            maker.run(&mut look, travel(&lights, how), spread, &kind);
+            maker.over(&mut look, &lights, true, how, spread, &kind);
             steady(look)
         };
         let still = |level: f32| {
@@ -387,23 +394,28 @@ impl<'a> Toolkit<'_, 'a> {
             ),
             ("Rise", all(rise(16.0 / speed))),
         ];
-        if lights.len() > 1 {
+        if !second.is_empty() {
             made.push(("Kick and snare", {
                 let mut look = Look::default();
                 let [kick, snare] = two_step(step);
-                look.add_effect(maker.effect(ids(&first), 0.0, 0.0, kick));
-                look.add_effect(maker.effect(ids(&second), 0.0, 0.0, snare));
+                look.add_effect(maker.effect(first.clone(), 0.0, 0.0, kick));
+                look.add_effect(maker.effect(second.clone(), 0.0, 0.0, snare));
                 steady(look)
             }));
             made.push(("Left and right", {
                 let mut look = Look::default();
                 for (half, start) in [&first, &second].into_iter().zip([0.0, 180.0]) {
-                    look.add_effect(maker.effect(ids(half), start, 0.0, blink(0.5, 2.0 * pulse)));
+                    look.add_effect(maker.effect(
+                        half.clone(),
+                        start,
+                        0.0,
+                        blink(0.5, 2.0 * pulse),
+                    ));
                 }
                 steady(look)
             }));
         }
-        if lights.len() > 2 {
+        if places > 2 {
             made.push(("Wave", {
                 run(Travel::Across, 360.0, swell(0.0, 4.0 / speed))
             }));
@@ -412,22 +424,35 @@ impl<'a> Toolkit<'_, 'a> {
             }));
             made.push(("Chase", {
                 let mut look = Look::default();
-                maker.chase(&mut look, &lights, Travel::Across, 2.0 / speed);
+                maker.chase(&mut look, &lights, true, Travel::Across, 2.0 / speed);
                 steady(look)
             }));
-            let few = (lights.len() as u32).div_ceil(4);
-            made.push(("Random", all(random_spark(pulse / 2.0, pulse, few))));
-        }
-        let zoned = maker.rig.zoned();
-        let zones: Vec<FixtureId> = zoned.iter().flat_map(|l| l.zones.clone()).collect();
-        if !zones.is_empty() {
-            for (name, how) in [
-                ("Zone chase", Travel::Across),
-                ("Zones center out", Travel::CenterOut),
-            ] {
+            let units = units(&lights, true).unwrap_or_else(|| ids(&lights));
+            let few = (units.len() as u32).div_ceil(4);
+            made.push(("Random", {
                 let mut look = Look::default();
-                maker.chase_zones(&mut look, &zones, how, 2.0 / speed);
-                made.push((name, steady(look)));
+                let kind = random_spark(pulse / 2.0, pulse, few);
+                look.add_effect(maker.effect(units, 0.0, 0.0, kind));
+                steady(look)
+            }));
+        }
+        if let Some(units) = units(&lights, true).filter(|_| places > 2) {
+            made.push(("Zone chase from the center", {
+                let mut look = Look::default();
+                maker.chase_zones(&mut look, &units, Travel::CenterOut, 2.0 / speed);
+                steady(look)
+            }));
+            // One light alone does this in "Left and right".
+            if lights.len() > 1 {
+                made.push(("Every other zone", {
+                    let mut look = Look::default();
+                    let halves = maker.halves(&lights, true).into_iter();
+                    for (half, start) in halves.zip([0.0, 180.0]) {
+                        let kind = blink(0.5, 2.0 * pulse);
+                        look.add_effect(maker.effect(half, start, 0.0, kind));
+                    }
+                    steady(look)
+                }));
             }
         }
         for (name, shots) in made {
@@ -489,25 +514,27 @@ impl<'a> Toolkit<'_, 'a> {
                     .into(),
             ),
         ];
-        if lights.len() > 1 {
-            let [first, second] = alternate(&lights);
+        let places = maker.places(&lights, true);
+        if places > 1 {
             made.push(("Strobe in turns", {
                 let mut look = dark.clone();
-                for (half, start) in [first, second].iter().zip([0.0, 180.0]) {
-                    look.add_effect(maker.effect(ids(half), start, 0.0, flash(limit / 2.0)));
+                let halves = maker.halves(&lights, true).into_iter();
+                for (half, start) in halves.zip([0.0, 180.0]) {
+                    look.add_effect(maker.effect(half, start, 0.0, flash(limit / 2.0)));
                 }
                 steady(look)
             }));
         }
-        if lights.len() > 2 {
-            let few = (lights.len() as u32).div_ceil(4);
+        if places > 2 {
+            let units = units(&lights, true).unwrap_or_else(|| ids(&lights));
+            let few = (units.len() as u32).div_ceil(4);
             made.push(("Strobe at random", {
-                steady(with(random_flash(limit, few), ids(&lights), 0.0, 0.0))
+                steady(with(random_flash(limit, few), units, 0.0, 0.0))
             }));
-            // One light after another, so that the stage flashes as often as the limit.
-            let each = limit / lights.len() as f32;
             made.push(("Strobe chase", {
-                steady(with(flash(each), ids(&lights), 0.0, 360.0))
+                let mut look = dark.clone();
+                look.add_effect(maker.flash_along(&lights, Travel::Across, limit));
+                steady(look)
             }));
         }
         for (name, shots) in made {
@@ -523,15 +550,15 @@ impl<'a> Toolkit<'_, 'a> {
             return;
         }
         let presets: Vec<PresetId> = scheme.iter().map(|c| self.maker.colour(*c)).collect();
-        let paint = |look: &mut Look, preset: PresetId, lights: &[&Light]| {
+        let paint = |look: &mut Look, preset: PresetId, lights: &[FixtureId]| {
             if !lights.is_empty() {
-                let fixtures = ids(lights).into_iter().collect();
+                let fixtures = lights.iter().copied().collect();
                 look.presets.push(PresetUse { preset, fixtures });
             }
         };
         let solid = |number: usize| {
             let mut look = Look::default();
-            paint(&mut look, presets[number % presets.len()], &coloured);
+            paint(&mut look, presets[number % presets.len()], &ids(&coloured));
             look
         };
         let mut made: Vec<(String, Shots)> = Vec::new();
@@ -552,8 +579,21 @@ impl<'a> Toolkit<'_, 'a> {
                 turns.map(|n| shot(0.0, beats(length), solid(n))).collect()
             };
             made.push(("Color change".into(), turns(4.0)));
+            if units(&coloured, false).is_some() && self.maker.places(&coloured, false) > 1 {
+                let split = self.maker.zone_colours(&coloured, scheme.len());
+                let shots = (0..scheme.len()).map(|turn| {
+                    let mut look = Look::default();
+                    for (i, zones) in split.iter().enumerate() {
+                        paint(&mut look, presets[(turn + i) % presets.len()], zones);
+                    }
+                    shot(0.0, beats(2.0), look)
+                });
+                let shots: Shots = shots.collect();
+                made.push(("Zone colors".into(), steady(shots[0].1.clone())));
+                made.push(("Zone color swap".into(), shots));
+            }
             if coloured.len() > 1 {
-                let halves = alternate(&coloured);
+                let halves = alternate(&coloured).map(|half| ids(&half));
                 let swap = (0..scheme.len()).map(|turn| {
                     let mut look = Look::default();
                     for (side, half) in halves.iter().enumerate() {
@@ -569,14 +609,14 @@ impl<'a> Toolkit<'_, 'a> {
             let flow = |how, spread: f32, hold: f32, fade: f32| {
                 let mut look = solid(0);
                 let kind = colour_effect(scheme, beats(hold), beats(fade));
-                maker.run(&mut look, travel(&mixing, how), spread, &kind);
+                maker.over(&mut look, &mixing, false, how, spread, &kind);
                 steady(look)
             };
             if !mixing.is_empty() {
                 let fade = flow(Travel::Across, 0.0, 0.0, 8.0);
                 made.push(("Color fade".into(), fade));
             }
-            if mixing.len() > 2 {
+            if maker.places(&mixing, false) > 2 {
                 let wave = flow(Travel::Across, 360.0, 0.0, 2.0);
                 made.push(("Color wave".into(), wave));
                 let chase = flow(Travel::CenterOut, 360.0, 1.0, 0.0);

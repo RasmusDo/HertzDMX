@@ -5,7 +5,7 @@ use hertz_autoscript::{
 };
 use hertz_engine::{Command, Place, Show};
 use hertz_model::{
-    Attribute, EffectKind, FixtureId, FixtureProfile, PresetKind, Project, SceneId, Values,
+    zone_id, Attribute, EffectKind, FixtureId, FixtureProfile, PresetKind, Project, SceneId, Values,
 };
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -531,7 +531,8 @@ fn busiest(jumps: &[usize]) -> usize {
 
 #[test]
 fn the_stage_never_flashes_faster_than_the_limit() {
-    for show in [festival(), club(), nerves(3, 5), nerves(1, 3)] {
+    let bars = segments(pixel_bar(), 2);
+    for show in [festival(), club(), nerves(3, 5), nerves(1, 3), bars] {
         for (limit, bpm) in [
             (3.0, 90.0),
             (4.0, 128.0),
@@ -540,7 +541,8 @@ fn the_stage_never_flashes_faster_than_the_limit() {
             (15.0, 174.0),
         ] {
             // The lights with zones are slow to play, and one tempo shows what they do.
-            if show.project().fixtures[0].name.contains("Nerve") && limit != 4.0 {
+            let first = &show.project().fixtures[0];
+            if show.project().zone_count(first) > 0 && limit != 4.0 {
                 continue;
             }
             let choices = Choices {
@@ -688,21 +690,23 @@ fn every_mode_of_a_strobe_with_zones_gives_light() {
     }
 }
 
-/// Beams, spots and washes from the library, each kind in a row of its own.
-fn heads() -> Show {
+/// A light from the library, with its longest mode first. Lights are patched in their first mode, and
+/// the longest one has it all.
+fn from_library(name: &str) -> FixtureProfile {
     let folder = std::env::temp_dir().join(format!("hertz-heads-{}", std::process::id()));
     let library = hertz_fixtures::Library::open(&folder);
-    let find = |name: &str| {
-        let found = library.search(name, 20).into_iter();
-        let found = found.map(|s| library.get(&s.id).unwrap());
-        let mut found = found.filter(|p| p.name == name);
-        let mut profile = found.next().unwrap_or_else(|| panic!("no {name}"));
-        // The lights are patched in their first mode, and the longest one has it all.
-        let length = |mode: &hertz_model::Mode| std::cmp::Reverse(mode.channels.len());
-        profile.modes.sort_by_key(length);
-        profile
-    };
-    let kinds = ["Sharpy", "Auro Spot 300", "Rogue R2 Wash"].map(find);
+    let found = library.search(name, 20).into_iter();
+    let found = found.map(|s| library.get(&s.id).unwrap());
+    let mut found = found.filter(|p| p.name == name);
+    let mut profile = found.next().unwrap_or_else(|| panic!("no {name}"));
+    let length = |mode: &hertz_model::Mode| std::cmp::Reverse(mode.channels.len());
+    profile.modes.sort_by_key(length);
+    profile
+}
+
+/// Beams, spots and washes from the library, each kind in a row of its own.
+fn heads() -> Show {
+    let kinds = ["Sharpy", "Auro Spot 300", "Rogue R2 Wash"].map(from_library);
     let lights = kinds.iter().enumerate().flat_map(|(row, profile)| {
         (0..4).map(move |i| (profile.clone(), 2.0 * i as f32, 2.0 * row as f32))
     });
@@ -832,11 +836,16 @@ fn spots_show_gobos_and_beams_a_prism() {
 /// Then the next scene of a function replaces the one before, and the others go on.
 #[test]
 fn the_scenes_of_one_function_change_the_same_things() {
-    for show in [heads(), festival(), club()] {
+    for show in [heads(), festival(), club(), segments(nerve(), 1)] {
         for function in FUNCTIONS {
             let mut show = Show::new(show.project().clone());
             let made = add(&mut show, &parts(&[function], 1.0));
             assert!(made.made.iter().all(|m| m.function == Some(function)));
+            if made.made.is_empty() && show.project().fixtures.len() == 1 {
+                // A strobe has nothing that moves.
+                assert!(matches!(function, Function::Movement | Function::Beam));
+                continue;
+            }
             if function != Function::Beam {
                 assert!(made.made.len() > 3, "{function:?} has {}", made.made.len());
             }
@@ -966,5 +975,167 @@ fn one_set_of_looks_follows_all_palettes() {
     for light in show.render().fixtures {
         let near = |c: &[f32; 3]| (0..3).all(|i| (c[i] - light.colour[i]).abs() < 0.02);
         assert!(palette.colours.iter().any(near), "{:?}", light.colour);
+    }
+}
+
+/// Lights in a row that all have segments: pixel bars, or strobes with a white bar as zone 1.
+fn segments(profile: FixtureProfile, count: usize) -> Show {
+    let lights = (0..count).map(|i| (profile.clone(), 2.0 * i as f32, 0.0));
+    show(&lights.collect::<Vec<_>>())
+}
+
+fn pixel_bar() -> FixtureProfile {
+    from_library("Pixel Bar 12 MKII")
+}
+
+fn nerve() -> FixtureProfile {
+    let mut strobe = builtin("varytec/colors-nervestrobe-hp");
+    strobe.modes.swap(0, 4);
+    strobe
+}
+
+/// The colour of these zones in every frame. All lights in the show have zones.
+fn zones_of(preview: &Preview, zones: impl Iterator<Item = usize> + Clone) -> Vec<Vec<[u8; 3]>> {
+    let lights = preview.fixtures.len();
+    let colour = |frame: &Vec<u8>, zone: usize| {
+        let at = (lights + zone) * 6;
+        [frame[at], frame[at + 1], frame[at + 2]]
+    };
+    let frames = preview.frames.iter();
+    frames
+        .map(|frame| zones.clone().map(|zone| colour(frame, zone)).collect())
+        .collect()
+}
+
+#[test]
+fn everything_runs_through_the_zones() {
+    for (profile, first) in [(pixel_bar(), 0), (nerve(), 1)] {
+        for count in [1, 3] {
+            let show = segments(profile.clone(), count);
+            let whole = script(show.project(), &choices(&["Ocean"])).unwrap();
+            let single = script(show.project(), &parts(&FUNCTIONS, 1.0)).unwrap();
+            for (made, name) in [
+                (&whole, "Ocean wash"),
+                (&whole, "Ocean drift"),
+                (&whole, "Ocean breathe"),
+                (&whole, "Ocean wave"),
+                (&whole, "Ocean color chase"),
+                (&whole, "Ocean swap"),
+                (&whole, "Ocean climb"),
+                (&whole, "Ocean two-step"),
+                (&whole, "Ocean roller"),
+                (&whole, "Ocean strobe chase"),
+                (&whole, "Ocean chase"),
+                (&whole, "Ocean sparkle"),
+                (&whole, "Ocean hits"),
+                (&whole, "Dimmer wave"),
+                (&whole, "Dimmer chase"),
+                (&single, "Wave"),
+                (&single, "Center out"),
+                (&single, "Chase"),
+                (&single, "Random"),
+                (&single, "Strobe in turns"),
+                (&single, "Strobe chase"),
+                (&single, "Zone colors"),
+                (&single, "Zone color swap"),
+                (&single, "Color wave"),
+                (&single, "Color chase"),
+            ] {
+                let preview = play(show.project(), made, name);
+                // The segments of the first light, without its white bar.
+                let frames = zones_of(&preview, first..12);
+                let differ = |zones: &Vec<[u8; 3]>| zones.iter().any(|zone| *zone != zones[0]);
+                let differ = frames.iter().filter(|zones| differ(zones)).count();
+                assert!(
+                    differ * 12 > frames.len(),
+                    "{name} with {count}: {differ} of {}",
+                    frames.len()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_preset_gives_the_zones_all_colours_of_a_scheme() {
+    let show = segments(pixel_bar(), 2);
+    let made = script(show.project(), &choices(&["Ocean"])).unwrap();
+    let presets = &made.looks.presets;
+    let preset = presets.iter().find(|p| p.name == "Ocean on zones").unwrap();
+    let colours: BTreeSet<_> = (1..=3)
+        .map(|zone| format!("{:?}", preset.values_for(zone_id(1, zone))))
+        .collect();
+    let scheme = schemes().into_iter().find(|s| s.name == "Ocean").unwrap();
+    assert_eq!(colours.len(), scheme.colours.len().min(3));
+    // Lights without zones need no such preset.
+    let made = script(club().project(), &choices(&["Ocean"])).unwrap();
+    assert!(!made.looks.presets.iter().any(|p| p.name.contains("zones")));
+}
+
+#[test]
+fn picked_zones_are_the_only_ones_that_light_up() {
+    for (profile, zones) in [
+        (pixel_bar(), vec![3, 4, 5, 6]),
+        (nerve(), vec![2, 3, 4, 5]),
+        (nerve(), vec![1]),
+        (nerve(), vec![1, 7]),
+    ] {
+        let show = segments(profile, 2);
+        let picked: BTreeSet<_> = zones.iter().map(|zone| zone_id(1, *zone)).collect();
+        let whole = Choices {
+            fixtures: picked.clone(),
+            loops: false,
+            ..choices(&["Ocean"])
+        };
+        let single = Choices {
+            fixtures: picked,
+            ..parts(&[Function::Dimmer, Function::Strobe, Function::Colour], 1.0)
+        };
+        for choices in [whole, single] {
+            let made = script(show.project(), &choices).unwrap();
+            assert!(made.made.len() >= 5, "{zones:?}: {:?}", made.made);
+            assert!(made.looks.groups.is_empty());
+            for look in &made.made {
+                let looks = made.looks.clone();
+                let preview =
+                    preview(show.project().clone(), looks, look.scene, false, 120.0).unwrap();
+                let count = preview.zones.len();
+                let lit = |zone: usize| {
+                    let mut frames = zones_of(&preview, zone..zone + 1).into_iter();
+                    frames.any(|zones| zones[0].iter().any(|part| *part > 100))
+                };
+                let picked = |zone: &usize| zones.contains(&(*zone as u16 + 1));
+                let (inside, outside): (Vec<_>, Vec<_>) = (0..count).partition(picked);
+                for zone in outside {
+                    assert!(!lit(zone), "{}: {zone} of {zones:?} is lit", look.name);
+                }
+                // Colours alone give no light.
+                if look.function.is_none() {
+                    assert!(
+                        inside.into_iter().any(lit),
+                        "{} of {zones:?} is dark",
+                        look.name
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn neighbours_differ_in_every_row() {
+    let bars = (0..4).map(|i| (pixel_bar(), 2.0 * i as f32, 0.0));
+    let strobes = (0..2).map(|i| (nerve(), 1.5 + 3.0 * i as f32, 1.4));
+    let pars = (0..4).map(|i| (builtin(PAR), 2.0 * i as f32, 2.8));
+    let show = show(&bars.chain(strobes).chain(pars).collect::<Vec<_>>());
+    let made = script(show.project(), &choices(&["Ocean"])).unwrap();
+    let preview = play(show.project(), &made, "Ocean hits");
+    let lit = |light: FixtureId| track(&preview, light)[2].0 > 0;
+    for pair in [[7, 8], [8, 9], [9, 10]] {
+        assert_ne!(lit(pair[0]), lit(pair[1]), "{pair:?}");
+    }
+    let bar = zones_of(&preview, 0..12)[2].clone();
+    for pair in bar.windows(2) {
+        assert_ne!(pair[0] == [0; 3], pair[1] == [0; 3], "{bar:?}");
     }
 }

@@ -1,7 +1,8 @@
 //! What the lights can do and where they stand.
 
 use hertz_model::{
-    zone_id, Attribute, Fixture, FixtureId, FixtureProfile, Mode, Project, Values, Zone,
+    fixture_of, rest_id, zone_id, Attribute, Fixture, FixtureId, FixtureProfile, Look, Mode,
+    Project, Values, Zone,
 };
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -81,6 +82,8 @@ pub struct Light<'a> {
     pub across: f32,
     /// Grid units, from the back of the stage to the front.
     depth: f32,
+    /// The light itself, or only the zones of it that the user picked.
+    pub parts: Vec<FixtureId>,
     /// The parts that can take turns within the light, such as the segments of a bar.
     pub zones: Vec<FixtureId>,
     /// Parts for white light alone in a light that also has colours, with what makes them white.
@@ -137,6 +140,10 @@ impl Head {
 }
 
 impl Light<'_> {
+    pub fn is_partial(&self) -> bool {
+        self.parts != [self.id]
+    }
+
     pub fn has_colour(&self) -> bool {
         self.colour != Colour::None
     }
@@ -309,8 +316,14 @@ impl<'a> Rig<'a> {
         let mut rig = Self::default();
         let mut placed: Vec<(&Fixture, Light)> = Vec::new();
         for fixture in &project.fixtures {
-            if !picked.is_empty() && !picked.contains(&fixture.id) {
-                continue;
+            let whole = picked.is_empty() || picked.contains(&fixture.id);
+            let mut parts = vec![fixture.id];
+            if !whole {
+                parts = picked.iter().copied().collect();
+                parts.retain(|id| fixture_of(*id) == fixture.id);
+                if parts.is_empty() {
+                    continue;
+                }
             }
             let Some(mode) = project.mode_of(fixture) else {
                 continue;
@@ -318,15 +331,29 @@ impl<'a> Rig<'a> {
             let profile = project.profiles.iter().find(|p| p.id == fixture.profile_id);
             let categories = profile.map_or(&[][..], |p| &p.categories);
             let is = |names: &[&str]| categories.iter().any(|c| names.contains(&c.as_str()));
-            let mixes = mode.has(Attribute::Red) || mode.has(Attribute::Cyan);
+            let (mut zones, mut white_zones) = zones(project, fixture, mode);
+            let mut mixes = mode.has(Attribute::Red) || mode.has(Attribute::Cyan);
             let resting = project.resting(fixture.id).unwrap_or_default();
+            if !whole {
+                zones.retain(|id| parts.contains(id));
+                white_zones.retain(|(id, _)| parts.contains(id));
+                mixes = zones.iter().any(|id| {
+                    let zone = project.resting(*id).unwrap_or_default();
+                    zone.contains_key(&Attribute::Red) || zone.contains_key(&Attribute::Cyan)
+                });
+                // What cannot be dimmed is of no use, such as a part that only turns.
+                let lit = |id: &FixtureId| {
+                    zones.contains(id) || white_zones.iter().any(|(white, _)| white == id)
+                };
+                parts.retain(lit);
+            }
             let reason = if is(&["Laser"]) || fixture.limits.is_some() {
                 Some(Reason::Laser)
             } else if is(&["Smoke", "Hazer"]) || mode.has(Attribute::Fog) {
                 Some(Reason::Fog)
             } else if is(&["Fan", "Stand"]) && !mixes {
                 Some(Reason::NotALight)
-            } else if !mixes && !resting.contains_key(&Attribute::Dimmer) {
+            } else if parts.is_empty() || (!mixes && !resting.contains_key(&Attribute::Dimmer)) {
                 Some(Reason::CannotDim)
             } else {
                 None
@@ -338,22 +365,23 @@ impl<'a> Rig<'a> {
                 });
                 continue;
             }
-            let (zones, white_zones) = zones(project, fixture, mode);
             let mut light = Light {
                 id: fixture.id,
                 mode,
                 kind: Kind::Wash,
                 head: head(profile, mode),
                 colour: Colour::None,
-                reach: reach(mode),
+                // Zones cannot move by themselves.
+                reach: reach(mode).filter(|_| whole),
                 across: 0.0,
                 depth: fixture.y,
+                parts,
                 zones,
                 white_zones,
             };
             if mixes {
                 light.colour = Colour::Mixes;
-            } else if !light.wheel().is_empty() {
+            } else if whole && !light.wheel().is_empty() {
                 light.colour = Colour::Wheel;
             }
             light.kind = kind(profile, light.reach.is_some(), light.has_colour());
@@ -419,7 +447,32 @@ impl<'a> Rig<'a> {
 }
 
 pub fn ids(lights: &[&Light]) -> Vec<FixtureId> {
-    lights.iter().map(|light| light.id).collect()
+    lights
+        .iter()
+        .flat_map(|light| light.parts.clone())
+        .collect()
+}
+
+/// Every zone of these lights, and lights without zones as they are. Nothing when no light has several
+/// zones, because the lights then do the same as before. `white` adds the parts for white light.
+pub fn units(lights: &[&Light], white: bool) -> Option<Vec<FixtureId>> {
+    let whites = |light: &Light| if white { light.white_zones.len() } else { 0 };
+    let several = |light: &&Light| light.is_partial() || light.zones.len() + whites(light) > 1;
+    if !lights.iter().any(several) {
+        return None;
+    }
+    let units = lights.iter().flat_map(|light| {
+        let whites = light.white_zones.iter().map(|(id, _)| *id);
+        if light.zones.is_empty() && light.white_zones.is_empty() {
+            light.parts.clone()
+        } else if light.zones.is_empty() {
+            whites.collect()
+        } else {
+            let whites = whites.filter(|_| white);
+            light.zones.iter().copied().chain(whites).collect()
+        }
+    });
+    Some(units.collect())
 }
 
 /// The rows from the back of the stage to the front, each from one end to the other.
@@ -479,8 +532,26 @@ pub fn alternate<'l, 'a>(lights: &[&'l Light<'a>]) -> [Vec<&'l Light<'a>>; 2] {
     })
 }
 
+/// Turns a light on in a look, or the picked zones of it.
+pub fn turn_on(look: &mut Look, light: &Light) {
+    let mut values = full(light);
+    if light.is_partial() {
+        // The zones share the shutter, and each has a dimmer of its own.
+        values.remove(&Attribute::Dimmer);
+        for part in &light.parts {
+            let dimmer = Values::from([(Attribute::Dimmer, 1.0)]);
+            look.values.insert(*part, dimmer);
+        }
+        if !values.is_empty() {
+            look.values.insert(rest_id(light.id), values);
+        }
+    } else {
+        look.values.insert(light.id, values);
+    }
+}
+
 /// Lights at full, with nothing left of a strobe below.
-pub fn full(light: &Light) -> Values {
+fn full(light: &Light) -> Values {
     let mut values = Values::from([(Attribute::Dimmer, 1.0)]);
     if light.has(Attribute::Shutter) {
         values.insert(Attribute::Shutter, 1.0);

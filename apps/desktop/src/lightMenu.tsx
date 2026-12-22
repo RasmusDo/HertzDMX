@@ -40,7 +40,7 @@ export function lightMenu(id: number): ContextItem[] {
   if (isStageWindow) return shared;
   return [
     { label: "Name, address and mode", run: () => showPanel("properties") },
-    { label: lights.length > 1 ? "Autoscript for these lights" : "Autoscript for this light", run: autoscriptSelection },
+    { label: zoned ? (ids.length > 1 ? "Autoscript for these zones" : "Autoscript for this zone") : lights.length > 1 ? "Autoscript for these lights" : "Autoscript for this light", run: autoscriptSelection },
     ...shared,
     null,
     { label: lights.length > 1 ? `Delete ${lights.length} lights` : zoned ? "Delete the whole light" : "Delete", shortcut: zoned ? undefined : "Del", danger: true, run: () => send({ type: "unpatch", fixtures: lights }) },

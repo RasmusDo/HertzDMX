@@ -71,8 +71,13 @@ To play them by hand, start the build-up on the first beat of a bar and press th
 
 ## Lights with several zones
 
-For lights with parts that can show different things, such as pixel bars, Autoscript adds three looks. In "zone wave" the colors
-flow through all the zones, in "zone chase" a light runs through them, and the loop "Zone chase" does that on top of any scene.
+Some lights have parts that can show different things, such as pixel bars. Waves, chases, sparkles, colors and strobes then run
+through all the zones along the stage, and not only from light to light. One pixel bar is enough for most looks.
+
+- Every color scheme with more than one color gets a preset such as "Ocean on zones", which gives neighboring zones different colors.
+- **Single functions** also has "Zone colors", "Zone color swap" and "Every other zone" for them.
+- To use only some zones, select them on the stage view and choose **Autoscript for these zones**. The other zones stay as they are.
+
 Choose a mode with many zones when you add the light, because a mode with few channels has only one or two.
 
 ## Strobe speed
