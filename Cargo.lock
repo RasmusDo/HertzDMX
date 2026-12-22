@@ -1259,6 +1259,7 @@ dependencies = [
  "hertz-model",
  "hertz-output",
  "hertz-project",
+ "objc2-foundation",
  "serde_json",
  "tauri",
  "tauri-build",
@@ -1271,6 +1272,7 @@ version = "0.1.0"
 dependencies = [
  "hertz-fixtures",
  "hertz-model",
+ "libc",
  "serde",
 ]
 
