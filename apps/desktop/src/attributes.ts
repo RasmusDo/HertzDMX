@@ -34,6 +34,7 @@ const KNOWN: Partial<Record<Attribute, [Category, string]>> = {
   fog: ["Other", "Fog"], control: ["Other", "Light settings"],
 };
 const ORDER = Object.keys(KNOWN) as Attribute[];
+export const categoryOf = (attribute: Attribute): Category => KNOWN[attribute]?.[0] ?? "Other";
 const place = (attribute: Attribute) => (attribute in KNOWN ? ORDER.indexOf(attribute) : ORDER.length);
 
 /** True for the part of a channel that turns a laser off. */

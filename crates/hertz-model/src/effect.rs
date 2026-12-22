@@ -206,13 +206,19 @@ pub fn effect_templates() -> Vec<EffectTemplate> {
     let line = |from, to| Shape::Points {
         points: vec![from, to],
     };
-    let colour = |name, colours: &[[f32; 3]], delay, fade| EffectTemplate {
-        name,
-        kind: EffectKind::Colour {
-            colours: colours.to_vec(),
-            delay: Time::Beats(delay),
-            fade: Time::Beats(fade),
-        },
+    // One round of all colours takes whole beats, like the other effects.
+    let colour = |name, colours: &[[f32; 3]], round: f32, fades| {
+        let each = Time::Beats(round / colours.len() as f32);
+        let none = Time::Beats(0.0);
+        let (delay, fade) = if fades { (none, each) } else { (each, none) };
+        EffectTemplate {
+            name,
+            kind: EffectKind::Colour {
+                colours: colours.to_vec(),
+                delay,
+                fade,
+            },
+        }
     };
     let dimmer = |name, points: &[(f32, f32)], line, beats, random| EffectTemplate {
         name,
@@ -254,16 +260,16 @@ pub fn effect_templates() -> Vec<EffectTemplate> {
         },
     };
     vec![
-        colour("Colour fade", RGB, 0.0, 1.0),
-        colour("Colour steps", RGB, 1.0, 0.0),
-        colour("Rainbow fade", RAINBOW, 0.0, 1.0),
-        colour("Rainbow steps", RAINBOW, 1.0, 0.0),
-        colour("Fire", FIRE, 0.0, 0.25),
+        colour("Colour fade", RGB, 4.0, true),
+        colour("Colour steps", RGB, 4.0, false),
+        colour("Rainbow fade", RAINBOW, 8.0, true),
+        colour("Rainbow steps", RAINBOW, 8.0, false),
+        colour("Fire", FIRE, 2.0, true),
         colour(
             "Red and blue",
             &[[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
-            0.5,
-            0.0,
+            1.0,
+            false,
         ),
         curve("Ramp", &[(0.0, 0.0), (1.0, 1.0)], Line::Linear),
         curve("Sine", &[(0.0, 0.0), (0.5, 1.0), (1.0, 0.0)], Line::Smooth),

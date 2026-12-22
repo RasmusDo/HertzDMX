@@ -4,7 +4,7 @@ import { send, useApp } from "../store";
 import type { EffectKind, EffectTemplate, Group, Line, Look, StepPlace } from "../types";
 import { usePalettes } from "./Palettes";
 import { canShow, KINDS, Preview } from "./parts";
-import { members } from "./shapes";
+import { colourTimes, members } from "./shapes";
 
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const beatNow = () => useApp.getState().live?.beats.find((b) => b.master === 0)?.beat ?? 0;
@@ -81,7 +81,7 @@ export function Gallery({ look, step }: { look?: Look; step?: StepPlace }) {
             <div className="tiles">
               {templates.filter((t) => t.kind.type === type).map((t) => <Tile key={t.name} template={{ ...t, name: t.name.replace("Colour", "Color") }} reason={reason} onAdd={() => add(t.kind)} />)}
               {type === "colour" && palettes.map(({ id, name, colours }) => {
-                const kind: EffectKind = { type, colours, delay: { unit: "beats", value: 0 }, fade: { unit: "beats", value: 1 } };
+                const kind: EffectKind = { type, colours, ...colourTimes({ unit: "beats", value: 8 }, colours.length, 0) };
                 return <Tile key={id} template={{ name, kind }} reason={reason} onAdd={() => add(kind)} />;
               })}
             </div>
