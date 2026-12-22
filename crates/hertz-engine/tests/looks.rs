@@ -710,3 +710,97 @@ fn looks_survive_saving_and_older_files_still_open() {
     let opened: Project = serde_json::from_value(endless).unwrap();
     assert!(opened.validate().is_err());
 }
+
+#[test]
+fn folders_are_kept_and_can_be_undone() {
+    let mut stage = Stage::dimmers(2);
+    stage.send(json!({ "type": "setFolder", "fixtures": [1, 2], "folder": " Truss " }));
+    stage.send(json!({ "type": "setFolder", "fixtures": [2], "folder": "" }));
+    let folders = |stage: &Stage| -> Vec<String> {
+        let fixtures = &stage.show.project().fixtures;
+        fixtures.iter().map(|f| f.folder.clone()).collect()
+    };
+    assert_eq!(folders(&stage), ["Truss", ""]);
+    stage.send(json!({ "type": "undo" }));
+    assert_eq!(folders(&stage), ["Truss", "Truss"]);
+    assert!(stage
+        .try_send(json!({ "type": "setFolder", "fixtures": [9], "folder": "A" }))
+        .is_err());
+}
+
+#[test]
+fn values_can_differ_between_lights_in_one_change() {
+    let mut stage = Stage::dimmers(3);
+    stage.send(json!({ "type": "setEach", "gesture": 1, "values": [
+        [1, { "dimmer": 0.0 }], [2, { "dimmer": 0.5 }], [3, { "dimmer": 2.0, "red": 1.0 }],
+    ] }));
+    assert_eq!(stage.dmx(), [0, 128, 255]);
+    stage.send(json!({ "type": "undo" }));
+    assert_eq!(stage.dmx(), [0, 0, 0]);
+}
+
+#[test]
+fn a_plan_shows_where_lights_go_without_moving_them() {
+    let stage = Stage::new(&["rgb", "dimmer"]);
+    let project = stage.show.project();
+    let plan = |command: Value| {
+        let command = serde_json::from_value(command).unwrap();
+        hertz_engine::plan(project.clone(), command).map(|lights| {
+            let place = |l: &hertz_engine::Planned| (l.id, l.universe, l.address, l.clash);
+            lights.iter().map(place).collect::<Vec<_>>()
+        })
+    };
+    let add = |address: Value| {
+        json!({
+            "type": "patch", "profile": project.profiles[0], "mode": 0, "name": "", "count": 2,
+            "universe": 1, "address": address, "gap": 1,
+        })
+    };
+    let expected = [(3, 1, 5, false), (4, 1, 9, false)];
+    assert_eq!(plan(add(Value::Null)).unwrap(), expected);
+    let expected = [(3, 1, 1, true), (4, 1, 5, false)];
+    assert_eq!(plan(add(json!(1))).unwrap(), expected);
+    assert!(plan(add(json!(510))).is_err());
+    let move_up = json!({
+        "type": "readdressAll", "fixtures": [2, 1], "universe": 2, "address": 1,
+    });
+    let expected = [(1, 2, 2, false), (2, 2, 1, false)];
+    assert_eq!(plan(move_up).unwrap(), expected);
+    assert!(plan(json!({ "type": "undo" })).is_err());
+}
+
+#[test]
+fn the_monitor_knows_where_each_value_comes_from() {
+    let mut stage = Stage::new(&["moving-head-rgbw", "dimmer"]);
+    let sources = |stage: &Stage| stage.show.render().sources[&1][..10].to_vec();
+    assert_eq!(sources(&stage), [0; 10]);
+
+    stage.set(2, json!({ "dimmer": 1.0 }));
+    stage.send(json!({ "type": "createScene", "name": "Scene" }));
+    stage.send(json!({ "type": "clearProgrammer" }));
+    stage.send(json!({ "type": "go", "scene": 1 }));
+    stage.wait(1000);
+    // The fine byte belongs to the same pan as the coarse one.
+    stage.set(1, json!({ "pan": 0.2 }));
+    assert_eq!(sources(&stage), [2, 2, 0, 0, 0, 0, 0, 0, 0, 1]);
+    stage.set(2, json!({ "dimmer": 1.0 }));
+    assert_eq!(sources(&stage)[9], 2);
+    stage.send(json!({ "type": "setHighlight", "fixtures": [2] }));
+    assert_eq!(sources(&stage)[9], 3);
+}
+
+#[test]
+fn lights_move_along_the_addresses_together() {
+    let mut stage = Stage::new(&["rgb", "dimmer", "rgb"]);
+    let addresses = |stage: &Stage| -> Vec<u16> {
+        let fixtures = &stage.show.project().fixtures;
+        fixtures.iter().map(|f| f.address).collect()
+    };
+    let shift = |by: i32| json!({ "type": "moveAddresses", "fixtures": [1, 2], "by": by });
+    stage.send(shift(10));
+    assert_eq!(addresses(&stage), [11, 14, 5]);
+    for by in [-11, 500, i32::MAX] {
+        assert!(stage.try_send(shift(by)).is_err());
+    }
+    assert_eq!(addresses(&stage), [11, 14, 5]);
+}

@@ -1,13 +1,17 @@
-import { Cable, CirclePlus, Clapperboard, Eraser, Grid3x3, Keyboard, LayoutDashboard, Lightbulb, type LucideIcon, Moon, OctagonX, Redo2, Save, SlidersVertical, Undo2 } from "lucide-react";
+import { Cable, CirclePlus, Clapperboard, Eraser, EyeOff, Grid3x3, Keyboard, LayoutDashboard, Lightbulb, type LucideIcon, Moon, OctagonX, Redo2, Save, SlidersVertical, Undo2, Waves } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AboutDialog } from "./AboutDialog";
+import { BackupsDialog, RecoveryDialog } from "./Backups";
+import { ContextMenu } from "./ContextMenu";
 import { forwardKeys, stopLearning } from "./keys";
 import { Menu } from "./Menu";
 import { OutputDialog } from "./OutputDialog";
-import { isProgrammerEmpty, newProject, openProject, saveProject, select, send, useApp } from "./store";
+import { summarize } from "./outputs";
+import { fileName, isProgrammerEmpty, newProject, openProject, saveProject, select, send, useApp } from "./store";
 import { applyLayout, LAYOUTS, PANELS, type PanelId, showPanel, Workspace } from "./workspace";
 
 const selectAll = () => select(useApp.getState().show?.project.fixtures.map((f) => f.id) ?? []);
+const SNEAK_MS = 2000;
 const MOD = navigator.userAgent.includes("Mac") ? "Cmd+" : "Ctrl+";
 
 function useShortcuts() {
@@ -51,7 +55,7 @@ function Tool({ icon: Icon, label, onClick, disabled, pressed, title }: {
   );
 }
 
-function MenuBar({ onOutputs, onAbout }: { onOutputs: () => void; onAbout: () => void }) {
+function MenuBar({ onOutputs, onBackups, onAbout }: { onOutputs: () => void; onBackups: () => void; onAbout: () => void }) {
   const show = useApp((s) => s.show);
   const path = useApp((s) => s.path);
   const selection = useApp((s) => s.selection);
@@ -63,18 +67,20 @@ function MenuBar({ onOutputs, onAbout }: { onOutputs: () => void; onAbout: () =>
         { label: "Open", shortcut: `${MOD}O`, run: () => void openProject() },
         { label: "Save", shortcut: `${MOD}S`, run: () => void saveProject() },
         { label: "Save as", shortcut: `${MOD}Shift+S`, run: () => void saveProject(true) },
+        { label: "Restore a backup", run: onBackups },
         { label: "DMX output settings", run: onOutputs },
       ]} />
       <Menu label="Edit" items={[
         { label: "Undo", shortcut: `${MOD}Z`, disabled: !show?.canUndo, run: () => send({ type: "undo" }) },
         { label: "Redo", shortcut: `${MOD}Y`, disabled: !show?.canRedo, run: () => send({ type: "redo" }) },
         { label: "Select all lights", shortcut: `${MOD}A`, run: selectAll },
-        { label: "Remove selected lights", shortcut: "Delete", disabled: !selection.length, run: () => send({ type: "unpatch", fixtures: selection }) },
+        { label: show?.lowlight ? "Highlight without dimming the others" : "Highlight and dim the others", run: () => send({ type: "setLowlight", on: !show?.lowlight }) },
+        { label: "Delete selected lights", shortcut: "Delete", disabled: !selection.length, run: () => send({ type: "unpatch", fixtures: selection }) },
       ]} />
       <Menu label="Layout" items={LAYOUTS.map((name) => ({ label: name, run: () => applyLayout(name) }))} />
       <Menu label="Window" items={(Object.keys(PANELS) as PanelId[]).map((id) => ({ label: PANELS[id], run: () => showPanel(id) }))} />
       <Menu label="Help" items={[{ label: "About Hertz", run: onAbout }]} />
-      <span className="project-name">{path?.split(/[\\/]/).at(-1) ?? "Untitled"}{show?.unsaved && " (unsaved)"}</span>
+      <span className="project-name">{fileName(path)}{show?.unsaved && " (unsaved)"}</span>
     </header>
   );
 }
@@ -90,7 +96,12 @@ function Toolbar({ onOutputs }: { onOutputs: () => void }) {
       <Tool icon={Undo2} label="Undo" disabled={!show.canUndo} onClick={() => send({ type: "undo" })} />
       <Tool icon={Redo2} label="Redo" disabled={!show.canRedo} onClick={() => send({ type: "redo" })} />
       <hr />
-      <Tool icon={Eraser} label="Clear programmer" disabled={isProgrammerEmpty(show)} onClick={() => send({ type: "clearProgrammer" })} />
+      <Tool icon={Eraser} label="Clear" title="Clears the programmer at once" disabled={isProgrammerEmpty(show)} onClick={() => send({ type: "clearProgrammer" })} />
+      <Tool icon={Waves} label="Fade out" disabled={isProgrammerEmpty(show)}
+        title={`Clears the ${selection.length ? "selected lights" : "programmer"} over ${SNEAK_MS / 1000} seconds`}
+        onClick={() => send({ type: "releaseProgrammer", fixtures: selection, fade: { unit: "ms", value: SNEAK_MS } })} />
+      <Tool icon={EyeOff} label="Blind" pressed={show.blind} title="Lets you build a look without showing it on the lights"
+        onClick={() => send({ type: "setBlind", on: !show.blind })} />
       <Tool icon={Lightbulb} label="Highlight" pressed={highlighting} disabled={!highlighting && !selection.length}
         title="Shows the selected lights at full white, without changing the show"
         onClick={() => send({ type: "setHighlight", fixtures: highlighting ? [] : selection })} />
@@ -141,8 +152,8 @@ function Tempo() {
 
 function StatusBar({ onOutputs }: { onOutputs: () => void }) {
   // Read as text so the bar redraws only when the status changes, not on every frame.
-  const failure = useApp((s) => s.live?.outputs.find((o) => o.error)?.error ?? null);
-  const sending = useApp((s) => s.live?.outputs.map((o) => `${o.label} (universe ${o.universe})`).join(", ") ?? "");
+  const output = useApp((s) => summarize(s.live?.outputs ?? []).text);
+  const outputState = useApp((s) => summarize(s.live?.outputs ?? []).state);
   const lights = useApp((s) => s.show?.project.fixtures.length ?? 0);
   const selected = useApp((s) => s.selection.length);
   const [time, setTime] = useState(() => new Date());
@@ -152,8 +163,8 @@ function StatusBar({ onOutputs }: { onOutputs: () => void }) {
   }, []);
   return (
     <footer className="status-bar">
-      <button className={failure ? "bad" : sending ? "good" : ""} onClick={onOutputs}>
-        <i />{failure ? `Output error: ${failure}` : sending ? `Sending to ${sending}` : "No DMX output set up"}
+      <button className={`status ${outputState ?? ""}`} title={output} onClick={onOutputs}>
+        <i /><span>{output}</span>
       </button>
       <span className="space" />
       <span>{lights} {lights === 1 ? "light" : "lights"}, {selected} selected</span>
@@ -167,11 +178,12 @@ export function App() {
   useEffect(forwardKeys, []);
   const [outputsOpen, setOutputsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [backupsOpen, setBackupsOpen] = useState(false);
   const openOutputs = () => setOutputsOpen(true);
   const error = useApp((s) => s.error);
   return (
     <div className="app">
-      <MenuBar onOutputs={openOutputs} onAbout={() => setAboutOpen(true)} />
+      <MenuBar onOutputs={openOutputs} onBackups={() => setBackupsOpen(true)} onAbout={() => setAboutOpen(true)} />
       <Toolbar onOutputs={openOutputs} />
       {error && (
         <div className="error" role="alert">
@@ -181,6 +193,9 @@ export function App() {
       )}
       <Workspace />
       <StatusBar onOutputs={openOutputs} />
+      <ContextMenu />
+      <RecoveryDialog />
+      {backupsOpen && <BackupsDialog onClose={() => setBackupsOpen(false)} />}
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
       {outputsOpen && <OutputDialog onClose={() => setOutputsOpen(false)} />}
     </div>

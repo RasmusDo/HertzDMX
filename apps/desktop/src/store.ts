@@ -4,7 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { createQueue } from "./queue";
-import type { ControlStatus, EffectTemplate, LiveFrame, ShowUpdate, Snapshot } from "./types";
+import type { Backup, ControlStatus, EffectTemplate, LiveFrame, Planned, ShowUpdate, Snapshot } from "./types";
 
 interface AppState {
   show: Snapshot | null;
@@ -15,12 +15,16 @@ interface AppState {
   selection: number[];
   /** The scene open in the Scene panel. */
   scene: number | null;
+  /** Lights about to be added or moved, for the universe panel. */
+  planned: Planned[];
   path: string | null;
+  /** Unsaved work from before Hertz last closed, until the user has decided about it. */
+  recovered: Backup | null;
   error: string | null;
 }
 
 export const useApp = create<AppState>(() => ({
-  show: null, live: null, templates: [], controls: null, selection: [], scene: null, path: null, error: null,
+  show: null, live: null, templates: [], controls: null, selection: [], scene: null, planned: [], path: null, recovered: null, error: null,
 }));
 
 const set = useApp.setState;
@@ -61,23 +65,31 @@ export async function start() {
   const first = await invoke<ShowUpdate>("snapshot");
   // A complete show that already arrived is newer than this one.
   if (!useApp.getState().show) receive(first);
+  await listen<string>("backup-failed", (event) => showError(`Hertz could not back up your work. Save it yourself. ${event.payload}`));
+  set(await invoke<ProjectStatus>("project_status"));
   const problems = await invoke<string[]>("library_problems");
   if (problems.length) showError(problems.join(" "));
   await getCurrentWindow().onCloseRequested(async (event) => {
-    if (!(await mayDiscard())) event.preventDefault();
+    if (await mayDiscard()) await invoke("discard_changes").catch(showError);
+    else event.preventDefault();
   });
 }
+
+type ProjectStatus = Pick<AppState, "path" | "recovered">;
+
+/** Works for paths from both Windows and macOS. */
+export const fileName = (path: string | null) => path?.split(/[\\/]/).at(-1) ?? "Untitled";
 
 const filters = [{ name: "Hertz project", extensions: ["hertz"] }];
 
 async function mayDiscard() {
   if (!useApp.getState().show?.unsaved) return true;
-  return ask("Your changes since the last save will be lost.", {
+  return ask("Your project file will not have the changes since the last save. A copy stays under File, Restore a backup.", {
     title: "Discard unsaved changes?", kind: "warning", okLabel: "Discard", cancelLabel: "Keep editing",
   });
 }
 
-async function attempt(action: () => Promise<void>) {
+export async function attempt(action: () => Promise<void>) {
   try {
     await action();
   } catch (error) {
@@ -95,9 +107,14 @@ export const openProject = () => attempt(async () => {
   if (!(await mayDiscard())) return;
   const path = await open({ filters });
   if (!path) return;
-  await invoke("open_project", { path });
-  set({ path, selection: [] });
+  await showOpened(await invoke<string[]>("open_project", { path }));
 });
+
+/** After a project or a backup was opened. */
+export async function showOpened(missing: string[]) {
+  set({ selection: [], ...(await invoke<ProjectStatus>("project_status")) });
+  if (missing.length) showError(`This audio is missing and will be silent: ${missing.join(", ")}`);
+}
 
 export const saveProject = (askWhere = false) => attempt(async () => {
   const current = useApp.getState().path;

@@ -155,6 +155,31 @@ pub fn effect_templates() -> Vec<EffectTemplate> {
         [0.0, 0.0, 1.0],
         [1.0, 0.0, 1.0],
     ];
+    // Uneven steps, so that the repeat is hard to see.
+    const FIRE: &[[f32; 3]] = &[
+        [1.0, 0.25, 0.0],
+        [1.0, 0.05, 0.0],
+        [1.0, 0.45, 0.05],
+        [0.8, 0.1, 0.0],
+        [1.0, 0.3, 0.0],
+        [0.6, 0.03, 0.0],
+        [1.0, 0.55, 0.1],
+    ];
+    const FLICKER: &[(f32, f32)] = &[
+        (0.0, 0.8),
+        (0.09, 0.45),
+        (0.15, 0.95),
+        (0.3, 0.6),
+        (0.36, 1.0),
+        (0.52, 0.35),
+        (0.6, 0.9),
+        (0.77, 0.55),
+        (0.85, 1.0),
+        (1.0, 0.8),
+    ];
+    let line = |from, to| Shape::Points {
+        points: vec![from, to],
+    };
     let colour = |name, colours: &[[f32; 3]], delay, fade| EffectTemplate {
         name,
         kind: EffectKind::Colour {
@@ -196,6 +221,13 @@ pub fn effect_templates() -> Vec<EffectTemplate> {
         colour("Colour steps", RGB, 1.0, 0.0),
         colour("Rainbow fade", RAINBOW, 0.0, 1.0),
         colour("Rainbow steps", RAINBOW, 1.0, 0.0),
+        colour("Fire", FIRE, 0.0, 0.25),
+        colour(
+            "Red and blue",
+            &[[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+            0.5,
+            0.0,
+        ),
         curve("Ramp", &[(0.0, 0.0), (1.0, 1.0)], Line::Linear),
         curve("Sine", &[(0.0, 0.0), (0.5, 1.0), (1.0, 0.0)], Line::Smooth),
         curve(
@@ -207,8 +239,12 @@ pub fn effect_templates() -> Vec<EffectTemplate> {
             },
         ),
         curve("On and off", &[(0.0, 1.0), (0.5, 0.0)], Line::Hold),
+        curve("Chase", &[(0.0, 1.0), (0.25, 0.0)], Line::Hold),
+        curve("Flicker", FLICKER, Line::Linear),
         position("Circle", Shape::Circle),
         position("Eight", Shape::Eight),
         position("Square", Shape::Square),
+        position("Side to side", line([-0.5, 0.0], [0.5, 0.0])),
+        position("Up and down", line([0.0, -0.5], [0.0, 0.5])),
     ]
 }

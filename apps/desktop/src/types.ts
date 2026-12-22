@@ -11,6 +11,15 @@ export type Attribute =
   | "effect" | "effectSpeed" | "soundSensitivity" | "fog" | "control" | "unused"
   | `other${number}`;
 
+/** A copy of a show on this computer. */
+export interface Backup {
+  id: string;
+  /** In milliseconds since 1970. */
+  time: number;
+  /** Null if the show was never saved. */
+  path: string | null;
+}
+
 export type Values = Partial<Record<Attribute, number>>;
 
 export interface Range {
@@ -96,7 +105,12 @@ export interface Fixture {
   address: number;
   x: number;
   y: number;
+  orientation: Orientation;
+  /** Where it is listed. Empty is the top of the list. */
+  folder: string;
 }
+
+export interface Orientation { invertPan: boolean; invertTilt: boolean; swap: boolean }
 
 export type Time = { unit: "ms" | "beats"; value: number };
 export type Wait = Time | { unit: "user" };
@@ -173,6 +187,7 @@ export interface SceneSettings {
   beatMaster: number | null;
   speedMaster: number | null;
   restartEffects: boolean;
+  folder: string;
 }
 
 export interface StepTiming {
@@ -191,6 +206,7 @@ export interface Group {
   id: number;
   name: string;
   fixtures: number[];
+  folder: string;
 }
 
 export interface Master {
@@ -239,6 +255,7 @@ export interface Snapshot {
   grandMaster: number;
   blackout: boolean;
   highlight: number[];
+  lowlight: boolean;
   canUndo: boolean;
   canRedo: boolean;
   unsaved: boolean;
@@ -294,34 +311,102 @@ export interface LiveFixture {
   intensity: number;
   pan: number | null;
   tilt: number | null;
+  /** 0 is steady light. Above that, slow to fast. */
+  strobe: number;
+  gobo: number | null;
 }
 
 export interface LiveFrame {
   fixtures: LiveFixture[];
   universes: Record<string, number[]>;
-  outputs: { label: string; universe: number; error: string | null }[];
+  /** One digit per channel: 0 default, 1 scene, 2 programmer, 3 highlight or a held button. */
+  sources: Record<string, string>;
+  /** Only outputs that are on, in the order of the settings. */
+  outputs: OutputStatus[];
   scenes: LiveScene[];
   /** `beat` counts up, and its fraction is how far into the beat it is. */
   beats: { master: number; bpm: number; beat: number }[];
 }
 
-export interface ArtNetConfig {
-  enabled: boolean;
-  ip: string;
+export interface OutputStatus {
+  label: string;
   universe: number;
+  state: "connecting" | "sending" | "warning" | "error";
+  message: string;
+}
+
+interface OutputBase {
+  enabled: boolean;
+  /** Show universe, from 1. */
+  universe: number;
+}
+
+export interface ArtNetConfig extends OutputBase {
+  protocol: "artNet";
+  ip: string;
+  /** From 0. */
   portAddress: number;
 }
 
+export interface SacnConfig extends OutputBase {
+  protocol: "sacn";
+  /** From 1. */
+  sacnUniverse: number;
+  priority: number;
+  /** Null sends to every device that listens. */
+  ip: string | null;
+  /** This computer's address on the network to use. Null uses all networks. */
+  network: string | null;
+}
+
+export type OutputConfig = ArtNetConfig | SacnConfig;
+
+export interface NetworkInfo {
+  name: string;
+  address: string;
+}
+
+/** Where a light would end up. */
+export interface Planned {
+  id: number;
+  name: string;
+  universe: number;
+  address: number;
+  channels: number;
+  /** Shares channels with another light. */
+  clash: boolean;
+}
+
+/** Where a row of lights goes. */
+export interface Place {
+  universe: number;
+  /** null uses the first free addresses. */
+  address: number | null;
+  /** Unused channels between two lights. */
+  gap: number;
+  /** Goes on in the next universe when this one is full. */
+  overflow: boolean;
+}
+
 export type Command =
-  | { type: "patch"; profile: FixtureProfile; mode: number; name: string; count: number; universe: number; address: number | null }
+  | ({ type: "patch"; profile: FixtureProfile; mode: number; name: string; count: number } & Place)
+  | ({ type: "readdressAll"; fixtures: number[] } & Place)
+  | { type: "rename"; fixtures: number[]; name: string }
+  | { type: "setMode"; fixtures: number[]; mode: number }
+  | { type: "setOrientation"; fixtures: number[]; orientation: Orientation }
+  | { type: "moveAddresses"; fixtures: number[]; by: number }
+  | { type: "setFolder"; fixtures: number[]; folder: string }
+  | { type: "placeFixtures"; positions: [id: number, x: number, y: number][] }
   | { type: "unpatch"; fixtures: number[] }
   | { type: "readdress"; fixture: number; universe: number; address: number }
   | { type: "moveFixtures"; fixtures: number[]; dx: number; dy: number }
   | { type: "setValues"; fixtures: number[]; values: Values; gesture: number }
+  | { type: "setEach"; values: [fixture: number, values: Values][]; gesture: number }
   | { type: "clearProgrammer" }
   | { type: "setGrandMaster"; value: number }
   | { type: "setBlackout"; on: boolean }
   | { type: "setHighlight"; fixtures: number[] }
+  | { type: "setLowlight"; on: boolean }
   | { type: "setControls"; controls: ControlMap }
   | { type: "undo" }
   | { type: "redo" }

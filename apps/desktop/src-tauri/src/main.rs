@@ -2,16 +2,17 @@
 
 mod control;
 mod fixtures;
+mod outputs;
+mod projects;
 
 use hertz_control::Controls;
-use hertz_engine::{Command, Engine, Event, Snapshot};
-use hertz_model::{DmxOutput, EffectTemplate, Project};
-use hertz_output::{ArtNetConfig, ArtNetOutput};
+use hertz_engine::{Command, Engine, Event, Planned, Snapshot};
+use hertz_model::{EffectTemplate, Project};
 use serde::{de::DeserializeOwned, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
 #[tauri::command(async)]
 fn apply(engine: State<Engine>, command: Command) -> Result<(), String> {
@@ -41,52 +42,15 @@ fn snapshot(engine: State<Engine>) -> Result<serde_json::Value, String> {
     serde_json::to_value(Update::since(None, &show)).map_err(|e| e.to_string())
 }
 
+#[tauri::command(async)]
+fn plan(engine: State<Engine>, command: Command) -> Result<Vec<Planned>, String> {
+    hertz_engine::plan(engine.project()?, command)
+}
+
 #[tauri::command]
 fn effect_templates() -> Vec<EffectTemplate> {
     hertz_model::effect_templates()
 }
-
-#[tauri::command(async)]
-fn new_project(engine: State<Engine>, controls: State<Controls>) -> Result<(), String> {
-    engine.load(Project::default())?;
-    controls.reset();
-    Ok(())
-}
-
-#[tauri::command(async)]
-fn open_project(
-    engine: State<Engine>,
-    controls: State<Controls>,
-    path: PathBuf,
-) -> Result<(), String> {
-    engine.load(hertz_project::load(&path).map_err(|e| e.to_string())?)?;
-    controls.reset();
-    Ok(())
-}
-
-#[tauri::command(async)]
-fn save_project(engine: State<Engine>, path: PathBuf) -> Result<(), String> {
-    let project = engine.project()?;
-    hertz_project::save(&path, &project).map_err(|e| e.to_string())?;
-    engine.mark_saved(project)
-}
-
-#[tauri::command(async)]
-fn outputs(app: AppHandle) -> Result<Vec<ArtNetConfig>, String> {
-    read_settings(&settings_file(&app, OUTPUTS)?)
-}
-
-#[tauri::command(async)]
-fn set_outputs(
-    app: AppHandle,
-    engine: State<Engine>,
-    outputs: Vec<ArtNetConfig>,
-) -> Result<(), String> {
-    start_outputs(&engine, &outputs)?;
-    write_settings(&settings_file(&app, OUTPUTS)?, &outputs)
-}
-
-const OUTPUTS: &str = "outputs.json";
 
 /// Outputs and MIDI devices belong to this computer, so they stay out of the project file.
 fn settings_file(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
@@ -109,19 +73,6 @@ fn write_settings(path: &Path, settings: &impl Serialize) -> Result<(), String> 
         fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     }
     fs::write(path, json).map_err(|e| format!("The settings could not be saved: {e}"))
-}
-
-fn start_outputs(engine: &Engine, configs: &[ArtNetConfig]) -> Result<(), String> {
-    let mut outputs: Vec<Box<dyn DmxOutput>> = Vec::new();
-    for config in configs {
-        config.validate()?;
-        if config.enabled {
-            let output = ArtNetOutput::open(config.clone())
-                .map_err(|e| format!("Art-Net could not start: {e}"))?;
-            outputs.push(Box::new(output));
-        }
-    }
-    engine.set_outputs(outputs)
 }
 
 /// macOS slows down apps in the background and lets an idle computer sleep. Neither may happen
@@ -168,25 +119,29 @@ fn main() {
                     }
                 };
             });
-            // Bad settings must not stop Hertz from opening. The output window shows the error.
-            let configs = settings_file(app.handle(), OUTPUTS);
-            if let Ok(configs) = configs.and_then(|path| read_settings::<Vec<_>>(&path)) {
-                let _ = start_outputs(&engine, &configs);
-            }
+            app.manage(outputs::start(app.handle(), &engine));
             fixtures::start(app.handle())?;
             app.manage(control::start(app.handle(), engine.clone()));
+            projects::start(app.handle(), engine.clone())?;
             app.manage(engine);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             apply,
             snapshot,
+            plan,
             effect_templates,
-            new_project,
-            open_project,
-            save_project,
-            outputs,
-            set_outputs,
+            projects::project_status,
+            projects::new_project,
+            projects::open_project,
+            projects::save_project,
+            projects::backups,
+            projects::restore_backup,
+            projects::decline_recovery,
+            projects::discard_changes,
+            outputs::output_settings,
+            outputs::set_output_settings,
+            outputs::output_networks,
             fixtures::library_problems,
             fixtures::library_search,
             fixtures::library_profile,
@@ -205,8 +160,14 @@ fn main() {
             control::control_settings,
             control::set_control_settings
         ])
-        .run(tauri::generate_context!())
-        .expect("Hertz could not start");
+        .build(tauri::generate_context!())
+        .expect("Hertz could not start")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                outputs::stop(&app.state::<Engine>());
+                projects::finish(app);
+            }
+        });
 }
 
 #[cfg(test)]

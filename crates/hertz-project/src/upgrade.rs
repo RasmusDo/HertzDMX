@@ -1,0 +1,47 @@
+//! Turns projects from older versions of Hertz into the current shape.
+
+use crate::ProjectError;
+use hertz_model::PROJECT_VERSION;
+use serde::de::Error;
+use serde_json::Value;
+
+/// The first step takes version 1 to 2, the next one 2 to 3, and so on. Leave a step empty when old
+/// projects already fit. Never change a step once it is in use, because shows on disk rely on it.
+/// Before raising the version, save a show with the old one in `tests/shows`.
+const STEPS: [fn(&mut Value); PROJECT_VERSION as usize - 1] = [count_fine_bytes];
+
+pub fn upgrade(show: &mut Value) -> Result<(), ProjectError> {
+    let version = show["version"]
+        .as_u64()
+        .filter(|version| *version > 0)
+        .ok_or_else(|| serde_json::Error::custom("the version is missing"))?;
+    if version > u64::from(PROJECT_VERSION) {
+        return Err(ProjectError::TooNew);
+    }
+    for step in &STEPS[version as usize - 1..] {
+        step(show);
+    }
+    show["version"] = PROJECT_VERSION.into();
+    Ok(())
+}
+
+/// The very first build only said whether a channel was a fine byte. Later builds say which one.
+fn count_fine_bytes(show: &mut Value) {
+    for profile in items(&mut show["profiles"]) {
+        for mode in items(&mut profile["modes"]) {
+            for channel in items(&mut mode["channels"]) {
+                if let Some(fine) = channel.get_mut("fine") {
+                    if let Some(is_fine) = fine.as_bool() {
+                        *fine = u8::from(is_fine).into();
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn items(list: &mut Value) -> impl Iterator<Item = &mut Value> {
+    let objects = list.as_array_mut().into_iter().flatten();
+    // Writing a key into anything but an object would panic. Damaged data is reported later.
+    objects.filter(|item| item.is_object())
+}

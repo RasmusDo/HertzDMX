@@ -3,12 +3,16 @@
 mod control;
 mod effect;
 mod look;
+mod media;
+mod output;
 mod profile;
 mod shared;
 
 pub use control::*;
 pub use effect::*;
 pub use look::*;
+pub use media::*;
+pub use output::*;
 pub use profile::*;
 
 use serde::{Deserialize, Serialize};
@@ -17,8 +21,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const UNIVERSE_SIZE: u16 = 512;
 pub const MAX_UNIVERSE: u16 = 256;
-/// Raise this, and add an upgrade step in `hertz-project`, when saved data changes shape.
-pub const PROJECT_VERSION: u32 = 1;
+/// Raise this in every build that saves something new, even when old projects still open. An older
+/// Hertz would otherwise open the project, drop what it does not know and lose it on the next save.
+/// Each new version needs an upgrade step in `hertz-project`.
+pub const PROJECT_VERSION: u32 = 2;
 
 pub type FixtureId = u32;
 pub type Universe = [u8; UNIVERSE_SIZE as usize];
@@ -37,6 +43,40 @@ pub struct Fixture {
     /// Position on the 2D stage view, in grid units.
     pub x: f32,
     pub y: f32,
+    #[serde(default)]
+    pub orientation: Orientation,
+    /// Where it is listed. Empty is the top of the list.
+    #[serde(default)]
+    pub folder: String,
+}
+
+/// How a moving light hangs. Everything else in Hertz works as if it stood upright.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Orientation {
+    pub invert_pan: bool,
+    pub invert_tilt: bool,
+    /// Pan does what tilt normally does, before either is inverted.
+    pub swap: bool,
+}
+
+impl Orientation {
+    pub fn apply(self, values: &mut Values) {
+        let (pan, tilt) = (values.get(&Attribute::Pan), values.get(&Attribute::Tilt));
+        let (pan, tilt) = if self.swap { (tilt, pan) } else { (pan, tilt) };
+        let turn = |value: Option<&f32>, inverted: bool| {
+            value.map(|value| if inverted { 1.0 - value } else { *value })
+        };
+        let new = [
+            (Attribute::Pan, turn(pan, self.invert_pan)),
+            (Attribute::Tilt, turn(tilt, self.invert_tilt)),
+        ];
+        for (attribute, value) in new {
+            if let Some(value) = value {
+                values.insert(attribute, value);
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -59,6 +99,9 @@ pub struct Project {
     /// How long presets take to appear when used live.
     #[serde(default)]
     pub preset_fade: Time,
+    /// Every audio file the show uses. Saving packs them into the project file.
+    #[serde(default)]
+    pub media: Vec<MediaFile>,
 }
 
 impl Default for Project {
@@ -73,6 +116,7 @@ impl Default for Project {
             scenes: Vec::new(),
             masters: Vec::new(),
             preset_fade: Time::default(),
+            media: Vec::new(),
         }
     }
 }
@@ -93,6 +137,8 @@ pub enum ModelError {
     NestedPreset(String),
     #[error("The fixture profile \"{0}\" is not valid.")]
     BadProfile(String),
+    #[error("The audio file \"{0}\" is in the project twice.")]
+    DuplicateMedia(String),
     #[error(transparent)]
     Control(#[from] ControlError),
 }
@@ -141,6 +187,12 @@ impl Project {
         for scene in &self.scenes {
             unique("steps", scene.steps.iter().map(|s| s.id))?;
         }
+        let mut media = BTreeSet::new();
+        for file in &self.media {
+            if !media.insert(&file.id) {
+                return Err(ModelError::DuplicateMedia(file.name.clone()));
+            }
+        }
         for preset in &self.presets {
             if self.has_nested_look(preset) {
                 return Err(ModelError::NestedPreset(preset.name.clone()));
@@ -188,12 +240,4 @@ fn unique(what: &'static str, ids: impl Iterator<Item = u32>) -> Result<(), Mode
         }
     }
     Ok(())
-}
-
-/// Somewhere DMX can be sent. `send` runs on the frame loop, so it must never block.
-pub trait DmxOutput: Send {
-    fn label(&self) -> String;
-    /// The show universe this output carries.
-    fn universe(&self) -> u16;
-    fn send(&mut self, data: &Universe) -> std::io::Result<()>;
 }

@@ -1,10 +1,12 @@
 import { ArrowDown, ArrowUp, Pause, Play, Plus, SkipForward, Square, Trash2 } from "lucide-react";
-import { TextField, TimeField } from "./fields";
+import { openContextMenu } from "./ContextMenu";
+import { FolderField, TextField, TimeField } from "./fields";
+import { MasterChoice } from "./Masters";
 import { isProgrammerEmpty, send, useApp } from "./store";
 import type { Scene, SceneSettings, StepTiming } from "./types";
 
-const settingsOf = ({ name, loop, fadeOut, beatMaster, speedMaster, restartEffects }: Scene): SceneSettings =>
-  ({ name, loop, fadeOut, beatMaster, speedMaster, restartEffects });
+const settingsOf = ({ name, loop, fadeOut, beatMaster, speedMaster, restartEffects, folder }: Scene): SceneSettings =>
+  ({ name, loop, fadeOut, beatMaster, speedMaster, restartEffects, folder });
 
 export function SceneSteps() {
   const show = useApp((s) => s.show);
@@ -28,9 +30,12 @@ export function SceneSteps() {
       </div>
       <div className="bar">
         <TextField label="Scene name" value={scene.name} onChange={(name) => change({ name })} />
+        <FolderField value={scene.folder} folders={show.project.scenes.map((s) => s.folder)} onChange={(folder) => change({ folder })} />
         <label className="check"><input type="checkbox" checked={scene.loop} onChange={(e) => change({ loop: e.target.checked })} />Loop</label>
         <span className="hint">Fade out</span>
         <TimeField label="Fade out" value={scene.fadeOut} onChange={(fadeOut) => change({ fadeOut })} />
+        <MasterChoice type="beat" value={scene.beatMaster} onChange={(beatMaster) => change({ beatMaster })} />
+        <MasterChoice type="speed" value={scene.speedMaster} onChange={(speedMaster) => change({ speedMaster })} />
       </div>
       <table>
         <thead><tr><th>#</th><th>Name</th><th>Fade</th><th>Wait</th><th /></tr></thead>
@@ -40,7 +45,18 @@ export function SceneSteps() {
             const time = (part: Partial<StepTiming>) => send({ type: "setStepTiming", scene: id, step: step.id, timing: { ...timing, ...part } });
             const active = run?.step === step.id;
             return (
-              <tr key={step.id} className={active ? "active" : ""} style={{ "--level": `${active ? run.progress * 100 : 0}%` } as React.CSSProperties}>
+              <tr key={step.id} className={active ? "active" : ""} onContextMenu={(e) => openContextMenu(e, [
+                { label: "Start from here", run: () => send({ type: "go", scene: id, step: step.id }) },
+                { label: "Play next", disabled: !run, run: () => send({ type: "setNextStep", scene: id, step: step.id }) },
+                null,
+                { label: "Edit in the programmer", run: () => send({ type: "loadStep", scene: id, step: step.id }) },
+                { label: "Replace with the programmer", disabled: empty, run: () => send({ type: "storeStep", scene: id, step: step.id, merge: false }) },
+                { label: "Add the programmer to it", disabled: empty, run: () => send({ type: "storeStep", scene: id, step: step.id, merge: true }) },
+                null,
+                { label: "Move up", disabled: i === 0, run: () => send({ type: "moveStep", scene: id, step: step.id, to: i - 1 }) },
+                { label: "Move down", disabled: i === scene.steps.length - 1, run: () => send({ type: "moveStep", scene: id, step: step.id, to: i + 1 }) },
+                { label: "Delete", danger: true, run: () => send({ type: "deleteStep", scene: id, step: step.id }) },
+              ])} style={{ "--level": `${active ? run.progress * 100 : 0}%` } as React.CSSProperties}>
                 <td><button title="Start from this step" onClick={() => send({ type: "go", scene: id, step: step.id })}>{i + 1}</button></td>
                 <td><TextField label="Step name" value={step.name || `Step ${i + 1}`} onChange={(name) => time({ name })} /></td>
                 <td><TimeField label="Fade" value={step.fade} onChange={(fade) => time({ fade })} /></td>
@@ -52,11 +68,13 @@ export function SceneSteps() {
                   </label>
                 </td>
                 <td className="tools">
+                  <button disabled={!run} aria-pressed={!!run && run.nextStep === step.id} title="Plays this step after the current one"
+                    onClick={() => send({ type: "setNextStep", scene: id, step: step.id })}>Next</button>
                   <button title="Loads this step into the programmer to change it" onClick={() => send({ type: "loadStep", scene: id, step: step.id })}>Edit</button>
                   <button disabled={empty} title="Replaces this step with the programmer" onClick={() => send({ type: "storeStep", scene: id, step: step.id, merge: false })}>Store</button>
                   <button aria-label="Move up" disabled={i === 0} onClick={() => send({ type: "moveStep", scene: id, step: step.id, to: i - 1 })}><ArrowUp size={12} /></button>
                   <button aria-label="Move down" disabled={i === scene.steps.length - 1} onClick={() => send({ type: "moveStep", scene: id, step: step.id, to: i + 1 })}><ArrowDown size={12} /></button>
-                  <button aria-label="Remove step" onClick={() => send({ type: "deleteStep", scene: id, step: step.id })}><Trash2 size={12} /></button>
+                  <button aria-label="Delete step" title="Delete" onClick={() => send({ type: "deleteStep", scene: id, step: step.id })}><Trash2 size={12} /></button>
                 </td>
               </tr>
             );

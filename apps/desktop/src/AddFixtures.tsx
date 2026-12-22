@@ -2,9 +2,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import { Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
+import { openContextMenu } from "./ContextMenu";
+import { Plan } from "./Plan";
 import { ShareSearch } from "./ShareSearch";
 import { send, showError } from "./store";
-import type { FixtureProfile, FixtureSummary, Imported } from "./types";
+import type { Command, FixtureProfile, FixtureSummary, Imported } from "./types";
 
 export const channels = (modes: FixtureSummary["modes"]) => {
   const counts = [...new Set(modes.map((m) => m.channels))].sort((a, b) => a - b);
@@ -59,7 +61,7 @@ function LibrarySearch({ picked, onPick }: { picked: FixtureSummary | null; onPi
 
   const remove = async (fixture: FixtureSummary) => {
     const sure = await ask("Lights that are already in a project keep working.", {
-      title: `Remove ${fixture.name} from the library?`, kind: "warning", okLabel: "Remove", cancelLabel: "Keep",
+      title: `Delete ${fixture.name} from the library?`, kind: "warning", okLabel: "Delete", cancelLabel: "Keep",
     });
     if (!sure) return;
     try {
@@ -80,12 +82,14 @@ function LibrarySearch({ picked, onPick }: { picked: FixtureSummary | null; onPi
       {message && <p className="hint" role="status">{message}</p>}
       <ul className="fixture-list">
         {found?.map((f) => (
-          <li key={f.id} className={picked?.id === f.id ? "selected" : ""}>
+          <li key={f.id} className={picked?.id === f.id ? "selected" : ""} onContextMenu={(e) => {
+            if (f.own) openContextMenu(e, [{ label: "Delete from the library", danger: true, run: () => void remove(f).catch(showError) }]);
+          }}>
             <button aria-pressed={picked?.id === f.id} onClick={() => onPick(f)}>
               <span>{f.name}</span>
               <small>{f.manufacturer}, {channels(f.modes)}</small>
             </button>
-            {f.own && <button aria-label={`Remove ${f.name}`} title="Remove from the library" onClick={() => void remove(f).catch(showError)}><Trash2 size={12} /></button>}
+            {f.own && <button aria-label={`Delete ${f.name}`} title="Delete from the library" onClick={() => void remove(f).catch(showError)}><Trash2 size={12} /></button>}
           </li>
         ))}
         {found?.length === 0 && <li className="hint">No fixture matches. You can import a file or search GDTF Share.</li>}
@@ -100,21 +104,26 @@ function PatchForm({ fixture }: { fixture: FixtureSummary | null }) {
   const [count, setCount] = useState(1);
   const [universe, setUniverse] = useState(1);
   const [address, setAddress] = useState("");
+  const [gap, setGap] = useState(0);
+  const [overflow, setOverflow] = useState(false);
 
-  const add = async (event: FormEvent) => {
+  const [profile, setProfile] = useState<FixtureProfile | null>(null);
+  // The form is made anew for every fixture, so this never holds the profile of another one.
+  useEffect(() => {
+    if (fixture) invoke<FixtureProfile>("library_profile", { id: fixture.id }).then(setProfile, showError);
+  }, [fixture]);
+  const command: Command | null = profile && count && universe
+    ? { type: "patch", profile, mode, name, count, universe, address: address ? Number(address) : null, gap, overflow } : null;
+
+  const add = (event: FormEvent) => {
     event.preventDefault();
-    if (!fixture) return;
-    try {
-      const profile = await invoke<FixtureProfile>("library_profile", { id: fixture.id });
-      send({ type: "patch", profile, mode, name, count, universe, address: address ? Number(address) : null });
-      setAddress("");
-    } catch (error) {
-      showError(error);
-    }
+    if (!command) return;
+    send(command);
+    setAddress("");
   };
 
   return (
-    <form className="add patch-form" onSubmit={(e) => void add(e)}>
+    <form className="add patch-form" onSubmit={add}>
       <label className="half">
         Mode
         <select disabled={!fixture} value={mode} onChange={(e) => setMode(Number(e.target.value))}>
@@ -137,7 +146,19 @@ function PatchForm({ fixture }: { fixture: FixtureSummary | null }) {
         Address
         <input type="number" min={1} max={512} placeholder="Auto" title="Leave empty to use the next free address" value={address} onChange={(e) => setAddress(e.target.value)} />
       </label>
-      <button className="primary wide" disabled={!fixture}>Add to patch</button>
+      {count > 1 && (
+        <>
+          <label title="Unused channels between two lights">
+            Gap
+            <input type="number" min={0} max={511} required value={gap} onChange={(e) => setGap(e.target.valueAsNumber || 0)} />
+          </label>
+          <label className="check next" title="Goes on in the next universe when this one is full">
+            <input type="checkbox" checked={overflow} onChange={(e) => setOverflow(e.target.checked)} />Continue in next universe
+          </label>
+        </>
+      )}
+      <button className="primary wide" disabled={!command}>Add to patch</button>
+      <Plan command={command} />
     </form>
   );
 }
