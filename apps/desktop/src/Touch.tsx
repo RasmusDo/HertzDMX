@@ -1,23 +1,56 @@
-import { Eraser, Moon, OctagonX, Timer, Waves } from "lucide-react";
-import { type CSSProperties, type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
+import { Eraser, Moon, OctagonX, Pencil, Plus, Timer, Waves } from "lucide-react";
+import type { CSSProperties } from "react";
+import { create } from "zustand";
+import { LaserSwitch } from "./LaserSwitch";
 import { applyPreset, swatch } from "./Presets";
 import { SceneBoard } from "./SceneBoard";
-import { placeOf, speedAt } from "./speedFader";
 import { StageView } from "./StageView";
 import { fadeOutProgrammer, isProgrammerEmpty, send, useApp } from "./store";
+import { Fader } from "./TouchFader";
+import { TouchPageEditor } from "./TouchPageEditor";
+import { TouchPageView } from "./TouchPageView";
 import type { Command, Preset, Snapshot } from "./types";
 
-/** Everything needed while the show runs, large enough for a finger. It fills itself from the show. */
+/** The page that is open, which stays open while another tab is shown. null is the overview. */
+const useOpen = create<{ page: number | null; editing: boolean }>(() => ({ page: null, editing: false }));
+
+/** Large buttons and faders for running the show: an overview that fills itself, and pages the user makes. */
 export function Touch() {
   const show = useApp((s) => s.show);
-  if (!show) return <main className="touch" />;
+  const open = useOpen();
+  if (!show) return <main />;
+  const pages = show.project.touchPages;
+  const page = pages.find((p) => p.id === open.page);
+  const editing = open.editing && !!page;
+  const add = () => {
+    const id = Math.max(0, ...pages.map((p) => p.id)) + 1;
+    send({ type: "saveTouchPage", page: { id: 0, name: `Page ${pages.length + 1}`, items: [] } });
+    useOpen.setState({ page: id, editing: true });
+  };
   return (
-    <main className="touch">
+    <main className="touch-tab">
+      <nav className="board-tabs" aria-label="Touch pages">
+        <button aria-pressed={!page} onClick={() => useOpen.setState({ page: null, editing: false })}>Overview</button>
+        {pages.map((p) => <button key={p.id} aria-pressed={p === page} onClick={() => useOpen.setState({ page: p.id })}>{p.name}</button>)}
+        <button title="Makes a page where you place your own buttons and faders" onClick={add}><Plus size={13} /> Page</button>
+        <span className="space" />
+        {/* The overview has its own. A page can not leave it out. */}
+        {page && <LaserSwitch className="" size={16} />}
+        {page && <button aria-pressed={editing} onClick={() => useOpen.setState({ editing: !editing })}><Pencil size={13} /> {editing ? "Done" : "Edit"}</button>}
+      </nav>
+      {!page ? <Overview show={show} /> : editing ? <TouchPageEditor key={page.id} page={page} /> : <TouchPageView page={page} />}
+    </main>
+  );
+}
+
+function Overview({ show }: { show: Snapshot }) {
+  return (
+    <div className="touch">
       <SceneBoard large />
       <Faders show={show} />
       <div className="touch-stage"><StageView touch /></div>
       <Pads show={show} />
-    </main>
+    </div>
   );
 }
 
@@ -76,53 +109,10 @@ function Faders({ show }: { show: Snapshot }) {
       <div className="touch-keys">
         <button className={lit ? "lit" : ""} disabled={following} title={following ? "The tempo follows the DJ" : undefined} onPointerDown={() => send({ type: "tapTempo" })}
           onKeyDown={(e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) send({ type: "tapTempo" }); }}><Timer size={18} />{following ? "DJ" : "Tap"} {bpm}</button>
+        <LaserSwitch className="" size={18} />
         <button className="stop" aria-pressed={show.blackout} onClick={() => send({ type: "setBlackout", on: !show.blackout })}><Moon size={18} />Blackout</button>
         <button onClick={() => send({ type: "stopAll" })}><OctagonX size={18} />Stop all</button>
       </div>
     </aside>
-  );
-}
-
-const clamp = (value: number) => Math.min(1, Math.max(0, value));
-
-/** Moves by as much as the finger moves, so that a touch alone never makes the light jump. */
-function Fader({ label, value, speed, flash, onChange }: {
-  label: string; value: number; speed?: boolean; flash?: { on: Command; off: Command; held: boolean }; onChange: (value: number) => void;
-}) {
-  const [dragged, setDragged] = useState<number | null>(null);
-  const start = useRef({ y: 0, place: 0 });
-  /** Lets go of a flash that is held while the page closes, which happens with a keyboard shortcut. */
-  const letGo = useRef<Command | null>(null);
-  useEffect(() => () => { if (letGo.current) send(letGo.current); }, []);
-  const place = dragged ?? (speed ? placeOf(value) : value);
-  const shown = dragged === null ? value : speed ? speedAt(dragged) : dragged;
-  const text = speed ? `${Math.round(shown * 100) / 100}x` : `${Math.round(shown * 100)}%`;
-  const set = (next: number) => onChange(speed ? speedAt(clamp(next)) : clamp(next));
-  const move = (event: PointerEvent<HTMLDivElement>) => {
-    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-    const next = clamp(start.current.place + (start.current.y - event.clientY) / (event.currentTarget.clientHeight - 36));
-    setDragged(next);
-    set(next);
-  };
-  const key = (event: KeyboardEvent) => {
-    const step = { ArrowUp: 0.02, ArrowRight: 0.02, ArrowDown: -0.02, ArrowLeft: -0.02, PageUp: 0.1, PageDown: -0.1 }[event.key];
-    const next = event.key === "Home" ? 0 : event.key === "End" ? 1 : step === undefined ? undefined : place + step;
-    if (next === undefined) return;
-    event.preventDefault();
-    set(next);
-  };
-  return (
-    <div className="touch-fader">
-      <span title={label}>{label}</span>
-      <div role="slider" tabIndex={0} aria-label={label} aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(place * 100)} aria-valuetext={text}
-        style={{ "--place": place } as CSSProperties} onKeyDown={key}
-        onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); start.current = { y: e.clientY, place }; setDragged(place); }}
-        onPointerMove={move} onLostPointerCapture={() => setDragged(null)}><i /></div>
-      <output>{text}</output>
-      {flash ? (
-        <button aria-pressed={flash.held} title="Full while you hold it" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); letGo.current = flash.off; send(flash.on); }}
-          onLostPointerCapture={() => { letGo.current = null; send(flash.off); }}>Flash</button>
-      ) : <button title="Normal speed" onClick={() => onChange(1)}>1x</button>}
-    </div>
   );
 }

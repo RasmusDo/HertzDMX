@@ -1,10 +1,11 @@
 //! Changes to the saved looks: groups, presets, scenes, masters and the programmer.
 
-use crate::show::State;
+use crate::show::{State, StepPlace};
 use hertz_model::{
-    next_id, Attribute, Effect, EffectId, FixtureId, Group, GroupId, Look, Master, MasterId,
+    next_id, Attribute, Clip, Effect, EffectId, FixtureId, Group, GroupId, Look, Master, MasterId,
     MasterKind, Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Scene, SceneId,
-    SceneSettings, Shared, Step, StepId, StepTiming, Values, MAIN_MASTER,
+    SceneSettings, Shared, Step, StepId, StepTiming, TimelineId, TouchContent, TouchPage,
+    TouchPageId, Values, MAIN_MASTER,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,12 +29,25 @@ impl NewLooks {
     }
 }
 
+/// Clips for a new lane at the top of a timeline. They get their lane and their numbers when they
+/// are added.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewLane {
+    pub timeline: TimelineId,
+    pub name: String,
+    pub clips: Vec<Clip>,
+}
+
 const EMPTY_PROGRAMMER: &str = "The programmer is empty. Set some values or start an effect first.";
 
 impl State {
     /// Removes every trace of these fixtures, because their numbers can be used again.
     pub fn forget_fixtures(&mut self, gone: &BTreeSet<FixtureId>) {
         self.project.controls.forget_fixtures(gone);
+        for page in &mut self.project.touch_pages {
+            page.forget_fixtures(gone);
+        }
         for group in &mut self.project.groups {
             group.fixtures.retain(|id| !gone.contains(id));
         }
@@ -150,10 +164,34 @@ impl State {
         self.project.palettes.retain(|p| p.id != id);
     }
 
+    pub fn save_touch_page(&mut self, mut page: TouchPage) -> Result<(), String> {
+        if !page.is_valid() {
+            return Err("A button or fader does not fit on the page.".into());
+        }
+        let exists = |content: &TouchContent| match content {
+            TouchContent::Control { action, .. } => self.project.has_targets(action),
+            TouchContent::Stage | TouchContent::Text => true,
+        };
+        if !page.items.iter().all(|item| exists(&item.content)) {
+            return Err("A button or fader controls something that is not in the project.".into());
+        }
+        let pages = &mut self.project.touch_pages;
+        page.id = number(page.id, pages.iter().map(|p| p.id), "touch page")?;
+        upsert(pages, page, |p| p.id);
+        Ok(())
+    }
+
+    pub fn delete_touch_page(&mut self, id: TouchPageId) {
+        self.project.touch_pages.retain(|p| p.id != id);
+    }
+
     /// Effects, masters and selection presets keep the fixtures the group had.
     pub fn delete_group(&mut self, id: GroupId) {
         let members = self.project.members(&[], &[id]);
         self.project.controls.forget_group(id, &members);
+        for page in &mut self.project.touch_pages {
+            page.forget_group(id, &members);
+        }
         let unlink = |fixtures: &mut Vec<FixtureId>, groups: &mut Vec<GroupId>| {
             if groups.contains(&id) {
                 groups.retain(|g| *g != id);
@@ -206,6 +244,9 @@ impl State {
         });
         self.project.masters.retain(|m| m.id != id);
         self.project.controls.forget_master(id);
+        for page in &mut self.project.touch_pages {
+            page.forget_master(id);
+        }
     }
 
     pub fn save_preset(&mut self, mut preset: Preset) -> Result<(), String> {
@@ -355,6 +396,9 @@ impl State {
         self.each_look(|look| before.unlink(look, id));
         self.project.presets.retain(|p| p.id != id);
         self.project.controls.forget_preset(id);
+        for page in &mut self.project.touch_pages {
+            page.forget_preset(id);
+        }
     }
 
     /// Links a preset in the programmer. It replaces what it covers: earlier values set by hand
@@ -450,19 +494,32 @@ impl State {
         }
     }
 
-    pub fn save_effect(&mut self, effect: Effect) -> Result<(), String> {
-        let effects = &mut self.programmer.effects;
+    /// The look of a step, or the programmer.
+    fn look_mut(&mut self, step: Option<StepPlace>) -> Result<&mut Look, String> {
+        match step {
+            Some(StepPlace { scene, step }) => Ok(&mut self.step_mut(scene, step)?.look),
+            None => Ok(&mut self.programmer),
+        }
+    }
+
+    pub fn save_effect(&mut self, effect: Effect, step: Option<StepPlace>) -> Result<(), String> {
+        let look = self.look_mut(step)?;
         if effect.id == 0 {
-            self.programmer.add_effect(effect);
+            look.add_effect(effect);
             return Ok(());
         }
-        let old = effects.iter_mut().find(|e| e.id == effect.id);
-        *old.ok_or("That effect is no longer in the programmer.")? = effect;
+        let old = look.effects.iter_mut().find(|e| e.id == effect.id);
+        *old.ok_or(if step.is_some() {
+            "That effect is no longer in the step."
+        } else {
+            "That effect is no longer in the programmer."
+        })? = effect;
         Ok(())
     }
 
-    pub fn delete_effect(&mut self, id: EffectId) {
-        self.programmer.effects.retain(|e| e.id != id);
+    pub fn delete_effect(&mut self, id: EffectId, step: Option<StepPlace>) -> Result<(), String> {
+        self.look_mut(step)?.effects.retain(|e| e.id != id);
+        Ok(())
     }
 
     /// Makes a scene with the programmer as its first step.
@@ -480,6 +537,9 @@ impl State {
         self.project.scenes.retain(|s| s.id != id);
         self.forget_scene_clips(id);
         self.project.controls.forget_scene(id);
+        for page in &mut self.project.touch_pages {
+            page.forget_scene(id);
+        }
     }
 
     pub fn scene_mut(&mut self, id: SceneId) -> Result<&mut Scene, String> {
@@ -539,6 +599,18 @@ impl State {
             return Err(EMPTY_PROGRAMMER.into());
         }
         Ok(self.programmer.clone())
+    }
+
+    pub fn duplicate_step(&mut self, scene: SceneId, step: StepId) -> Result<(), String> {
+        let steps = &mut self.scene_mut(scene)?.steps;
+        let at = steps.iter().position(|s| s.id == step);
+        let at = at.ok_or("That step is no longer in the scene.")?;
+        let copy = Step {
+            id: next_id(steps.iter().map(|s| s.id)),
+            ..steps[at].clone()
+        };
+        steps.insert(at + 1, copy);
+        Ok(())
     }
 
     pub fn delete_step(&mut self, scene: SceneId, step: StepId) -> Result<(), String> {

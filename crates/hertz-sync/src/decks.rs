@@ -1,8 +1,8 @@
 //! What every deck is doing, and which one the lights follow. Works on given times only, so tests
 //! need no network.
 
-use crate::packet::{Packet, Status};
-use crate::{DeckStatus, SyncSettings};
+use crate::packet::{Packet, Status, TrackId};
+use crate::{DeckStatus, DeckTrack, SyncSettings};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -197,6 +197,12 @@ impl Decks {
         self.decks.values().next().map(|deck| deck.name.as_str())
     }
 
+    /// The tracks that the decks report now.
+    pub fn tracks(&self, now: Instant) -> impl Iterator<Item = (u8, Option<TrackId>)> + '_ {
+        let decks = self.decks.iter();
+        decks.filter_map(move |(number, deck)| Some((*number, deck.status(now)?.track)))
+    }
+
     pub fn has_beat(&self, now: Instant) -> bool {
         self.decks.values().any(|deck| deck.playing(now).is_some())
     }
@@ -211,16 +217,27 @@ impl Decks {
             let beat = deck.playing(now);
             let position = deck.position;
             let position = position.filter(|p| now.saturating_duration_since(p.0) < STATUS_AGE);
+            let playing = status.map_or(beat.is_some(), |s| s.playing);
+            let speed = status.filter(|s| s.playing).map_or(0.0, |s| s.pitch);
+            let track = status.and_then(|s| s.track).map(|track| DeckTrack {
+                id: track.id,
+                ..DeckTrack::default()
+            });
             DeckStatus {
                 number: *number,
                 name: deck.name.clone(),
-                playing: status.map_or(beat.is_some(), |s| s.playing),
+                playing,
                 master: status.is_some_and(|s| s.master),
                 on_air: status.map(|s| s.on_air),
                 bpm: beat.map(|b| b.bpm).or(status.and_then(|s| s.bpm)),
                 beat: beat.and_then(|b| b.bar(now, 0.0)).map(|bar| bar as u8 + 1),
-                track: status.and_then(|s| s.track),
-                position_ms: position.map(|p| p.1),
+                speed,
+                track,
+                // It has moved on since the message.
+                position_ms: position.map(|(at, ms, length)| {
+                    let passed = now.saturating_duration_since(at).as_secs_f32() * 1000.0;
+                    ms.saturating_add((passed * speed) as u32).min(length)
+                }),
                 length_ms: position.map(|p| p.2),
             }
         });
@@ -260,7 +277,8 @@ mod tests {
             master,
             on_air: true,
             bpm: Some(120.0),
-            track: Some(1),
+            pitch: 1.0,
+            track: None,
         };
         Packet::Status { deck, status }
     }

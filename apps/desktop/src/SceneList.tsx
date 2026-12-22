@@ -1,8 +1,9 @@
-import { Play, Plus, Square, Trash2 } from "lucide-react";
+import { Play, Square, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { openContextMenu } from "./ContextMenu";
 import { byFolder, FolderButton, useClosed } from "./fields";
-import { isProgrammerEmpty, send, useApp } from "./store";
+import { NewScene } from "./NewScene";
+import { send, useApp } from "./store";
 import { sceneMenu } from "./sceneMenu";
 import { SCENE_DRAG } from "./timeline";
 
@@ -15,16 +16,14 @@ export function SceneList() {
   const { isClosed, toggle } = useClosed();
   if (!show) return null;
   const { scenes } = show.project;
-  const empty = isProgrammerEmpty(show);
   const found = scenes.filter((s) => s.name.toLowerCase().includes(search.trim().toLowerCase()));
   return (
     <div className="panel">
       <div className="bar">
         <input type="search" aria-label="Search scenes" placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <button className="primary" disabled={empty} title={empty ? "Set some lights first, then store them as a scene" : "Stores the programmer as a new scene"}
-          onClick={() => send({ type: "createScene", name: `Scene ${scenes.length + 1}` })}><Plus size={13} /></button>
+        <NewScene />
       </div>
-      {!scenes.length && <p className="hint">Set some lights, then press + to store them as a scene.</p>}
+      {!scenes.length && <p className="hint">Set some lights, then press Scene to store them.</p>}
       {byFolder(found, (s) => s.folder).map(([folder, inside]) => (
         <section key={folder}>
           {folder && <FolderButton name={folder} count={inside.length} closed={isClosed(folder)} onClick={() => toggle(folder)} />}

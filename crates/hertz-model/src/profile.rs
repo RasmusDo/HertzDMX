@@ -39,10 +39,14 @@ pub enum Attribute {
     ColourPreset,
     Pan,
     Tilt,
+    /// Position and size of the second pattern of a laser.
+    Pan2,
+    Tilt2,
     PanRotation,
     TiltRotation,
     PanTiltSpeed,
     Zoom,
+    Zoom2,
     Focus,
     Iris,
     Frost,
@@ -107,9 +111,12 @@ impl Attribute {
                     | Self::ColourTemperature
                     | Self::Pan
                     | Self::Tilt
+                    | Self::Pan2
+                    | Self::Tilt2
                     | Self::PanRotation
                     | Self::TiltRotation
                     | Self::Zoom
+                    | Self::Zoom2
                     | Self::Focus
                     | Self::Iris
                     | Self::Frost
@@ -143,7 +150,7 @@ impl Attribute {
     fn rest(self) -> f32 {
         match self {
             Self::Shutter => 1.0,
-            Self::Pan | Self::Tilt => 0.5,
+            Self::Pan | Self::Tilt | Self::Pan2 | Self::Tilt2 => 0.5,
             _ => 0.0,
         }
     }
@@ -232,6 +239,9 @@ pub struct Range {
     /// Key of the gobo picture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gobo: Option<String>,
+    /// The light moves by itself here, so no limit on its size or position can hold.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub moves: bool,
 }
 
 /// The attribute a range controls, with its value at each end of the range.
@@ -305,6 +315,23 @@ pub struct Source {
 }
 
 impl FixtureProfile {
+    pub fn is_laser(&self) -> bool {
+        self.categories.iter().any(|c| c == "Laser")
+    }
+
+    /// A laser shows nothing until someone turns it on, even when it has a shutter but no dimmer.
+    pub fn start_dark(&mut self) {
+        for mode in &mut self.modes {
+            if mode.channels.iter().any(is_whole_dimmer) {
+                continue;
+            }
+            let shutters = mode.channels.iter_mut();
+            shutters
+                .filter(|c| c.attribute == Attribute::Shutter)
+                .for_each(|c| c.default = 0.0);
+        }
+    }
+
     pub fn is_valid(&self) -> bool {
         !self.modes.is_empty() && self.modes.iter().all(Mode::is_valid)
     }
@@ -381,6 +408,10 @@ impl Channel {
         byte / 255.0
     }
 
+    pub(crate) fn resting_byte(&self) -> u8 {
+        (self.position(&Values::new()) * 255.0).round() as u8
+    }
+
     fn is_valid(&self, slots: usize, pixels: usize) -> bool {
         let unit = |v: &f32| (0.0..=1.0).contains(v);
         self.fine <= 2
@@ -399,6 +430,13 @@ impl Channel {
 }
 
 impl Level {
+    /// The attribute's value at a byte of the range.
+    pub(crate) fn at(&self, range: &Range, byte: u8) -> f32 {
+        let width = f32::from(range.to.abs_diff(range.from)).max(1.0);
+        let along = f32::from(byte.saturating_sub(range.from)) / width;
+        self.start + along.min(1.0) * (self.end - self.start)
+    }
+
     fn distance(&self, value: f32) -> f32 {
         let (low, high) = (self.start.min(self.end), self.start.max(self.end));
         (low - value).max(value - high).max(0.0)
@@ -496,22 +534,21 @@ impl Mode {
     /// The DMX bytes for these values, one per slot.
     pub fn encode(&self, values: &Values) -> Vec<u8> {
         let base: Vec<&Channel> = self.channels.iter().collect();
-        if self.channels.iter().all(|c| c.alternatives.is_empty()) {
-            return bytes(&base, values);
-        }
         let before = bytes(&base, values);
-        let active: Vec<&Channel> = self
-            .channels
-            .iter()
-            .map(|channel| {
-                channel
-                    .alternatives
-                    .iter()
-                    .find(|a| (a.from..=a.to).contains(&before[usize::from(a.slot)]))
-                    .map_or(channel, |a| &a.channel)
-            })
-            .collect();
-        bytes(&active, values)
+        if self.channels.iter().all(|c| c.alternatives.is_empty()) {
+            return before;
+        }
+        bytes(&self.active(&before), values)
+    }
+
+    /// What each slot does while these bytes are sent.
+    pub(crate) fn active(&self, sent: &[u8]) -> Vec<&Channel> {
+        let channels = self.channels.iter().map(|channel| {
+            let mut alternatives = channel.alternatives.iter();
+            let other = alternatives.find(|a| (a.from..=a.to).contains(&sent[usize::from(a.slot)]));
+            other.map_or(channel, |a| &a.channel)
+        });
+        channels.collect()
     }
 
     /// Red, green and blue from 0.0 to 1.0 as the light would look, before intensity.

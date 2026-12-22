@@ -268,6 +268,181 @@ fn the_interface_hears_how_far_each_effect_is() {
 }
 
 #[test]
+fn touch_pages_are_kept_and_follow_what_they_control() {
+    let mut stage = Stage::dimmers(2);
+    let items = |x: u8| {
+        json!([
+            { "id": 1, "x": x, "y": 0, "width": 2, "height": 1, "content": { "type": "control", "action": { "type": "scene", "scene": 1 } } },
+            { "id": 2, "x": 0, "y": 1, "width": 1, "height": 4, "content": { "type": "control", "action": { "type": "level", "fixtures": [2], "attribute": "dimmer" } } },
+            { "id": 3, "x": 4, "y": 0, "width": 6, "height": 5, "content": { "type": "stage" } },
+        ])
+    };
+    let save = |id: u32, x: u8| json!({ "type": "saveTouchPage", "page": { "id": id, "name": "Main", "items": items(x) }, "gesture": 7 });
+    let left = |stage: &Stage| -> Vec<(u32, u8)> {
+        let pages = stage.show.project().touch_pages.iter();
+        pages
+            .flat_map(|p| p.items.iter().map(|i| (i.id, i.x)))
+            .collect()
+    };
+    stage.send(
+        json!({ "type": "setValues", "fixtures": [1], "values": { "dimmer": 1 }, "gesture": 1 }),
+    );
+    stage.send(json!({ "type": "createScene", "name": "One" }));
+    stage.send(save(0, 0));
+    stage.send(json!({ "type": "clearProgrammer" }));
+    // One drag is one undo step.
+    stage.send(save(1, 1));
+    stage.send(save(1, 2));
+    stage.send(json!({ "type": "undo" }));
+    assert_eq!(left(&stage), [(1, 0), (2, 0), (3, 4)]);
+
+    stage.send(json!({ "type": "deleteScene", "scene": 1 }));
+    stage.send(json!({ "type": "unpatch", "fixtures": [2] }));
+    assert_eq!(left(&stage), [(3, 4)]);
+    assert!(stage.try_send(save(1, 15)).is_err());
+    assert!(stage.try_send(save(9, 0)).is_err());
+    // The scene and the light are gone.
+    assert!(stage.try_send(save(1, 0)).is_err());
+    stage.send(json!({ "type": "deleteTouchPage", "page": 1 }));
+    assert!(stage.show.project().touch_pages.is_empty());
+}
+
+#[test]
+fn a_touch_button_goes_with_its_mapping_layer() {
+    let mut stage = Stage::dimmers(1);
+    let controls = |ids: &[u32]| {
+        let layers: Vec<_> = ids
+            .iter()
+            .map(|id| json!({ "id": id, "name": "Layer" }))
+            .collect();
+        json!({ "type": "setControls", "controls": { "layers": layers, "mappings": [] } })
+    };
+    let button = |layer: u32| json!({ "id": layer, "x": 0, "y": 0, "width": 2, "height": 1, "content": { "type": "control", "action": { "type": "layer", "layer": layer } } });
+    stage.send(controls(&[1, 2]));
+    stage.send(json!({ "type": "saveTouchPage", "page": { "name": "Main", "items": [button(1), button(2)] } }));
+    stage.send(controls(&[2]));
+    let page = stage.show.project().touch_pages[0].clone();
+    assert_eq!(page.items.iter().map(|i| i.id).collect::<Vec<_>>(), [2]);
+    // The page can still be changed.
+    stage.send(json!({ "type": "saveTouchPage", "page": page }));
+}
+
+#[test]
+fn random_curves_pulse_other_lights_every_time() {
+    let start = |lights: u32, every: Value, length: Value| {
+        let mut stage = Stage::dimmers(9);
+        let mut kind = dimmer_curve(json!([{ "x": 0, "y": 1 }, { "x": 1, "y": 0 }]), length);
+        kind["random"] = json!({ "every": every, "lights": lights });
+        stage.effect(json!({ "fixtures": [1, 2, 3, 4, 5, 6, 7, 8], "kind": kind }));
+        stage
+    };
+    let lit = |stage: &Stage| -> Vec<usize> {
+        let levels = stage.dmx::<9>();
+        (1..=9).filter(|id| levels[id - 1] > 0).collect()
+    };
+
+    // One at a time. Every light comes up in each round, and none twice in a row.
+    let mut stage = start(1, ms(100), ms(100));
+    let mut picks = Vec::new();
+    for _ in 0..400 {
+        let now = lit(&stage);
+        assert_eq!(now.len(), 1);
+        picks.push(now[0]);
+        stage.wait(100);
+    }
+    assert!(picks.windows(2).all(|two| two[0] != two[1]));
+    let mut rounds: Vec<_> = picks.chunks(8).map(<[_]>::to_vec).collect();
+    rounds.dedup();
+    assert!(rounds.len() > 45, "the order repeats");
+    for round in &mut rounds {
+        round.sort();
+        assert_eq!(*round, [1, 2, 3, 4, 5, 6, 7, 8]);
+    }
+
+    // Three at once fade together, and the others wait in the dark.
+    let mut stage = start(3, ms(400), ms(200));
+    for _ in 0..20 {
+        let first = lit(&stage);
+        assert_eq!(first.len(), 3);
+        stage.wait(100);
+        assert_eq!(lit(&stage), first);
+        assert!(first.iter().all(|id| stage.dmx::<9>()[id - 1] == 128));
+        assert_eq!(stage.frame().effects[0].places.len(), 8);
+        stage.wait(100);
+        assert!(lit(&stage).is_empty());
+        stage.wait(200);
+    }
+
+    // Long pulses overlap, also when only one of the times follows the beat.
+    let mut stage = start(1, beats(0.5), ms(1000));
+    stage.wait(2100);
+    assert_eq!(lit(&stage).len(), 4);
+}
+
+#[test]
+fn random_curves_take_any_number_of_lights_and_any_time() {
+    let lit = |lights: u32, every: Value, length: Value| {
+        let mut stage = Stage::dimmers(3);
+        let mut kind = dimmer_curve(json!([{ "x": 0, "y": 1 }, { "x": 1, "y": 0 }]), length);
+        kind["random"] = json!({ "every": every, "lights": lights });
+        stage.effect(json!({ "fixtures": [1, 2, 3], "kind": kind }));
+        stage.wait(250);
+        stage.dmx::<3>().iter().filter(|level| **level > 0).count()
+    };
+    assert_eq!(lit(0, ms(100), ms(100)), 1);
+    assert_eq!(lit(99, ms(100), ms(100)), 3);
+    assert_eq!(lit(1, ms(0), ms(100)), 0);
+    assert_eq!(lit(1, beats(0.0), ms(100)), 0);
+    assert_eq!(lit(1, ms(100), ms(0)), 0);
+    assert_eq!(lit(1, beats(-1.0), beats(-5.0)), 0);
+    assert_eq!(lit(1, ms(1), beats(1e9)), 3);
+}
+
+#[test]
+fn random_pulses_that_overlap_on_one_light_do_not_jump() {
+    let mut stage = Stage::dimmers(3);
+    let swell = json!([
+        { "x": 0.0, "y": 0.0, "line": { "type": "smooth" } },
+        { "x": 0.5, "y": 1.0, "line": { "type": "smooth" } },
+        { "x": 1.0, "y": 0.0 },
+    ]);
+    let mut kind = dimmer_curve(swell, ms(2000));
+    kind["random"] = json!({ "every": ms(300), "lights": 1 });
+    stage.effect(json!({ "fixtures": [1, 2, 3], "kind": kind }));
+    let mut before = stage.dmx::<3>();
+    let mut brightest = 0;
+    for _ in 0..2000 {
+        stage.wait(10);
+        let now = stage.dmx::<3>();
+        for (from, to) in before.iter().zip(now) {
+            assert!(from.abs_diff(to) <= 6, "{before:?} to {now:?}");
+        }
+        brightest = brightest.max(now[0]);
+        before = now;
+    }
+    assert!(brightest > 250);
+}
+
+#[test]
+fn a_new_tempo_does_not_pick_other_random_lights() {
+    let mut stage = Stage::dimmers(8);
+    let mut kind = dimmer_curve(json!([{ "x": 0, "y": 1 }, { "x": 1, "y": 0 }]), ms(2000));
+    kind["random"] = json!({ "every": beats(1.0), "lights": 1 });
+    stage.effect(json!({ "fixtures": [1, 2, 3, 4, 5, 6, 7, 8], "kind": kind }));
+    stage.wait(20_100);
+    let brightest = |stage: &Stage| {
+        let levels = stage.dmx::<8>();
+        (0..8).max_by_key(|at| levels[*at])
+    };
+    let before = brightest(&stage);
+    for bpm in [60, 180, 90] {
+        stage.send(json!({ "type": "setTempo", "master": 0, "bpm": bpm }));
+        stage.wait(10);
+        assert_eq!(brightest(&stage), before);
+    }
+}
+
+#[test]
 fn palettes_are_kept_in_the_project_and_can_be_undone() {
     let mut stage = Stage::dimmers(1);
     let save = |id: u32, name: &str| json!({ "type": "savePalette", "palette": { "id": id, "name": name, "colours": [[1, 0, 0], [0, 0, 1]] } });
@@ -364,6 +539,39 @@ fn effects_run_through_the_scene_or_restart_on_every_step() {
         stage.wait(750);
         assert_eq!(stage.dmx(), [expected]);
     }
+}
+
+#[test]
+fn a_scene_goes_from_the_effects_of_one_step_to_those_of_the_next() {
+    let mut stage = Stage::dimmers(2);
+    let steady = |level: f32| dimmer_curve(json!([{ "x": 0, "y": level }]), ms(1000));
+    let save = |id: u32, step: u32, level: f32| json!({ "type": "saveEffect", "effect": { "id": id, "fixtures": [1], "kind": steady(level) }, "step": { "scene": 1, "step": step }, "gesture": 5 });
+    stage.set(2, json!({ "dimmer": 1.0 }));
+    stage.send(json!({ "type": "createScene", "name": "Chases" }));
+    let timing = json!({ "fade": ms(100), "wait": ms(400) });
+    stage.send(json!({ "type": "setStepTiming", "scene": 1, "step": 1, "timing": timing }));
+    stage.send(json!({ "type": "clearProgrammer" }));
+    stage.send(save(0, 1, 0.2));
+    stage.send(json!({ "type": "duplicateStep", "scene": 1, "step": 1 }));
+    stage.send(save(1, 2, 0.4));
+    // One drag is one undo step.
+    stage.send(save(1, 2, 0.6));
+    assert!(stage.show.snapshot().programmer_effects.is_empty());
+
+    stage.send(go(1));
+    stage.wait(250);
+    assert_eq!(stage.dmx(), [51, 255]);
+    stage.wait(300);
+    assert_eq!(stage.dmx(), [102, 255]);
+    stage.wait(100);
+    assert_eq!(stage.dmx(), [153, 255]);
+    stage.send(json!({ "type": "undo" }));
+    assert_eq!(stage.dmx(), [51, 255]);
+    let gone = json!({ "type": "deleteEffect", "effect": 1, "step": { "scene": 1, "step": 2 } });
+    stage.send(gone);
+    assert_eq!(stage.dmx(), [0, 255]);
+    assert!(stage.try_send(save(1, 2, 1.0)).is_err());
+    assert!(stage.try_send(save(0, 9, 1.0)).is_err());
 }
 
 #[test]
@@ -788,4 +996,41 @@ fn finished_looks_are_added_together_or_not_at_all() {
     assert!(stage.try_send(looks(1, effect(1, 1))).is_err());
     stage.send(json!({ "type": "undo" }));
     assert_eq!(*stage.show.project(), before);
+}
+
+#[test]
+fn a_new_tempo_keeps_a_colour_effect_on_its_step() {
+    let mut stage = Stage::new(&["rgb"]);
+    // At 120 BPM, a step takes one beat of 500 ms plus 100 ms.
+    let colours = json!([
+        [0, 0, 0],
+        [0.2, 0, 0],
+        [0.4, 0, 0],
+        [0.6, 0, 0],
+        [0.8, 0, 0],
+        [1, 0, 0]
+    ]);
+    stage.effect(json!({
+        "id": 0, "fixtures": [1], "kind": {
+            "type": "colour", "colours": colours, "delay": beats(1.0), "fade": ms(100),
+        },
+    }));
+    let tempo = |bpm: u32| json!({ "type": "setTempo", "bpm": bpm });
+    // Halfway through step 4 of the 17th round.
+    stage.wait(600 * (16 * 6 + 3) + 300);
+    let before = stage.frame().effects[0].cycles;
+    assert!((before * 6.0 - 99.5).abs() < 0.001, "{before}");
+    assert_eq!(stage.dmx::<1>(), [153]);
+    for bpm in [60, 174, 90] {
+        stage.send(tempo(bpm));
+        let after = stage.frame().effects[0].cycles;
+        assert!((after - before).abs() < 1e-9, "{before} became {after}");
+        assert_eq!(stage.dmx::<1>(), [153]);
+    }
+    stage.send(tempo(60));
+    // From here a step takes 1100 ms.
+    stage.wait(550);
+    assert_eq!(stage.dmx::<1>(), [204]);
+    stage.wait(1100);
+    assert_eq!(stage.dmx::<1>(), [255]);
 }

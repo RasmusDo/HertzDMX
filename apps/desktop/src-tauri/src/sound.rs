@@ -2,11 +2,12 @@
 
 use crate::projects::Projects;
 use crate::{read_settings, settings_file, write_settings};
-use hertz_audio::{Sound, SoundDevice, SoundSettings, SoundStatus, Waveforms};
+use hertz_audio::{Beat, Loudness, Sound, SoundDevice, SoundSettings, SoundStatus, Waveforms};
 use hertz_engine::Engine;
 use hertz_model::{MediaFile, MediaId};
 use hertz_project::MediaStore;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use tauri::ipc::Response;
@@ -19,9 +20,24 @@ const MISSING: &str = "This sound file is missing.";
 pub struct Sounds {
     player: Sound,
     waveforms: Waveforms,
+    loudness: Mutex<HashMap<MediaId, Arc<Loudness>>>,
     media: MediaStore,
     /// What the sound card reported last, for a window that opens later.
     status: Arc<Mutex<SoundStatus>>,
+}
+
+impl Sounds {
+    /// How loud a sound is along its length. The first time takes a few seconds for a long mix.
+    pub fn loudness(&self, media: &MediaId) -> Result<Arc<Loudness>, String> {
+        let known = || self.loudness.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(loudness) = known().get(media) {
+            return Ok(loudness.clone());
+        }
+        let file = self.media.path(media).ok_or(MISSING)?;
+        let loudness = Arc::new(Loudness::of(&file).map_err(|e| e.to_string())?);
+        known().insert(media.clone(), loudness.clone());
+        Ok(loudness)
+    }
 }
 
 /// A file that was just added. It joins the project with the first clip that uses it.
@@ -55,6 +71,7 @@ pub fn start(app: &AppHandle, engine: &Engine) -> Result<(), tauri::Error> {
     app.manage(Sounds {
         player,
         waveforms,
+        loudness: Mutex::default(),
         media,
         status,
     });
@@ -96,6 +113,13 @@ pub fn waveform(
         .ok_or("Waveforms have 200, 40 or 5 slices per second.")?;
     let bytes: Vec<u8> = peaks.iter().flatten().map(|peak| *peak as u8).collect();
     Ok(Response::new(bytes))
+}
+
+/// Finds the tempo of a song and its first bar, or nothing when it has no steady beat.
+#[tauri::command(async)]
+pub fn find_tempo(sounds: State<Sounds>, media: MediaId) -> Result<Option<Beat>, String> {
+    let file = sounds.media.path(&media).ok_or(MISSING)?;
+    Beat::of(&file).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]

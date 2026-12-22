@@ -7,6 +7,7 @@ What works today:
 - Patch generic fixtures and see which addresses are in use or clash.
 - Control lights with faders, a color picker and a pan/tilt pad, with undo and redo.
 - Three tabs along the top: Setup for the patch, Control for scenes and effects, and Touch with large buttons and faders
+- Touch pages of your own, where you place the buttons, faders and stage you want
   for running the show.
 - Arrange lights on a stage view that draws each kind of light, with its live color and where it points.
 - Scenes with steps, linked presets, effects, masters and tap tempo.
@@ -46,6 +47,19 @@ The results are ordinary groups, presets, palettes and scenes. All looks link to
 **Fan out**, **Cross** and **Straight up**, so aim those at your real stage first and every look follows. The scenes in the
 folder **Loops** only move the lights or change the dimmer, to play on top of other scenes. Lasers and smoke machines are
 left out. Lights with several pixels get one color for the whole light.
+
+### Along a song
+
+1. Add a sound file to a new timeline. Hertz finds the tempo and the first bar by itself, for music with a steady beat.
+   If it counts wrong, correct it under **Along a song** in Autoscript: half or double the tempo, or start the
+   bars one beat later. You can also type the tempo or tap along on the timeline.
+2. In **Autoscript**, choose the timeline under **Along a song**. Hertz listens for the quiet and the loud parts and
+   chooses calm, groove or peak looks for each.
+3. Press a part to give it another energy, or a look below it to see it. A strobe leads into the loud parts only when you
+   chose **Strobe**.
+4. Press **Add to the timeline**. The looks go on a new lane at the top, as ordinary clips, and nothing else changes.
+
+With **Looks in the show**, Hertz places the looks you added before, with your changes. It finds them by their names.
 
 ## Connect an Art-Net device
 
@@ -88,6 +102,10 @@ Hertz follows the master deck, or the deck you choose. When the music stops, the
 the Masters panel make the lights run at half or double the tempo of the DJ. Tracks need a beat grid from rekordbox.
 While this is on, Hertz shows up on the network of the players as an extra player. It never controls them.
 
+The **DJ decks** panel, in the Window menu, shows the title, the artist, the waveform and the phrases of each track. Hertz
+reads them from the player, which has them from rekordbox. Phrases need the phrase analysis of rekordbox. This part was
+built from descriptions of the protocol and has not been tried with a real player yet.
+
 ## Fixture libraries
 
 Hertz comes with the fixtures of the [Open Fixture Library](https://open-fixture-library.org), which many people
@@ -97,6 +115,20 @@ save it.
 
 <img src="apps/desktop/src/assets/gdtf.svg" alt="GDTF" width="48"> Powered by GDTF
 
+## Lasers
+
+A laser can injure eyes. Hertz helps, but it never replaces the key switch, the interlock, an emergency stop or a safe
+installation, and a laser must never point at people. When the DMX signal is lost, the laser itself decides what it does.
+
+- Lasers are off whenever a show opens. Hold **Lasers off** for a moment to let them give light, and press **Cut lasers**
+  to turn all of them off. **Blackout** and **Stop all** do that too.
+- Hertz also turns them off when it closes, and before an output stops or goes somewhere else. Removing a laser, or
+  changing its address or mode, cuts all lasers. None of this works if the computer or the network fails.
+- **Properties** holds the limits of each laser: the largest size, the area its patterns may move in, the highest
+  brightness where the laser can be dimmed, and whether its own programs may run. They are applied to the finished DMX
+  values, so no scene, effect, flash button or controller gets past them. Undo leaves them alone.
+- If the library does not know that a light is a laser, tick **Treat as a laser**.
+
 ## How the code is arranged
 
 | Folder | What it does |
@@ -105,7 +137,7 @@ save it.
 | `crates/hertz-fixtures` | Fixture library, imports and GDTF Share |
 | `crates/hertz-engine` | Owns the show, plays scenes and effects and renders DMX on its own thread |
 | `crates/hertz-autoscript` | Makes looks from the lights and where they stand |
-| `crates/hertz-audio` | Plays the sound of timelines and draws waveforms |
+| `crates/hertz-audio` | Plays the sound of timelines, draws waveforms, measures loudness and finds the tempo |
 | `crates/hertz-output` | Art-Net and sACN |
 | `crates/hertz-control` | MIDI controllers and keyboard: learning, mappings, layers and controller lights |
 | `crates/hertz-sync` | Follows DJ players over PRO DJ LINK |

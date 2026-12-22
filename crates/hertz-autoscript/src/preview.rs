@@ -61,7 +61,7 @@ pub fn preview(
     }
     let mut show = Show::new(project);
     show.advance(Duration::ZERO);
-    show.apply(Command::AddLooks { looks })?;
+    show.apply(Command::AddLooks { looks, lane: None })?;
     show.apply(Command::SetTempo {
         master: MAIN_MASTER,
         bpm,

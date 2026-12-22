@@ -8,8 +8,14 @@ use serde_json::Value;
 /// The first step takes version 1 to 2, the next one 2 to 3, and so on. Leave a step empty when old
 /// projects already fit. Never change a step once it is in use, because shows on disk rely on it.
 /// Before raising the version, save a show with the old one in `tests/shows`.
-const STEPS: [fn(&mut Value); PROJECT_VERSION as usize - 1] =
-    [count_fine_bytes, timelines_are_new, palettes_are_new];
+const STEPS: [fn(&mut Value); PROJECT_VERSION as usize - 1] = [
+    count_fine_bytes,
+    timelines_are_new,
+    palettes_are_new,
+    laser_limits_are_new,
+    touch_pages_are_new,
+    random_effects_are_new,
+];
 
 pub fn upgrade(show: &mut Value) -> Result<(), ProjectError> {
     let version = show["version"]
@@ -46,6 +52,15 @@ fn timelines_are_new(_: &mut Value) {}
 
 /// Version 4 added palettes, and older shows have none.
 fn palettes_are_new(_: &mut Value) {}
+
+/// Version 5 added laser limits. The engine gives them to every laser that has none.
+fn laser_limits_are_new(_: &mut Value) {}
+
+/// Version 6 added touch pages, and older shows have none.
+fn touch_pages_are_new(_: &mut Value) {}
+
+/// Version 7 added curves that pick lights at random, and older shows have none.
+fn random_effects_are_new(_: &mut Value) {}
 
 fn items(list: &mut Value) -> impl Iterator<Item = &mut Value> {
     let objects = list.as_array_mut().into_iter().flatten();

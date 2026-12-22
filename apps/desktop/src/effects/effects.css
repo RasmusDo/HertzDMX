@@ -1,8 +1,8 @@
 /* The colors of the three kinds of effects, on top of the ones in styles.css. */
 .effects { --kind: var(--accent); height: 100%; display: flex; flex-direction: column; overflow-y: auto; container: effects / inline-size; }
-.effects .colour { --kind: #d59bff; }
-.effects .curve { --kind: #f2c063; }
-.effects .position { --kind: #4fd183; }
+.effects .colour, .step-effects .colour { --kind: #d59bff; }
+.effects .curve, .step-effects .curve { --kind: #f2c063; }
+.effects .position, .step-effects .position { --kind: #4fd183; }
 .effects, .effects [tabindex="-1"] { outline: none; }
 .effects h3 { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
 .effects [aria-pressed="true"] { background: var(--selected); border-color: var(--accent); }
@@ -12,15 +12,30 @@
 .preview path { fill: none; stroke: var(--kind); stroke-width: 2.5; stroke-linejoin: round; }
 .preview .fill { fill: var(--kind); fill-opacity: 0.2; stroke: none; }
 .preview circle { fill: var(--text); }
+.preview .lamp { fill: var(--kind); stroke: var(--kind); stroke-opacity: 0.5; }
 
 .gallery { padding: 10px; display: grid; gap: 14px; }
 .gallery h3 svg { color: var(--kind); }
 .gallery h3 .hint { font-weight: 400; }
 .gallery section { display: grid; gap: 6px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
+.tiles > div { display: grid; }
 .tile { display: grid; gap: 4px; padding: 4px; text-align: center; background: var(--header); }
 .tile:hover:not(:disabled) { background: var(--hover); border-color: var(--kind); }
 .tile span:last-child { overflow: hidden; text-overflow: ellipsis; }
+
+.step-bar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; background: var(--selected); border-bottom: 1px solid var(--accent); }
+.step-bar .hint { color: var(--text); }
+
+/* The effects of a step, in the Scene panel. */
+.scene tr:has(+ .step-effects) td { border-bottom: 0; }
+.scene .step-effects td { padding-top: 0; }
+.scene .now { background: #2b4637; }
+.step-effects div { display: flex; flex-wrap: wrap; gap: 4px; }
+.scene .step-effects button { display: flex; align-items: center; gap: 6px; max-width: 200px; margin: 0; }
+.step-effects span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step-effects .preview { flex: none; width: 36px; }
+.step-effects .preview path { stroke-width: 4; }
 
 .effect-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 .effect-tabs > div { display: flex; max-width: 220px; border: 1px solid var(--edge); border-radius: 4px; background: var(--raised); }

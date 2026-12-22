@@ -1,6 +1,6 @@
 //! Changes to timelines.
 
-use crate::edit::{number, upsert};
+use crate::edit::{number, upsert, NewLane};
 use crate::show::State;
 use hertz_model::{
     next_id, Clip, ClipContent, ClipId, Lane, LaneId, MediaFile, MediaId, SceneId, Shared, StepId,
@@ -40,6 +40,9 @@ impl State {
     pub fn delete_timeline(&mut self, id: TimelineId) {
         self.project.timelines.retain(|t| t.id != id);
         self.project.controls.forget_timeline(id);
+        for page in &mut self.project.touch_pages {
+            page.forget_timeline(id);
+        }
         self.forget_unused_media();
     }
 
@@ -64,6 +67,24 @@ impl State {
             Some(to) if is_new => self.move_lane(timeline, id, to),
             _ => Ok(()),
         }
+    }
+
+    /// Puts a new lane with these clips above everything else.
+    pub fn add_lane(&mut self, new: NewLane) -> Result<(), String> {
+        let lanes = &mut self.timeline_mut(new.timeline)?.lanes;
+        let id = next_id(lanes.iter().map(|l| l.id));
+        let lane = Lane {
+            id,
+            name: new.name,
+            muted: false,
+        };
+        lanes.insert(0, lane);
+        let clips = new.clips.into_iter().map(|clip| Clip {
+            id: 0,
+            lane: id,
+            ..clip
+        });
+        self.save_clips(new.timeline, clips.collect(), Vec::new())
     }
 
     pub fn move_lane(

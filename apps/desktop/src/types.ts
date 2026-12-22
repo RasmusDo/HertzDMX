@@ -5,8 +5,8 @@ export type Attribute =
   | "red" | "green" | "blue" | "white" | "warmWhite" | "coldWhite" | "amber" | "uv" | "lime" | "indigo"
   | "addCyan" | "addMagenta" | "addYellow"
   | "cyan" | "magenta" | "yellow" | "colourTemperature" | "colourWheel" | "colourWheel2" | "colourPreset"
-  | "pan" | "tilt" | "panRotation" | "tiltRotation" | "panTiltSpeed"
-  | "zoom" | "focus" | "iris" | "frost"
+  | "pan" | "tilt" | "pan2" | "tilt2" | "panRotation" | "tiltRotation" | "panTiltSpeed"
+  | "zoom" | "zoom2" | "focus" | "iris" | "frost"
   | "gobo" | "gobo2" | "goboRotation" | "goboRotation2" | "prism" | "prismRotation"
   | "effect" | "effectSpeed" | "soundSensitivity" | "fog" | "control" | "unused"
   | `other${number}`;
@@ -31,6 +31,8 @@ export interface Range {
   /** "#rrggbb", two for a split colour. */
   colours?: string[];
   gobo?: string;
+  /** The light moves by itself here, so no limit on its size or position can hold. */
+  moves?: boolean;
 }
 
 export interface Channel {
@@ -108,6 +110,20 @@ export interface Fixture {
   orientation: Orientation;
   /** Where it is listed. Empty is the top of the list. */
   folder: string;
+  /** Only lasers have limits. */
+  limits?: LaserLimits;
+}
+
+/** Values from 0 to 1 as they are sent to the laser, after its orientation. */
+export interface LaserLimits {
+  size: number;
+  sizeDirection: "unknown" | "higherIsLarger" | "higherIsSmaller";
+  brightness: number;
+  /** Lowest and highest. */
+  pan: [number, number];
+  tilt: [number, number];
+  /** Allows programs and movements of the laser itself, which ignore the size and the area. */
+  programs: boolean;
 }
 
 export interface Orientation { invertPan: boolean; invertTilt: boolean; swap: boolean }
@@ -143,8 +159,11 @@ export interface EffectTemplate {
 
 export type EffectKind =
   | { type: "colour"; colours: [number, number, number][]; delay: Time; fade: Time }
-  | { type: "curve"; curves: Curve[]; duration: Time; loop: boolean; blend: "replace" | "highest" | "relative" }
+  | { type: "curve"; curves: Curve[]; duration: Time; loop: boolean; blend: "replace" | "highest" | "relative"; random: Random | null }
   | { type: "position"; path: Path; duration: Time; relative: boolean };
+
+/** Every `every`, other lights play the curve once. It replaces the phase and `loop`. */
+export interface Random { every: Time; lights: number }
 
 export interface Curve {
   attribute: Attribute;
@@ -187,6 +206,9 @@ export interface Preset {
     | { type: "values"; values: Values; own: Record<string, Values> }
     | { type: "look"; look: Look };
 }
+
+/** One step of one scene. */
+export interface StepPlace { scene: number; step: number }
 
 export interface SceneSettings {
   name: string;
@@ -319,10 +341,35 @@ export interface DeckStatus {
   bpm: number | null;
   /** 1 to 4, only while it plays. */
   beat: number | null;
-  /** The number of the track in its rekordbox library. */
-  track: number | null;
+  /** 1 without any change by the tempo slider, 0 while it stands still. */
+  speed: number;
+  track: DeckTrack | null;
   positionMs: number | null;
   lengthMs: number | null;
+}
+
+export interface DeckTrack {
+  /** Its number in the rekordbox library. */
+  id: number;
+  /** Empty until the player has sent them, like the artist. */
+  title: string;
+  artist: string;
+  /** The part of the track that plays now, such as "Chorus". */
+  phrase: string | null;
+  /** For `dj_track` and `dj_waveform`. Changes when they have something new, and is null while they have nothing. */
+  version: number | null;
+  /** Why there is no title. */
+  problem: string | null;
+}
+
+/** What `dj_track` returns. `dj_waveform` returns red, green, blue and height for each slice, from 0 to 255. */
+export interface TrackData {
+  title: string;
+  artist: string;
+  lengthMs: number;
+  /** When each beat comes, and its place in the bar from 1 to 4. */
+  beats: [number, number][];
+  phrases: { name: string; fromMs: number; toMs: number }[];
 }
 
 export interface Group {
@@ -338,6 +385,33 @@ export interface Master {
   id: number;
   name: string;
   kind: { type: "group"; fixtures: number[]; groups: number[] } | { type: "speed" } | { type: "beat" };
+}
+
+/** Buttons and faders that the user placed on the touch screen. */
+export interface TouchPage {
+  /** 0 creates a new page. */
+  id: number;
+  name: string;
+  /** The last one is on top. */
+  items: TouchItem[];
+}
+
+/** In cells of a page that is 16 wide and 9 high. */
+export interface TouchItem {
+  id: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Empty shows the name of what it controls. */
+  label: string;
+  /** null uses the normal color. */
+  hue: number | null;
+  content:
+    /** A preset without lights is for the selected ones. */
+    | { type: "control"; action: Action; button: Mapping["button"] }
+    | { type: "stage" }
+    | { type: "text" };
 }
 
 /** What a running scene is doing. */
@@ -377,6 +451,7 @@ export interface Snapshot {
     media: MediaFile[];
     masters: Master[];
     palettes: Palette[];
+    touchPages: TouchPage[];
     presetFade: Time;
     controls: ControlMap;
   };
@@ -391,6 +466,8 @@ export interface Snapshot {
   conflicts: number[];
   grandMaster: number;
   blackout: boolean;
+  /** Whether lasers may give light. Off whenever a show opens. */
+  lasers: boolean;
   highlight: number[];
   lowlight: boolean;
   canUndo: boolean;
@@ -464,7 +541,7 @@ export interface LiveFrame {
   scenes: LiveScene[];
   timelines: LiveTimeline[];
   /** Effects in the programmer. The fraction of `cycles` is how far the first light is into its round, before `phase.start`. */
-  effects: { effect: number; cycles: number }[];
+  effects: { effect: number; cycles: number; /** Only for random effects: how far each light is along the curve. 1 waits for its turn. */ places: number[] }[];
   /** `beat` counts up, and its fraction is how far into the beat it is. */
   beats: { master: number; bpm: number; beat: number }[];
 }
@@ -534,6 +611,7 @@ export type Command =
   | ({ type: "readdressAll"; fixtures: number[] } & Place)
   | { type: "rename"; fixtures: number[]; name: string }
   | { type: "setMode"; fixtures: number[]; mode: number }
+  | { type: "setLimits"; fixtures: number[]; limits: LaserLimits | null }
   | { type: "setOrientation"; fixtures: number[]; orientation: Orientation }
   | { type: "moveAddresses"; fixtures: number[]; by: number }
   | { type: "setFolder"; fixtures: number[]; folder: string }
@@ -545,6 +623,7 @@ export type Command =
   | { type: "setEach"; values: [fixture: number, values: Values][]; gesture: number }
   | { type: "clearProgrammer" }
   | { type: "setGrandMaster"; value: number }
+  | { type: "setLasers"; on: boolean }
   | { type: "setBlackout"; on: boolean }
   | { type: "setHighlight"; fixtures: number[] }
   | { type: "setLowlight"; on: boolean }
@@ -553,6 +632,8 @@ export type Command =
   | { type: "redo" }
   | { type: "savePalette"; palette: Palette }
   | { type: "deletePalette"; palette: number }
+  | { type: "saveTouchPage"; page: TouchPage; gesture?: number }
+  | { type: "deleteTouchPage"; page: number }
   | { type: "saveGroup"; group: Group }
   | { type: "deleteGroup"; group: number }
   | { type: "saveMaster"; master: Master }
@@ -569,12 +650,13 @@ export type Command =
   | { type: "storeStep"; scene: number; step: number; merge: boolean }
   | { type: "setStepTiming"; scene: number; step: number; timing: StepTiming }
   | { type: "moveStep"; scene: number; step: number; to: number }
+  | { type: "duplicateStep"; scene: number; step: number }
   | { type: "deleteStep"; scene: number; step: number }
   | { type: "loadStep"; scene: number; step: number }
   | { type: "usePreset"; preset: number; fixtures?: number[] }
   | { type: "releasePreset"; preset: number }
-  | { type: "saveEffect"; effect: Effect; gesture?: number }
-  | { type: "deleteEffect"; effect: number }
+  | { type: "saveEffect"; effect: Effect; /** Without one, the effect goes to the programmer. */ step?: StepPlace; gesture?: number }
+  | { type: "deleteEffect"; effect: number; step?: StepPlace }
   | { type: "releaseProgrammer"; fixtures?: number[]; fade?: Time }
   // Timelines. Numbers inside a timeline belong to that timeline only.
   | { type: "createTimeline"; name: string }

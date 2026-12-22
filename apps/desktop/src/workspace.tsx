@@ -5,6 +5,7 @@ import "dockview-react/dist/styles/dockview.css";
 import { AddFixtures } from "./AddFixtures";
 import { Autoscript } from "./autoscript/Autoscript";
 import { ControlMapping } from "./ControlMapping";
+import { DjDecks } from "./DjDecks";
 import { Effects } from "./Effects";
 import { Functions } from "./Functions";
 import { Masters } from "./Masters";
@@ -34,6 +35,7 @@ const components = {
   masters: Masters,
   timeline: TimelinePanel,
   autoscript: Autoscript,
+  decks: DjDecks,
 };
 export type PanelId = keyof typeof components;
 
@@ -53,6 +55,7 @@ export const PANELS: Record<PanelId, string> = {
   masters: "Masters",
   timeline: "Timeline",
   autoscript: "Autoscript",
+  decks: "DJ decks",
 };
 
 /** The pages along the top. Touch has no panels to move. */
@@ -195,9 +198,9 @@ let wanted: PanelId | null = null;
 /** Shows a panel, putting it back if it was closed. */
 export function showPanel(id: PanelId) {
   if (api) {
-    // Autoscript needs room, and every built-in layout starts with its largest panel.
-    const largest = id === "autoscript" ? api.panels[0] : undefined;
-    return (api.getPanel(id) ?? add(id, largest && { referencePanel: largest, direction: "within" })).api.setActive();
+    // Autoscript needs room, and every built-in layout starts with its largest panel. The waveforms need width.
+    const beside = id === "autoscript" ? api.panels[0] : id === "decks" ? api.getPanel("functions") : undefined;
+    return (api.getPanel(id) ?? add(id, beside && { referencePanel: beside, direction: "within" })).api.setActive();
   }
   // The Touch page is open.
   wanted = id;

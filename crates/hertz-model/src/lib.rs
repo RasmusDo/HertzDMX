@@ -2,6 +2,7 @@
 
 mod control;
 mod effect;
+mod laser;
 mod look;
 mod media;
 mod output;
@@ -9,9 +10,11 @@ mod profile;
 mod shared;
 mod tempo;
 mod timeline;
+mod touch;
 
 pub use control::*;
 pub use effect::*;
+pub use laser::*;
 pub use look::*;
 pub use media::*;
 pub use output::*;
@@ -22,13 +25,14 @@ pub use shared::Shared;
 use std::collections::{BTreeMap, BTreeSet};
 pub use tempo::*;
 pub use timeline::*;
+pub use touch::*;
 
 pub const UNIVERSE_SIZE: u16 = 512;
 pub const MAX_UNIVERSE: u16 = 256;
 /// Raise this in every build that saves something new, even when old projects still open. An older
 /// Hertz would otherwise open the project, drop what it does not know and lose it on the next save.
 /// Each new version needs an upgrade step in `hertz-project`.
-pub const PROJECT_VERSION: u32 = 4;
+pub const PROJECT_VERSION: u32 = 7;
 
 pub type FixtureId = u32;
 pub type Universe = [u8; UNIVERSE_SIZE as usize];
@@ -52,6 +56,9 @@ pub struct Fixture {
     /// Where it is listed. Empty is the top of the list.
     #[serde(default)]
     pub folder: String,
+    /// Makes this fixture a laser. The engine adds them to every light that its profile calls one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<LaserLimits>,
 }
 
 /// How a moving light hangs. Everything else in Hertz works as if it stood upright.
@@ -66,18 +73,24 @@ pub struct Orientation {
 
 impl Orientation {
     pub fn apply(self, values: &mut Values) {
-        let (pan, tilt) = (values.get(&Attribute::Pan), values.get(&Attribute::Tilt));
-        let (pan, tilt) = if self.swap { (tilt, pan) } else { (pan, tilt) };
-        let turn = |value: Option<&f32>, inverted: bool| {
-            value.map(|value| if inverted { 1.0 - value } else { *value })
-        };
-        let new = [
-            (Attribute::Pan, turn(pan, self.invert_pan)),
-            (Attribute::Tilt, turn(tilt, self.invert_tilt)),
+        let pairs = [
+            (Attribute::Pan, Attribute::Tilt),
+            (Attribute::Pan2, Attribute::Tilt2),
         ];
-        for (attribute, value) in new {
-            if let Some(value) = value {
-                values.insert(attribute, value);
+        for (across, up) in pairs {
+            let (pan, tilt) = (values.get(&across), values.get(&up));
+            let (pan, tilt) = if self.swap { (tilt, pan) } else { (pan, tilt) };
+            let turn = |value: Option<&f32>, inverted: bool| {
+                value.map(|value| if inverted { 1.0 - value } else { *value })
+            };
+            let new = [
+                (across, turn(pan, self.invert_pan)),
+                (up, turn(tilt, self.invert_tilt)),
+            ];
+            for (attribute, value) in new {
+                if let Some(value) = value {
+                    values.insert(attribute, value);
+                }
             }
         }
     }
@@ -107,6 +120,8 @@ pub struct Project {
     pub preset_fade: Time,
     #[serde(default)]
     pub palettes: Vec<Palette>,
+    #[serde(default)]
+    pub touch_pages: Vec<TouchPage>,
     /// Every audio file the show uses. Saving packs them into the project file.
     #[serde(default)]
     pub media: Vec<MediaFile>,
@@ -126,6 +141,7 @@ impl Default for Project {
             timelines: Vec::new(),
             preset_fade: Time::default(),
             palettes: Vec::new(),
+            touch_pages: Vec::new(),
             media: Vec::new(),
         }
     }
@@ -147,8 +163,12 @@ pub enum ModelError {
     NestedPreset(String),
     #[error("The fixture profile \"{0}\" is not valid.")]
     BadProfile(String),
+    #[error("The limits of the laser \"{0}\" are not valid.")]
+    BadLimits(String),
     #[error("The timeline \"{0}\" is not valid.")]
     BadTimeline(String),
+    #[error("The touch page \"{0}\" is not valid.")]
+    BadTouchPage(String),
     #[error("The audio file \"{0}\" is in the project twice.")]
     DuplicateMedia(String),
     #[error(transparent)]
@@ -162,6 +182,17 @@ impl Project {
             .find(|p| p.id == fixture.profile_id)?
             .modes
             .get(fixture.mode)
+    }
+
+    /// Gives every laser limits, for shows from before Hertz had them.
+    pub fn limit_lasers(&mut self) {
+        let profiles = self.profiles.iter().filter(|p| p.is_laser());
+        let lasers: BTreeSet<&str> = profiles.map(|p| p.id.as_str()).collect();
+        for fixture in &mut self.fixtures {
+            if lasers.contains(fixture.profile_id.as_str()) {
+                fixture.limits.get_or_insert_default();
+            }
+        }
     }
 
     pub fn fixture(&self, id: FixtureId) -> Option<&Fixture> {
@@ -183,6 +214,9 @@ impl Project {
             let mode = self
                 .mode_of(fixture)
                 .ok_or_else(|| ModelError::MissingProfile(fixture.name.clone()))?;
+            if fixture.limits.is_some_and(|limits| !limits.is_valid()) {
+                return Err(ModelError::BadLimits(fixture.name.clone()));
+            }
             if !(1..=MAX_UNIVERSE).contains(&fixture.universe) {
                 return Err(ModelError::Universe);
             }
@@ -197,6 +231,12 @@ impl Project {
         unique("scenes", self.scenes.iter().map(|s| s.id))?;
         unique("masters", self.masters.iter().map(|m| m.id))?;
         unique("palettes", self.palettes.iter().map(|p| p.id))?;
+        unique("touch pages", self.touch_pages.iter().map(|p| p.id))?;
+        for page in &self.touch_pages {
+            if !page.is_valid() {
+                return Err(ModelError::BadTouchPage(page.name.clone()));
+            }
+        }
         for scene in &self.scenes {
             unique("steps", scene.steps.iter().map(|s| s.id))?;
         }

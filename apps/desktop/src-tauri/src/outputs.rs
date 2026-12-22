@@ -18,11 +18,10 @@ pub fn start(app: &AppHandle, engine: &Engine) -> Outputs {
     outputs
 }
 
-/// Tells sACN devices that Hertz is leaving, so that they do not wait for more.
+/// Turns lasers off, because devices keep the last values they got, and tells sACN devices that
+/// Hertz is leaving.
 pub fn stop(engine: &Engine) {
-    let _ = engine.set_outputs(Vec::new());
-    // The answer comes after the outputs are closed.
-    let _ = engine.snapshot();
+    let _ = engine.close_outputs();
 }
 
 fn sender(app: &AppHandle) -> Uuid {

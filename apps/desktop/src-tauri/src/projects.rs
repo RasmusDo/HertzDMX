@@ -364,6 +364,7 @@ mod tests {
         let effect = serde_json::from_value(serde_json::json!({ "kind": kind })).unwrap();
         let command = Command::SaveEffect {
             effect,
+            step: None,
             gesture: None,
         };
         first.engine.apply(command).unwrap();

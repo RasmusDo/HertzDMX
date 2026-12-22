@@ -1,10 +1,12 @@
 import { ArrowDownToLine, ArrowUpToLine, Droplet, Lightbulb, List, type LucideIcon, Move, Palette, Settings2, Sun, Zap } from "lucide-react";
 import { type CSSProperties, type PointerEvent, type ReactNode, useRef, useState } from "react";
-import { type Category, choiceAt, type Control, controlsOf, middle } from "./attributes";
+import { type Category, choiceAt, type Control, controlsOf, isOff, middle } from "./attributes";
 import { evaluate } from "./expressions";
+import { seenArea, type Area } from "./laser";
+import { AreaBox } from "./LaserLimits";
 import { programmed } from "./programmer";
 import { newGesture, send, showError, useApp } from "./store";
-import type { Attribute, Snapshot, Values } from "./types";
+import type { Attribute, Range, Snapshot, Values } from "./types";
 
 const CATEGORIES: ["All" | Category, LucideIcon][] = [
   ["All", List], ["Dimmer", Sun], ["Color", Palette], ["Position", Move], ["Beam", Lightbulb], ["Other", Settings2],
@@ -24,7 +26,16 @@ interface Part {
   /** For each light that can do it, in the order they were picked. */
   lights: { id: number; value: number; degrees?: [number, number] }[];
   touched: boolean;
+  /** Only lasers can do it. */
+  laser: boolean;
+  /** Movements and programs that the limits of a laser forbid. */
+  forbidden: boolean;
 }
+
+/** Clearer names for what a laser does with these. */
+const LASER_NAMES: Partial<Record<Attribute, string>> = {
+  pan: "Horizontal", tilt: "Vertical", zoom: "Size", pan2: "Horizontal B", tilt2: "Vertical B", zoom2: "Size B",
+};
 
 /** What the selected lights can do together, with the current value of each light that can do it. */
 function partsOf(show: Snapshot, selection: number[]): Map<Attribute, Part> {
@@ -40,8 +51,10 @@ function partsOf(show: Snapshot, selection: number[]): Map<Attribute, Part> {
       if (part) {
         part.lights.push({ id, value, degrees: control.degrees });
         part.touched ||= touched;
+        part.laser &&= !!fixture?.limits;
+        part.forbidden ||= !!fixture?.limits && !fixture.limits.programs;
       } else {
-        parts.set(control.attribute, { control, lights: [{ id, value, degrees: control.degrees }], touched });
+        parts.set(control.attribute, { control, lights: [{ id, value, degrees: control.degrees }], touched, laser: !!fixture?.limits, forbidden: !!fixture?.limits && !fixture.limits.programs });
       }
     }
   }
@@ -101,7 +114,7 @@ function Fader({ label, value, mixed, onChange, onType }: {
   );
 }
 
-function PositionPad({ pan, tilt, onChange }: { pan: number; tilt: number; onChange: (values: Values, gesture: number) => void }) {
+function PositionPad({ pan, tilt, area, onChange }: { pan: number; tilt: number; area?: Area; onChange: (values: Values, gesture: number) => void }) {
   const [dragged, setDragged] = useState<{ pan: number; tilt: number } | null>(null);
   const gesture = useRef(0);
   const at = dragged ?? { pan, tilt };
@@ -122,6 +135,7 @@ function PositionPad({ pan, tilt, onChange }: { pan: number; tilt: number; onCha
       onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) move(e); }}
       onPointerUp={() => setDragged(null)} onPointerCancel={() => setDragged(null)}
       onDoubleClick={() => onChange({ pan: 0.5, tilt: 0.5 }, newGesture())}>
+      {area && <AreaBox area={area} />}
       <i style={{ left: `${at.pan * 100}%`, top: `${at.tilt * 100}%` }} />
     </div>
   );
@@ -156,6 +170,22 @@ export function Functions() {
         }} />
     );
   };
+  /** What a range of a channel leaves to set, such as the speed of a movement. */
+  const amount = (attribute: Attribute, label: string, { from, to }: Range, value: number) => {
+    const [low, size] = [from / 255, (to - from) / 255];
+    const at = (part: number) => low + Math.min(1, Math.max(0, part)) * size;
+    return (
+      <Fader key={`${attribute}/${from}/${selection.join()}`} label={`${label} amount`} value={(value - low) / size} mixed={false}
+        onChange={(part, id) => change({ [attribute]: at(part) }, id)}
+        onType={(text) => {
+          const typed = evaluate(text, [{ value: (value - low) / size }]);
+          if (!typed) return showError(`"${text}" is not a value. Type a number such as 128, 50% or +10.`);
+          change({ [attribute]: at(typed[0]!) }, newGesture());
+        }} />
+    );
+  };
+  const laser = show?.project.fixtures.find((f) => f.id === selection.find((id) => parts.get("pan")?.lights.some((l) => l.id === id)));
+  const isLaser = !!parts.get("pan")?.laser;
   const [red, green, blue, pan, tilt] = (["red", "green", "blue", "pan", "tilt"] as const).map((a) => values(a)[0]);
 
   return (
@@ -180,10 +210,10 @@ export function Functions() {
         )}
         {cards("Color")}
         {shows("Position") && pan !== undefined && tilt !== undefined && (
-          <Card label="Pan/Tilt" icon={Move} tint="#2c8a4b" touched={touched("pan", "tilt")}>
-            <PositionPad pan={pan} tilt={tilt} onChange={change} />
-            {fader("pan", "Pan")}
-            {fader("tilt", "Tilt")}
+          <Card label={isLaser ? "Position" : "Pan/Tilt"} icon={Move} tint="#2c8a4b" touched={touched("pan", "tilt")}>
+            <PositionPad pan={pan} tilt={tilt} area={laser?.limits && seenArea(laser.limits, laser.orientation)} onChange={change} />
+            {fader("pan", isLaser ? "Horizontal" : "Pan")}
+            {fader("tilt", isLaser ? "Vertical" : "Tilt")}
           </Card>
         )}
         {cards("Position")}
@@ -193,22 +223,26 @@ export function Functions() {
     </div>
   );
 
-  function renderCard({ control, lights }: Part) {
+  function renderCard({ control, lights, laser, forbidden }: Part) {
     const all = lights.map((light) => light.value);
-    const { attribute, label, choices } = control;
+    const { attribute, choices } = control;
+    const label = (laser && LASER_NAMES[attribute]) || control.label;
     const [icon, tint] = LOOKS[control.category];
     const value = all[0] ?? control.default;
     const chosen = all.every((v) => v === value) ? choiceAt(choices, value) : -1;
     return (
       <Card key={attribute} label={label} icon={attribute === "strobe" ? Zap : icon} tint={TINTS[attribute] ?? tint} touched={touched(attribute)}>
-        {fader(attribute, label)}
+        {/* On a laser, the numbers between two choices mean something else, so there is only a fader for the part that was chosen. */}
+        {laser && choices.length > 1 ? chosen >= 0 && !choices.some(isOff) && choices[chosen]!.to - choices[chosen]!.from >= 8 && amount(attribute, label, choices[chosen]!, value) : fader(attribute, label)}
         {choices.length > 0 && (
           <select className="choices" size={2} aria-label={`${label} choice`} value={chosen}
             onChange={(e) => {
               const range = choices[Number(e.target.value)];
               if (range) change({ [attribute]: middle(range) }, newGesture());
             }}>
-            {choices.map((range, i) => <option key={i} value={i}>{range.label}</option>)}
+            {choices.map((range, i) => (
+              <option key={i} value={i} disabled={forbidden && range.moves} title={forbidden && range.moves ? "Allow automatic movement under Properties, Laser limits" : undefined}>{range.label}</option>
+            ))}
           </select>
         )}
       </Card>

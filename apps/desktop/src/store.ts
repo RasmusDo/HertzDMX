@@ -4,7 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { createQueue } from "./queue";
-import type { Backup, ControlStatus, EffectTemplate, LiveFrame, Planned, ShowUpdate, Snapshot, SoundStatus, SyncStatus } from "./types";
+import type { Backup, ControlStatus, EffectTemplate, LiveFrame, Planned, ShowUpdate, Snapshot, SoundStatus, StepPlace, SyncStatus } from "./types";
 
 interface AppState {
   show: Snapshot | null;
@@ -15,6 +15,8 @@ interface AppState {
   selection: number[];
   /** The scene open in the Scene panel. */
   scene: number | null;
+  /** The step whose effects the Effects panel shows, and the effect to open. Without one it shows the programmer. */
+  editing: { place: StepPlace; effect: number | null } | null;
   /** The timeline open in the Timeline panel. Empty shows the first one. */
   timeline: number | null;
   sound: SoundStatus;
@@ -28,7 +30,7 @@ interface AppState {
 }
 
 export const useApp = create<AppState>(() => ({
-  show: null, live: null, templates: [], controls: null, selection: [], scene: null, timeline: null, sound: { device: null, error: null },
+  show: null, live: null, templates: [], controls: null, selection: [], scene: null, editing: null, timeline: null, sound: { device: null, error: null },
   dj: { state: "off", message: "", advice: null, following: null, decks: [] }, planned: [], path: null, recovered: null, error: null,
 }));
 
@@ -55,6 +57,8 @@ function stillOpen(open: number | null, before: { id: number }[] | undefined, no
   return added?.id ?? (now.some((item) => item.id === open) ? open : null);
 }
 
+export const stepAt = (show: Snapshot, { scene, step }: StepPlace) => show.project.scenes.find((s) => s.id === scene)?.steps.find((s) => s.id === step);
+
 function receive(update: ShowUpdate) {
   const project = update.project ?? useApp.getState().show?.project;
   // Only before the first complete show, which is on its way.
@@ -65,7 +69,8 @@ function receive(update: ShowUpdate) {
     const before = old.show?.project;
     const scene = stillOpen(old.scene, before?.scenes, show.project.scenes);
     const timeline = stillOpen(old.timeline, before?.timelines, show.project.timelines);
-    return { show, scene, timeline, selection: old.selection.filter((id) => ids.has(id)) };
+    const editing = old.editing && stepAt(show, old.editing.place) ? old.editing : null;
+    return { show, scene, editing, timeline, selection: old.selection.filter((id) => ids.has(id)) };
   });
 }
 
@@ -115,7 +120,7 @@ export async function attempt(action: () => Promise<void>) {
 export const newProject = () => attempt(async () => {
   if (!(await mayDiscard())) return;
   await invoke("new_project");
-  set({ path: null, selection: [] });
+  set({ path: null, selection: [], editing: null });
 });
 
 export const openProject = () => attempt(async () => {
@@ -127,7 +132,7 @@ export const openProject = () => attempt(async () => {
 
 /** After a project or a backup was opened. */
 export async function showOpened(missing: string[]) {
-  set({ selection: [], ...(await invoke<ProjectStatus>("project_status")) });
+  set({ selection: [], editing: null, ...(await invoke<ProjectStatus>("project_status")) });
   if (missing.length) showError(`This audio is missing and will be silent: ${missing.join(", ")}`);
 }
 

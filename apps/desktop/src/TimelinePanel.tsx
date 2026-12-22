@@ -9,6 +9,7 @@ import { NumberField, TextField, TimeField } from "./fields";
 import { Menu } from "./Menu";
 import { SoundDialog } from "./SoundDialog";
 import { attempt, send, useApp } from "./store";
+import { beatLater, faster, findTempo, hearBeat, setTempo, tempoOf } from "./tempo";
 import {
   barAndBeat, beatMs, BEATS_PER_BAR, clock, type CurveName, endOf, fadeClip, lengthOf, moveClips, SCENE_DRAG, sceneLength, snap, ticks, trimClip,
 } from "./timeline";
@@ -209,7 +210,11 @@ function Editor({ timeline, project }: { timeline: Timeline; project: Project })
       const lane = timeline.lanes.find((l) => l.name === "Audio") ?? timeline.lanes.at(-1);
       if (!lane) return;
       const content: ClipContent = { type: "audio", media: media.id, volume: [] };
-      send({ type: "saveClips", timeline: id, clips: [{ id: 0, lane: lane.id, startMs: cursor, lengthMs: durationMs, offsetMs: 0, content }], media: [media] });
+      const clip: Clip = { id: 0, lane: lane.id, startMs: cursor, lengthMs: durationMs, offsetMs: 0, content };
+      // The first sound sets the tempo. Later ones must not move what is already in place.
+      const beat = timeline.clips.length ? null : await hearBeat(media.id).catch(() => null);
+      if (beat) setTempo(timeline, tempoOf(clip, beat));
+      send({ type: "saveClips", timeline: id, clips: [clip], media: [media] });
     } finally {
       setAdding(false);
     }
@@ -303,6 +308,10 @@ function Editor({ timeline, project }: { timeline: Timeline; project: Project })
           { label: "New", run: () => newTimeline(project.timelines.length) },
           { label: "Duplicate", run: () => send({ type: "duplicateTimeline", timeline: id, name: `${timeline.name} copy` }) },
           { label: "Add lane", run: () => send({ type: "saveLane", timeline: id, lane: { id: 0, name: `Lane ${lanes.length + 1}`, muted: false }, to: 0 }) },
+          { label: "Find the tempo from the sound", disabled: !timeline.clips.some((clip) => clip.content.type === "audio"), run: () => void findTempo(timeline, one) },
+          { label: "Half the tempo", run: () => setTempo(timeline, faster(timeline, 1 / 2)) },
+          { label: "Double the tempo", run: () => setTempo(timeline, faster(timeline, 2)) },
+          { label: "Start the bars one beat later", run: () => setTempo(timeline, beatLater(timeline)) },
           { label: "First beat at the playhead", run: () => change({ firstBeatMs: position() }) },
           { label: "Sound settings", run: () => setSoundOpen(true) },
           { label: "Delete timeline", danger: true, run: () => send({ type: "deleteTimeline", timeline: id }) },

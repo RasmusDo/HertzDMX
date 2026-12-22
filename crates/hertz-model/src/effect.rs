@@ -71,6 +71,9 @@ pub enum EffectKind {
         looped: bool,
         #[serde(default)]
         blend: Blend,
+        /// Replaces the phase and `loop`. Each light then plays the curve once when it is picked.
+        #[serde(default)]
+        random: Option<Random>,
     },
     Position {
         path: Path,
@@ -79,6 +82,15 @@ pub enum EffectKind {
         #[serde(default)]
         relative: bool,
     },
+}
+
+/// Picks other lights again and again, in an order that is hard to predict.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Random {
+    pub every: Time,
+    /// How many are picked together.
+    pub lights: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -202,7 +214,7 @@ pub fn effect_templates() -> Vec<EffectTemplate> {
             fade: Time::Beats(fade),
         },
     };
-    let curve = |name, points: &[(f32, f32)], line| EffectTemplate {
+    let dimmer = |name, points: &[(f32, f32)], line, beats, random| EffectTemplate {
         name,
         kind: EffectKind::Curve {
             curves: vec![Curve {
@@ -212,10 +224,21 @@ pub fn effect_templates() -> Vec<EffectTemplate> {
                     .map(|&(x, y)| CurvePoint { x, y, line })
                     .collect(),
             }],
-            duration: Time::Beats(2.0),
+            duration: Time::Beats(beats),
             looped: true,
             blend: Blend::Replace,
+            random,
         },
+    };
+    let curve = |name, points, line| dimmer(name, points, line, 2.0, None);
+    const PULSE: &[(f32, f32)] = &[(0.0, 1.0), (1.0, 0.0)];
+    let dying = Line::Bezier {
+        from: [0.2, 0.8],
+        to: [0.4, 1.0],
+    };
+    let often = Random {
+        every: Time::Beats(0.5),
+        lights: 1,
     };
     let position = |name, shape| EffectTemplate {
         name,
@@ -244,14 +267,8 @@ pub fn effect_templates() -> Vec<EffectTemplate> {
         ),
         curve("Ramp", &[(0.0, 0.0), (1.0, 1.0)], Line::Linear),
         curve("Sine", &[(0.0, 0.0), (0.5, 1.0), (1.0, 0.0)], Line::Smooth),
-        curve(
-            "Pulse",
-            &[(0.0, 1.0), (1.0, 0.0)],
-            Line::Bezier {
-                from: [0.2, 0.8],
-                to: [0.4, 1.0],
-            },
-        ),
+        curve("Pulse", PULSE, dying),
+        dimmer("Random pulse", PULSE, dying, 1.0, Some(often)),
         curve("On and off", &[(0.0, 1.0), (0.5, 0.0)], Line::Hold),
         curve("Chase", &[(0.0, 1.0), (0.25, 0.0)], Line::Hold),
         curve("Flicker", FLICKER, Line::Linear),

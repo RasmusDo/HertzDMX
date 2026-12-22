@@ -27,3 +27,15 @@ test("a light shows one card for everything it can do, in a fixed order", () => 
   expect(choiceAt(choices, middle(choices[1]!))).toBe(1);
   expect(choiceAt(choices, 1)).toBe(-1);
 });
+
+test("a movement that shares the channel of a position becomes a named choice", () => {
+  const moving = { attribute: "other2" as const, start: 128 / 255, end: 1 };
+  const mode: Mode = { name: "Laser", channels: [channel("pan", { label: "Horizontal movement", ranges: [
+    { from: 1, to: 127, level: { attribute: "pan", start: 0, end: 1 } },
+    { from: 128, to: 255, label: "Moving", level: moving, moves: true },
+  ] })] };
+  const [pan, movement] = controlsOf(mode);
+  expect(pan?.choices).toEqual([]);
+  expect(movement?.label).toBe("Horizontal movement");
+  expect(movement?.choices.map(({ from, to, label }) => [from, to, label])).toEqual([[0, 0, "Off"], [128, 255, "Moving"]]);
+});
