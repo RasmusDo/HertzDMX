@@ -8,6 +8,7 @@ import { DjDialog } from "./DjDialog";
 import { ErrorBar } from "./ErrorBar";
 import { forwardKeys, stopLearning } from "./keys";
 import { LaserSwitch } from "./LaserSwitch";
+import { MapControl } from "./MapControl";
 import { Menu } from "./Menu";
 import { OutputDialog } from "./OutputDialog";
 import { summarize } from "./outputs";
@@ -255,6 +256,7 @@ export function App() {
       <SaveBar />
       <StatusBar onOutputs={openOutputs} />
       <ContextMenu />
+      <MapControl />
       <RecoveryDialog />
       {backupsOpen && <BackupsDialog onClose={() => setBackupsOpen(false)} />}
       {layoutsOpen && <LayoutsDialog onClose={() => setLayoutsOpen(false)} />}

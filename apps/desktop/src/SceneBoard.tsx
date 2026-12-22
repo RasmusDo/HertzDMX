@@ -3,6 +3,7 @@ import { type CSSProperties, type DragEvent, useLayoutEffect, useMemo, useState 
 import { contentsOf, list, sceneLights } from "./contents";
 import { openContextMenu } from "./ContextMenu";
 import { folderHues } from "./folderHues";
+import { MappedTo, openMapMenu } from "./MapControl";
 import { NewScene } from "./NewScene";
 import { ScenePicture } from "./ScenePicture";
 import { type Drop, dropAt, dropClass, SceneArranger } from "./SceneArranger";
@@ -95,6 +96,7 @@ function Card({ scene, large, mark }: { scene: Scene; large: boolean; mark: stri
   const project = useApp((s) => s.show!.project);
   const lights = useMemo(() => sceneLights(project, scene), [scene, project]);
   const picked = useApp((s) => !large && s.scene === id);
+  const action = useMemo(() => ({ type: "scene", scene: id }) as const, [id]);
   const at = steps.findIndex((step) => step.id === run?.step) + 1;
   const many = steps.length > 1;
   const waiting = run?.phase === "waitForUser";
@@ -103,7 +105,7 @@ function Card({ scene, large, mark }: { scene: Scene; large: boolean; mark: stri
   const Icon = run ? Square : Play;
   return (
     <div data-scene={id} onPointerEnter={() => useApp.setState({ pointed: id })} onPointerLeave={() => useApp.setState({ pointed: null })} className={`scene-card${run ? " on" : ""}${picked ? " picked" : ""}${mark}`}
-      onContextMenu={(e) => (large ? e.preventDefault() : openContextMenu(e, sceneMenu(scene, !!run)))}>
+      onContextMenu={(e) => (large ? openMapMenu(e, { action, name }) : openContextMenu(e, sceneMenu(scene, !!run)))}>
       <button className="play" aria-pressed={!!run} aria-label={run ? `Stop ${name}` : `Start ${name}`} title={large ? undefined : `${name}\n${lights}\nDrag it to move it, or onto a timeline`} draggable={!large}
         onDragStart={(e) => { e.dataTransfer.setData(SCENE_DRAG, String(id)); e.dataTransfer.effectAllowed = "copyMove"; }}
         onClick={() => send(run ? { type: "stop", scene: id } : { type: "go", scene: id })}>
@@ -115,6 +117,7 @@ function Card({ scene, large, mark }: { scene: Scene; large: boolean; mark: stri
           {large && many && <small><span>{lights}</span></small>}
         </span>
         {run && <i style={{ width: `${run.progress * 100}%` }} />}
+        <MappedTo action={action} />
       </button>
       {large ? many && (
         <button className={waiting ? "side wait" : "side"} disabled={!run} aria-label={`Next step of ${name}`} onClick={() => send({ type: "next", scene: id })}><SkipForward size={20} /></button>

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { showError, useApp } from "./store";
+import type { Control } from "./types";
 
 /** These already have a job in the window itself. */
 const RESERVED = ["Escape", "Delete"];
@@ -13,12 +14,27 @@ const isLearning = () => {
   return learn?.type === "waiting" || learn?.type === "turnBack";
 };
 
-export const learn = (on: boolean) => void invoke("learn_control", { on }).catch(showError);
+let heard: ((control: Control) => void) | null = null;
+
+/** Waits for a key or a MIDI control and tells which one it was. null stops waiting. Only the last one that asked gets an answer. */
+export function learn(then: ((control: Control) => void) | null) {
+  if (!then && !heard && !isLearning()) return;
+  heard = then;
+  invoke("learn_control", { on: then !== null }).catch(showError);
+}
+
+useApp.subscribe(({ controls }, before) => {
+  const step = controls?.learn;
+  if (step?.type !== "learned" || controls === before.controls || !heard) return;
+  const then = heard;
+  learn(null);
+  then(step.control);
+});
 
 /** Returns true when there was something to stop. */
 export function stopLearning() {
   if (!isLearning()) return false;
-  learn(false);
+  learn(null);
   return true;
 }
 
@@ -31,7 +47,7 @@ export function forwardKeys() {
     if (event.key === "Meta") release();
     const target = event.target as HTMLElement;
     const typing = target.matches("input:not([type=range]), select, textarea");
-    if (!mayPress(event, typing, document.querySelector("dialog[open]") !== null)) return;
+    if (!mayPress(event, typing, document.querySelector("dialog[open]:not(.map-control)") !== null)) return;
     // A mapped or learned key must not also press the focused button or scroll the page.
     const mapped = useApp.getState().show?.project.controls.mappings.some((m) => m.control.type === "key" && m.control.code === event.code);
     if (mapped || isLearning()) event.preventDefault();

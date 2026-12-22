@@ -1,11 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Plus, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { openContextMenu } from "./ContextMenu";
 import { learn } from "./keys";
 import { actionFrom, actionValue, addLayer, addMapping, changeMapping, describe, removeLayer, removeMapping, shape, words } from "./mappings";
 import { send, showError, useApp } from "./store";
-import type { Attribute, ControlMap, Mapping } from "./types";
+import { nameOf } from "./touchActions";
+import type { Attribute, Control, ControlMap, Mapping } from "./types";
 
 const save = (controls: ControlMap) => send({ type: "setControls", controls });
 
@@ -38,6 +39,17 @@ function Level({ label, value, onChange }: { label: string; value: number; onCha
   );
 }
 
+/** Only for a button that works something with a state. */
+export function ButtonModeSelect({ mapping: { control, action, button }, onChange }: { mapping: Mapping; onChange: (button: Mapping["button"]) => void }) {
+  if ((control.type === "midi" && control.kind.type !== "button") || shape(action) === "trigger") return null;
+  return (
+    <select aria-label="Button" value={button} onChange={(e) => onChange(e.target.value as Mapping["button"])}>
+      <option value="toggle">Press on, press off</option>
+      <option value="hold">On while held</option>
+    </select>
+  );
+}
+
 function Row({ map, mapping }: { map: ControlMap; mapping: Mapping }) {
   const project = useApp((s) => s.show!.project);
   const selection = useApp((s) => s.selection);
@@ -50,9 +62,7 @@ function Row({ map, mapping }: { map: ControlMap; mapping: Mapping }) {
   ))].filter((a) => a !== "unused");
   if (action.type === "level" && !attributes.includes(action.attribute)) attributes.push(action.attribute);
 
-  const isButton = control.type === "key" || control.kind.type === "button";
   const hasLevel = shape(action) === "level";
-  const isSwitch = shape(action) === "switch";
   const value = actionValue(action);
   const names = targets.map((id) => project.fixtures.find((f) => f.id === id)?.name ?? "a removed light").join(", ");
 
@@ -97,7 +107,7 @@ function Row({ map, mapping }: { map: ControlMap; mapping: Mapping }) {
             </optgroup>
           )}
           {(action.type === "preset" || action.type === "groupMaster" || ("master" in action && action.master !== 0)) && (
-            <option value={value}>{words(action.type)}</option>
+            <option value={value}>{"preset" in action || action.type === "groupMaster" ? `${words(action.type)} ${nameOf(action, project)}` : nameOf(action, project)}</option>
           )}
         </select>
         {action.type === "level" && (
@@ -117,12 +127,7 @@ function Row({ map, mapping }: { map: ControlMap; mapping: Mapping }) {
         </select>
       </td>
       <td>
-        {isButton && (hasLevel || isSwitch) && (
-          <select aria-label="Button" value={mapping.button} onChange={(e) => change({ button: e.target.value as Mapping["button"] })}>
-            <option value="toggle">Press on, press off</option>
-            <option value="hold">On while held</option>
-          </select>
-        )}
+        <ButtonModeSelect mapping={mapping} onChange={(button) => change({ button })} />
         {hasLevel && (
           <>
             <Level label="Lowest level" value={mapping.low} onChange={(low) => change({ low })} />
@@ -161,23 +166,17 @@ export function ControlMapping() {
   const map = useApp((s) => s.show?.project.controls);
   const status = useApp((s) => s.controls);
   const [ports, choosePort] = usePorts();
-  const waiting = useRef(false);
   const step = status?.learn;
 
   // A learned control becomes a mapping right away. The action is chosen in its row.
-  useEffect(() => {
-    if (step?.type !== "learned" || !waiting.current || !map) return;
-    waiting.current = false;
-    save(addMapping(map, step.control));
-    learn(false);
-  }, [step, map]);
+  const add = (control: Control) => save(addMapping(useApp.getState().show!.project.controls, control));
 
   if (!map) return null;
   const learning = step?.type === "waiting" || step?.type === "turnBack";
   return (
     <div className="panel controls">
       <div className="bar">
-        <button className="primary" onClick={(e) => { e.currentTarget.blur(); waiting.current = !learning; learn(!learning); }}>
+        <button className="primary" onClick={(e) => { e.currentTarget.blur(); learn(learning ? null : add); }}>
           {learning ? "Cancel" : "Add mapping"}
         </button>
         <span className="hint" role="status">

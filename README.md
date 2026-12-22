@@ -11,6 +11,7 @@ What works today:
 - Touch pages of your own: start from a ready-made page, then drag scenes, faders and the stage view where you want them
 - Scenes in folders, sorted by dragging
 - The stage view in a window of its own, for a second screen
+- Keys and MIDI buttons and faders for anything on a Touch page: right-click it, then press the key or move the fader
 - Arrange lights on a stage view that draws each kind of light, with its live color and where it points.
 - Scenes with steps, linked presets, effects, masters and tap tempo.
 - Follow the beat of a DJ on CDJs or an XDJ-AZ over PRO DJ LINK.

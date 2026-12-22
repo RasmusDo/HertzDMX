@@ -3,6 +3,9 @@ import { placeOf, speedAt } from "./speedFader";
 import { send } from "./store";
 import type { Command } from "./types";
 
+/** Not the press that opens the menu, which on a Mac can also be a click with Ctrl. */
+export const isMainButton = (event: PointerEvent) => event.button === 0 && !event.ctrlKey;
+
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 
 /** Moves by as much as the finger moves, so that a touch alone never makes the light jump. */
@@ -38,11 +41,11 @@ export function Fader({ label, value, speed, flash, disabled, onChange }: {
       <span title={label}>{label}</span>
       <div role="slider" tabIndex={disabled ? -1 : 0} aria-disabled={disabled} aria-label={label} aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(place * 100)} aria-valuetext={text}
         style={{ "--place": place } as CSSProperties} onKeyDown={disabled ? undefined : key}
-        onPointerDown={(e) => { if (disabled) return; e.currentTarget.setPointerCapture(e.pointerId); start.current = { y: e.clientY, place }; setDragged(place); }}
+        onPointerDown={(e) => { if (disabled || !isMainButton(e)) return; e.currentTarget.setPointerCapture(e.pointerId); start.current = { y: e.clientY, place }; setDragged(place); }}
         onPointerMove={move} onLostPointerCapture={() => setDragged(null)}><i /></div>
       <output>{disabled ? "" : text}</output>
       {flash ? (
-        <button aria-pressed={flash.held} title="Full while you hold it" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); letGo.current = flash.off; send(flash.on); }}
+        <button aria-pressed={flash.held} title="Full while you hold it" onPointerDown={(e) => { if (!isMainButton(e)) return; e.currentTarget.setPointerCapture(e.pointerId); letGo.current = flash.off; send(flash.on); }}
           onLostPointerCapture={() => { letGo.current = null; send(flash.off); }}>Flash</button>
       ) : speed && <button title="Normal speed" onClick={() => onChange(1)}>1x</button>}
     </div>

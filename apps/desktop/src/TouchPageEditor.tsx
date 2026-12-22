@@ -1,7 +1,10 @@
-import { Trash2 } from "lucide-react";
+import { Keyboard, Trash2 } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
+import { type ContextItem, openContextMenu } from "./ContextMenu";
 import { TextField } from "./fields";
-import { shape, words } from "./mappings";
+import { LightsOfAction } from "./LightsOfAction";
+import { called, controlsFor, shape, words } from "./mappings";
+import { askForControl, mapItems, mayMap } from "./MapControl";
 import { send, showError, useApp } from "./store";
 import { isFader, levelsOf, lightsOf, nameOf } from "./touchActions";
 import { COLUMNS, moved, reshaped, resized, ROWS } from "./touchLayout";
@@ -102,6 +105,7 @@ export function TouchPageEditor({ page }: { page: TouchPage }) {
           <div key={i.id} className={i.id === picked ? "touch-item picked" : "touch-item"} style={placeOf(i)} tabIndex={0} role="group"
             aria-label={`${i.label || (i.content.type === "control" ? nameOf(i.content.action, useApp.getState().show!.project) : i.content.type)}. Arrow keys move it, and with Shift change its size.`}
             onFocus={() => setPicked(i.id)} onKeyDown={(e) => key(e, i)}
+            onContextMenu={(e) => { setPicked(i.id); openContextMenu(e, [...menuOf(i), { label: "Remove from the page", danger: true, run: () => remove(i.id) }]); }}
             onPointerDown={(e) => down(e, i.id, false)} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setDraft(null); }}>
             <div inert><TouchContent item={i} /></div>
             {i.id === picked && <b title="Drag to change the size" onPointerDown={(e) => down(e, i.id, true)} onPointerMove={(e) => { e.stopPropagation(); move(e); }} onPointerUp={(e) => { e.stopPropagation(); up(e); }} />}
@@ -114,6 +118,12 @@ export function TouchPageEditor({ page }: { page: TouchPage }) {
       </aside>
     </div>
   );
+}
+
+function menuOf({ content, label }: TouchItem): ContextItem[] {
+  if (content.type !== "control") return [];
+  const items = mapItems({ action: content.action, button: content.button, name: label || nameOf(content.action, useApp.getState().show!.project) });
+  return items.length ? [...items, null] : [];
 }
 
 /** The page itself: its name, and the way to get rid of it. */
@@ -165,7 +175,7 @@ function Settings({ item, others, onChange, onRemove, onClose }: { item: TouchIt
           </select>
         </label>
       )}
-      {(action?.type === "level" || action?.type === "preset") && <Lights action={action} onChange={set} />}
+      {(action?.type === "level" || action?.type === "preset") && <LightsOfAction action={action} onChange={set} />}
       {action && shape(action) === "switch" && content.type === "control" && (
         <label>Button
           <select value={content.button} onChange={(e) => onChange({ content: { ...content, button: e.target.value as "toggle" } })}>
@@ -174,32 +184,13 @@ function Settings({ item, others, onChange, onRemove, onClose }: { item: TouchIt
           </select>
         </label>
       )}
+      {action && content.type === "control" && mayMap(action, project) && (
+        <button onClick={() => askForControl({ action, button: content.button, name: label || nameOf(action, project) })}>
+          <Keyboard size={13} /> {controlsFor(project.controls, action).map((m) => called(m.control)).join(", ") || "Map to a key or MIDI"}
+        </button>
+      )}
       <button onClick={onRemove}><Trash2 size={13} /> Remove</button>
       <p className="hint">Drag it to move it, and its corner to change the size. Items may overlap: the one you dragged last is on top.</p>
     </>
-  );
-}
-
-function Lights({ action, onChange }: { action: Action & { type: "level" | "preset" }; onChange: (action: Action) => void }) {
-  const selection = useApp((s) => s.selection);
-  const groups = useApp((s) => s.show!.project.groups);
-  const kind = useApp((s) => (action.type === "preset" ? s.show!.project.presets.find((p) => p.id === action.preset)?.kind.type : "values"));
-  if (kind !== "values") return null;
-  const count = action.fixtures.length;
-  const value = action.groups.length === 1 && !count ? `group ${action.groups[0]}` : count || action.groups.length ? "own" : "selected";
-  return (
-    <label>For
-      <select value={value} onChange={(e) => {
-        const [what, id] = e.target.value.split(" ");
-        if (what === "group") onChange({ ...action, fixtures: [], groups: [Number(id)] });
-        else if (what === "selected") onChange({ ...action, fixtures: [], groups: [] });
-        else if (what === "now") onChange({ ...action, fixtures: selection, groups: [] });
-      }}>
-        {action.type === "preset" && <option value="selected">Lights selected when it is pressed</option>}
-        {value === "own" && <option value="own">{count === 1 ? "1 light" : `${count} lights`}</option>}
-        {groups.map((g) => <option key={g.id} value={`group ${g.id}`}>Group {g.name}</option>)}
-        <option value="now" disabled={!selection.length}>The {selection.length} lights selected now</option>
-      </select>
-    </label>
   );
 }
