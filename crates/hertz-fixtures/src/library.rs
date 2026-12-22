@@ -1,6 +1,6 @@
 //! Finds fixtures and keeps the ones that the user imported or made.
 
-use crate::{archive::Archive, builtin, ofl};
+use crate::{archive::Archive, builtin, gdtf, ofl};
 use hertz_model::{FixtureProfile, Source};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,7 +19,7 @@ pub enum LibraryError {
     Io(String, std::io::Error),
     #[error("\"{0}\" could not be imported: {1}.")]
     Import(String, String),
-    #[error("Hertz can import .json and .zip fixture files.")]
+    #[error("Hertz can import .gdtf, .json and .zip fixture files.")]
     UnknownType,
     #[error("That fixture is not in the library.")]
     Missing,
@@ -191,6 +191,7 @@ impl Library {
         };
         match extension.map(str::to_lowercase).as_deref() {
             Some("json") => add(name, read_json(&read_file(path)?)),
+            Some("gdtf") => add(name, gdtf::read(Cursor::new(read_file(path)?))),
             Some("zip") => {
                 let mut archive = Archive::open(Cursor::new(read_file(path)?)).map_err(refuse)?;
                 let bundle = read_bundle(&mut archive).map_err(refuse)?;
@@ -546,7 +547,7 @@ fn own_file(id: &str) -> String {
     format!("{name}.json")
 }
 
-fn slug(text: &str) -> String {
+pub(crate) fn slug(text: &str) -> String {
     let words = SearchText::new(text).words.join("-");
     let short: String = words.chars().take(60).collect();
     if short.is_empty() {
@@ -695,6 +696,28 @@ mod tests {
         assert_eq!(library.problems.len(), 1);
         assert!(library.problems[0].contains("broken.json"));
         assert!(library.get("custom/generic-rgb").is_ok());
+    }
+
+    #[test]
+    fn gdtf_files_can_be_imported() {
+        let (folder, mut library) = library();
+        let path = folder.path().join("Acme@Spot.GDTF");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("description.xml", options).unwrap();
+        let xml = r#"<GDTF><FixtureType Name="Spot" Manufacturer="Acme" FixtureTypeID="AB-1"><DMXModes>
+            <DMXMode Name="Basic"><DMXChannels><DMXChannel Offset="1" Geometry="Body">
+            <LogicalChannel Attribute="Dimmer"><ChannelFunction Attribute="Dimmer"/></LogicalChannel>
+            </DMXChannel></DMXChannels></DMXMode></DMXModes></FixtureType></GDTF>"#;
+        zip.write_all(xml.as_bytes()).unwrap();
+        zip.finish().unwrap();
+
+        let added = library.import(&path).unwrap().added;
+        assert_eq!(added[0].id, "gdtf/ab-1");
+        let library = Library::open(folder.path().join("fixtures"));
+        assert_eq!(library.search("acme spot", 5)[0].id, "gdtf/ab-1");
+        let profile = library.get("gdtf/ab-1").unwrap();
+        assert_eq!(profile.modes[0].channels[0].attribute, Attribute::Dimmer);
     }
 
     #[test]

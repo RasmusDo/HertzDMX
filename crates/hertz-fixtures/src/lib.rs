@@ -3,6 +3,7 @@
 mod archive;
 mod builtin;
 mod draft;
+mod gdtf;
 mod library;
 mod ofl;
 
