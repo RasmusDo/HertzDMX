@@ -7,6 +7,7 @@ mod media;
 mod output;
 mod profile;
 mod shared;
+mod timeline;
 
 pub use control::*;
 pub use effect::*;
@@ -18,13 +19,14 @@ pub use profile::*;
 use serde::{Deserialize, Serialize};
 pub use shared::Shared;
 use std::collections::{BTreeMap, BTreeSet};
+pub use timeline::*;
 
 pub const UNIVERSE_SIZE: u16 = 512;
 pub const MAX_UNIVERSE: u16 = 256;
 /// Raise this in every build that saves something new, even when old projects still open. An older
 /// Hertz would otherwise open the project, drop what it does not know and lose it on the next save.
 /// Each new version needs an upgrade step in `hertz-project`.
-pub const PROJECT_VERSION: u32 = 2;
+pub const PROJECT_VERSION: u32 = 3;
 
 pub type FixtureId = u32;
 pub type Universe = [u8; UNIVERSE_SIZE as usize];
@@ -96,6 +98,8 @@ pub struct Project {
     pub scenes: Vec<Shared<Scene>>,
     #[serde(default)]
     pub masters: Vec<Master>,
+    #[serde(default)]
+    pub timelines: Vec<Shared<Timeline>>,
     /// How long presets take to appear when used live.
     #[serde(default)]
     pub preset_fade: Time,
@@ -115,6 +119,7 @@ impl Default for Project {
             presets: Vec::new(),
             scenes: Vec::new(),
             masters: Vec::new(),
+            timelines: Vec::new(),
             preset_fade: Time::default(),
             media: Vec::new(),
         }
@@ -137,6 +142,8 @@ pub enum ModelError {
     NestedPreset(String),
     #[error("The fixture profile \"{0}\" is not valid.")]
     BadProfile(String),
+    #[error("The timeline \"{0}\" is not valid.")]
+    BadTimeline(String),
     #[error("The audio file \"{0}\" is in the project twice.")]
     DuplicateMedia(String),
     #[error(transparent)]
@@ -186,6 +193,12 @@ impl Project {
         unique("masters", self.masters.iter().map(|m| m.id))?;
         for scene in &self.scenes {
             unique("steps", scene.steps.iter().map(|s| s.id))?;
+        }
+        unique("timelines", self.timelines.iter().map(|t| t.id))?;
+        for timeline in &self.timelines {
+            if !timeline.is_valid() {
+                return Err(ModelError::BadTimeline(timeline.settings.name.clone()));
+            }
         }
         let mut media = BTreeSet::new();
         for file in &self.media {

@@ -1,8 +1,13 @@
 import type { Command } from "./types";
 
-/** True when `next` makes `previous` pointless, as with two positions of the same fader. */
+/** True when `next` makes `previous` pointless, as with two positions of the same fader or playhead. */
 export function replaces(next: Command, previous: Command): boolean {
   if (next.type === "setGrandMaster") return previous.type === "setGrandMaster";
+  if (next.type === "seekTimeline") return previous.type === "seekTimeline" && previous.timeline === next.timeline;
+  if (next.type === "saveEffect") {
+    return previous.type === "saveEffect" && next.effect.id !== 0 && next.effect.id === previous.effect.id
+      && next.gesture !== undefined && next.gesture === previous.gesture;
+  }
   return (
     next.type === "setValues" &&
     previous.type === "setValues" &&

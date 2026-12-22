@@ -1,6 +1,7 @@
 import { Fragment, type MouseEvent, useState } from "react";
 import { byFolder, FolderButton, useClosed } from "./fields";
 import { openContextMenu } from "./ContextMenu";
+import { hueOf } from "./lightColor";
 import { lightMenu } from "./lightMenu";
 import { select, useApp } from "./store";
 import type { Fixture } from "./types";
@@ -83,7 +84,7 @@ export function PatchList() {
                   <tr key={f.id} className={selection.includes(f.id) ? "selected" : ""} onClick={(e) => choose(e, f.id)}
                     onContextMenu={(e) => openContextMenu(e, lightMenu(f.id))}>
                     <td>{f.id}</td>
-                    <td><button aria-pressed={selection.includes(f.id)}>{f.name}</button></td>
+                    <td><button aria-pressed={selection.includes(f.id)}><i className="light-color" style={{ "--hue": hueOf(f.id) } as React.CSSProperties} />{f.name}</button></td>
                     <td className={conflict ? "conflict" : ""} title={conflict ? "Shares channels with another fixture" : undefined}>
                       {f.universe}.{pad(f.address)}{channels > 1 && ` to ${pad(f.address + channels - 1)}`}
                     </td>

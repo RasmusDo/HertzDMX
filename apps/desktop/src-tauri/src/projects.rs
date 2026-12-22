@@ -3,7 +3,7 @@
 use hertz_control::Controls;
 use hertz_engine::{Engine, Snapshot};
 use hertz_model::Project;
-use hertz_project::{Backup, Backups, Opened, ProjectError};
+use hertz_project::{Backup, Backups, MediaStore, Opened, ProjectError};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -58,6 +58,11 @@ impl Projects {
 
     fn files(&self) -> MutexGuard<'_, Files> {
         self.files.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The sound files of every project on this computer.
+    pub fn media(&self) -> MediaStore {
+        self.files().backups.media().clone()
     }
 
     fn status(&self) -> ProjectStatus {

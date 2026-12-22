@@ -384,6 +384,7 @@ impl State {
 
     pub fn delete_scene(&mut self, id: SceneId) {
         self.project.scenes.retain(|s| s.id != id);
+        self.forget_scene_clips(id);
         self.project.controls.forget_scene(id);
     }
 
@@ -448,6 +449,7 @@ impl State {
 
     pub fn delete_step(&mut self, scene: SceneId, step: StepId) -> Result<(), String> {
         self.scene_mut(scene)?.steps.retain(|s| s.id != step);
+        self.forget_step_timing(scene, step);
         Ok(())
     }
 
@@ -467,7 +469,11 @@ impl State {
 }
 
 /// 0 becomes the next free number. Any other number must already exist.
-fn number(id: u32, mut used: impl Iterator<Item = u32>, what: &str) -> Result<u32, String> {
+pub(crate) fn number(
+    id: u32,
+    mut used: impl Iterator<Item = u32>,
+    what: &str,
+) -> Result<u32, String> {
     if id == 0 {
         Ok(next_id(used))
     } else if used.any(|other| other == id) {
@@ -477,7 +483,7 @@ fn number(id: u32, mut used: impl Iterator<Item = u32>, what: &str) -> Result<u3
     }
 }
 
-fn upsert<T>(items: &mut Vec<T>, item: T, id: impl Fn(&T) -> u32) {
+pub(crate) fn upsert<T>(items: &mut Vec<T>, item: T, id: impl Fn(&T) -> u32) {
     match items.iter_mut().find(|other| id(other) == id(&item)) {
         Some(old) => *old = item,
         None => items.push(item),

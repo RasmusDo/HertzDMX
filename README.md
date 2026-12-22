@@ -8,6 +8,7 @@ What works today:
 - Control lights with faders, a color picker and a pan/tilt pad, with undo and redo.
 - Arrange lights on a stage view that shows their live color.
 - Scenes with steps, linked presets, effects, masters and tap tempo.
+- Timelines that hold scenes and sound, with the lights in step with what comes out of the speakers.
 - Send up to 256 universes over Art-Net and sACN, 40 times a second, with a status for every output.
 - Save and open `.hertz` project files. Each one holds everything the show needs, so a show made on Windows opens on
   macOS.
@@ -17,7 +18,8 @@ What works today:
 
 You need [Node.js](https://nodejs.org) 22 or newer, [Rust](https://rustup.rs) and the
 [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system. On Windows that is the
-Microsoft C++ Build Tools, on macOS the Xcode Command Line Tools.
+Microsoft C++ Build Tools, on macOS the Xcode Command Line Tools. Building on Linux also needs the ALSA development
+files, `libasound2-dev` on Debian and Ubuntu.
 
 ```
 cd apps/desktop
@@ -68,6 +70,7 @@ save it.
 | `crates/hertz-model` | Shared types: fixtures, patch, presets, scenes, effects, project |
 | `crates/hertz-fixtures` | Fixture library, imports and GDTF Share |
 | `crates/hertz-engine` | Owns the show, plays scenes and effects and renders DMX on its own thread |
+| `crates/hertz-audio` | Plays the sound of timelines and draws waveforms |
 | `crates/hertz-output` | Art-Net and sACN |
 | `crates/hertz-control` | MIDI controllers and keyboard: learning, mappings, layers and controller lights |
 | `crates/hertz-project` | Saves, opens and upgrades `.hertz` files, and keeps backups |
