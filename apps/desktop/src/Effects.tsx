@@ -207,8 +207,10 @@ function Panel({ step }: { step?: StepPlace }) {
       <section className="starts">
         <h3>2. Give them an effect{!lights.length && <span className="hint">Select lights on the stage first</span>}{lasers && lasersOff && <span className="hint">Lasers are off, so they do not show this yet</span>}</h3>
         <div className="bar">
-          {STARTS.map((start) => <button key={start.name} disabled={!canStart(start)} onClick={() => add(start.kind, start.pattern)}>{start.name}</button>)}
-          <button aria-expanded={gallery} aria-pressed={gallery} onClick={() => setGallery(!gallery)}>More</button>
+          <div className="joined">
+            {STARTS.map((start) => <button key={start.name} disabled={!canStart(start)} onClick={() => add(start.kind, start.pattern)}>{start.name}</button>)}
+            <button aria-expanded={gallery} aria-pressed={gallery} onClick={() => setGallery(!gallery)}>More</button>
+          </div>
         </div>
       </section>
       {gallery ? <Gallery lights={lights} onAdd={add} /> : (
@@ -217,7 +219,7 @@ function Panel({ step }: { step?: StepPlace }) {
             <div className="bar">
               <h3>Timeline in beats</h3>
               <span className="space" />
-              {tracks.length > 0 && <><span className="hint">All of it</span><button title="Takes twice as long" onClick={() => speed(2)}>Half speed</button><button title="Takes half as long" onClick={() => speed(0.5)}>Double speed</button></>}
+              {tracks.length > 0 && <><span className="hint">All of it</span><div className="joined"><button title="Takes twice as long" onClick={() => speed(2)}>Half speed</button><button title="Takes half as long" onClick={() => speed(0.5)}>Double speed</button></div></>}
             </div>
             {tracks.length > 0 && (
               <div className="beat-tracks">

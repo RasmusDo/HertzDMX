@@ -1,5 +1,6 @@
 import { PictureInPicture2 } from "lucide-react";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { shownAccent } from "./accent";
 import { choiceAt, controlsOf } from "./attributes";
 import { arrange, ARRANGEMENTS, leftHalf, type Pick, pick, PICKS } from "./arrange";
 import { contentsOf, nameLights } from "./contents";
@@ -74,12 +75,13 @@ function Selecting() {
       <h3>{building && "1. "}Select lights</h3>
       <button onClick={selectAll}>All</button>
       <Groups />
-      <hr />
-      <button title="Keeps every second of the selected lights" onClick={narrow("odd")}>Every 2nd</button>
-      <button title="Keeps every third of the selected lights" onClick={narrow("third")}>Every 3rd</button>
-      <button title="Keeps the selected lights on the left side" onClick={() => select(leftHalf(picking().lights))}>Left half</button>
-      <button title="Selects the lights that are not selected now" onClick={() => { const { selection, all } = picking(); select(pick(selection, all, "invert")); }}>Swap</button>
-      <button onClick={() => select([])}>None</button>
+      <div className="joined">
+        <button title="Keeps every second of the selected lights" onClick={narrow("odd")}>Every 2nd</button>
+        <button title="Keeps every third of the selected lights" onClick={narrow("third")}>Every 3rd</button>
+        <button title="Keeps the selected lights on the left side" onClick={() => select(leftHalf(picking().lights))}>Left half</button>
+        <button title="Selects the lights that are not selected now" onClick={() => { const { selection, all } = picking(); select(pick(selection, all, "invert")); }}>Swap</button>
+        <button onClick={() => select([])}>None</button>
+      </div>
       <Menu label="Order" title="In which order the lights are selected" items={PICKS.filter(([how]) => how === "reverse" || how === "shuffle").map(([how, label]) => ({ label, run: narrow(how) }))} />
     </div>
   );
@@ -103,8 +105,10 @@ function TouchSelecting() {
   const none = useApp((s) => !s.selection.length);
   return (
     <>
-      <button onClick={selectAll}>All</button>
-      <Menu up label="Select" disabled={none} items={PICKS.map(([how, label]) => ({ label, run: () => { const { selection, all } = picking(); select(pick(selection, all, how)); } }))} />
+      <div className="joined">
+        <button onClick={selectAll}>All</button>
+        <Menu up label="Select" disabled={none} items={PICKS.map(([how, label]) => ({ label, run: () => { const { selection, all } = picking(); select(pick(selection, all, how)); } }))} />
+      </div>
       <Groups touch />
     </>
   );
@@ -138,10 +142,11 @@ export function StageView({ touch = false }: { touch?: boolean }) {
       const { scale, x: left, y: top } = view.current;
 
       const now = performance.now();
+      const accent = shownAccent();
       const states = new Map(live?.fixtures.map((f) => [f.id, f]));
       const flashes = live?.fixtures.map((f) => (flash(f.strobe, now) ? 1 : 0)).join("");
       // Nothing is drawn again until something changes. A drag changes in place, so it always counts.
-      const state = [show?.project, live, selection, order, pointed, width, height, ratio, scale, left, top, flashes, drag.current ? now : 0];
+      const state = [show?.project, live, selection, order, pointed, accent, width, height, ratio, scale, left, top, flashes, drag.current ? now : 0];
       if (state.every((part, i) => part === drawn[i])) return;
       drawn = state;
 
@@ -152,7 +157,7 @@ export function StageView({ touch = false }: { touch?: boolean }) {
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       context.clearRect(0, 0, width, height);
 
-      context.fillStyle = "#2b2f36";
+      context.fillStyle = "#24282b";
       for (let x = ((left % scale) + scale) % scale; x < width; x += scale) context.fillRect(Math.round(x), 0, 1, height);
       for (let y = ((top % scale) + scale) % scale; y < height; y += scale) context.fillRect(0, Math.round(y), width, 1);
 
@@ -176,7 +181,7 @@ export function StageView({ touch = false }: { touch?: boolean }) {
       }).filter(({ x, y }) => x > -scale * 3 && y > -scale * 3 && x < width + scale * 3 && y < height + scale * 3);
 
       for (const { symbol, look, x, y } of lights) drawBeam(context, symbol, look, x, y, scale);
-      for (const { symbol, look, selected, x, y } of lights) drawBody(context, symbol, look, selected, x, y, scale);
+      for (const { symbol, look, selected, x, y } of lights) drawBody(context, symbol, look, selected ? accent : null, x, y, scale);
 
       context.textAlign = "center";
       context.font = `${scale < 60 ? 11 : 12}px system-ui, sans-serif`;
@@ -224,10 +229,11 @@ export function StageView({ touch = false }: { touch?: boolean }) {
 
       if (drag.current?.kind === "box") {
         const { startX, startY, x, y } = drag.current;
-        context.fillStyle = "rgb(106 168 255 / 0.18)";
-        context.strokeStyle = "#6aa8ff";
+        context.fillStyle = context.strokeStyle = accent;
         context.lineWidth = 1;
+        context.globalAlpha = 0.18;
         context.fillRect(startX, startY, x - startX, y - startY);
+        context.globalAlpha = 1;
         context.strokeRect(startX, startY, x - startX, y - startY);
       }
     };
@@ -336,9 +342,12 @@ export function StageView({ touch = false }: { touch?: boolean }) {
           onPointerCancel={() => { drag.current = null; }} onContextMenu={(e) => e.preventDefault()} />
         {empty && <p className="hint">Lights you add appear here.</p>}
         <div className="stage-tools" ref={tools}>
-          {touch ? <TouchSelecting /> : <Arranging />}
-          <button title="Zooms so that every light is in view" onClick={reset}>Fit</button>
-          {!isStageWindow && <button title="Opens the stage view in its own window, for example for a second screen" onClick={openStageWindow}><PictureInPicture2 size={13} /> Own window</button>}
+          {touch && <TouchSelecting />}
+          <div className="joined">
+            {!touch && <Arranging />}
+            <button title="Zooms so that every light is in view" onClick={reset}>Fit</button>
+            {!isStageWindow && <button title="Opens the stage view in its own window, for example for a second screen" onClick={openStageWindow}><PictureInPicture2 size={13} /> Own window</button>}
+          </div>
           {!touch && <Selected />}
         </div>
       </div>

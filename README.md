@@ -21,6 +21,7 @@ What works today:
 - Send up to 256 universes over Art-Net and sACN, 40 times a second, with a status for every output.
 - Save and open `.hertz` project files. Each one holds everything the show needs, so a show made on Windows opens on
   macOS.
+- A dark look with an accent color you choose under **File > Accent color**. It starts out green.
 - Automatic backups. After a crash, Hertz offers the changes that were not saved, up to the last 10 seconds.
 
 ## Run it
