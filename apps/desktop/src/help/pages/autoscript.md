@@ -7,7 +7,7 @@ Autoscript makes groups, presets, scenes and effects from your lights and where 
 3. Choose **Color schemes**, or make one with **Own colors**.
 4. Choose how wild the looks may be: **Calm**, **Groove**, **Peak** or **Strobe**.
 5. Press a look in the list to see it on the small stage. Nothing reaches your lights or your show yet. **Another one** gives other
-   patterns.
+   patterns, and the same number always gives the same ones.
 6. Press **Add to the show**. One undo takes everything away again.
 
 What you get are ordinary scenes and presets that you can change. For lights that move, all looks use the position presets
@@ -27,3 +27,5 @@ Lasers and smoke machines are left out. A light with several pixels gets one col
 
 If the looks change on the wrong beat, press **One beat later**. If they are twice as fast or slow as the music, use **½** or
 **×2**.
+
+With **Looks in the show**, Hertz places the looks you added before, with your changes. It finds them by their names.
