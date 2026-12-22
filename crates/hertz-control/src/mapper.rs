@@ -327,7 +327,12 @@ impl Mapper {
                 hold_values(action, self.next_number, mapping.high, stage)
             }
             (ActionShape::Switch, Some(level)) => {
-                self.set(action, f32::from(hold || level < 0.5), now, stage)
+                let mut command = self.set(action, f32::from(hold || level < 0.5), now, stage);
+                if let Some(Command::Go { on_top, .. }) = &mut command {
+                    // What was running comes back when the button is let go.
+                    *on_top = hold;
+                }
+                command
             }
             (ActionShape::Level, Some(level)) if hold => {
                 // With two buttons on the same level, the second one must not remember what the
@@ -572,6 +577,7 @@ impl Mapper {
             Action::Scene { scene } if on => Command::Go {
                 scene: *scene,
                 step: None,
+                on_top: false,
             },
             Action::Scene { scene } => Command::Stop { scene: *scene },
             Action::PauseScene { scene } if on => Command::Pause { scene: *scene },
@@ -579,6 +585,7 @@ impl Mapper {
             Action::PauseScene { scene } => Command::Go {
                 scene: *scene,
                 step: None,
+                on_top: false,
             },
             Action::SceneLevel { scene } => Command::SetSceneLevel {
                 scene: *scene,
@@ -1312,6 +1319,9 @@ mod tests {
             });
             self.apply(Command::CreateScene {
                 name: "Full".into(),
+                folder: String::new(),
+                attributes: BTreeSet::new(),
+                start: false,
             });
             self.apply(Command::ClearProgrammer);
         }

@@ -1,6 +1,6 @@
 //! Effects: animations that run on top of fixed values.
 
-use crate::{Attribute, FixtureId, GroupId, MasterId, Time};
+use crate::{Attribute, FixtureId, GroupId, MasterId, Pattern, Time};
 use serde::{Deserialize, Serialize};
 
 pub type EffectId = u32;
@@ -19,6 +19,8 @@ pub struct Effect {
     pub groups: Vec<GroupId>,
     #[serde(default)]
     pub phase: Phase,
+    #[serde(default)]
+    pub pattern: Pattern,
     /// Falls back to the scene's master, then to the main one.
     #[serde(default)]
     pub beat_master: Option<MasterId>,
@@ -41,12 +43,12 @@ pub struct Palette {
     pub colours: Vec<[f32; 3]>,
 }
 
-/// How far each fixture runs behind the first, in degrees of one cycle.
+/// How far each step of the pattern runs behind the first, in degrees of one cycle.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Phase {
     pub start: f32,
-    /// Divided over the fixtures. 360 spreads one whole cycle, a negative value runs backwards.
+    /// Divided over the steps of the pattern. 360 spreads one whole cycle, a negative value runs backwards.
     pub spread: f32,
 }
 

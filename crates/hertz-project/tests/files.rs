@@ -198,6 +198,7 @@ fn a_show_with_scenes_and_mappings_loses_nothing() {
         "version-4-laser",
         "version-5-laser-limits",
         "version-6-touch-pages",
+        "version-7-random",
     ] {
         let path = format!("tests/shows/{name}.hertz");
         let path = Path::new(&path);

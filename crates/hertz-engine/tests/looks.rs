@@ -1062,3 +1062,185 @@ fn scenes_can_be_put_in_another_order_and_folder_while_they_run() {
         .try_send(json!({ "type": "arrangeScenes", "scenes": [place(9, "")] }))
         .is_err());
 }
+
+fn running(stage: &Stage) -> Vec<u32> {
+    let scenes = stage.frame().scenes;
+    scenes.iter().map(|s| s.scene).collect()
+}
+
+/// Makes a scene of these values without a fade and leaves the programmer empty.
+fn scene_of(stage: &mut Stage, values: &[(u32, Value)]) {
+    for (fixture, values) in values {
+        stage.set(*fixture, values.clone());
+    }
+    stage.send(json!({ "type": "createScene", "name": "Scene" }));
+    stage.send(json!({ "type": "clearProgrammer" }));
+}
+
+#[test]
+fn a_pressed_scene_ends_what_it_covers_and_leaves_the_rest() {
+    let mut stage = Stage::new(&["moving-head-rgbw", "moving-head-rgbw"]);
+    let both = |values: Value| [(1, values.clone()), (2, values)];
+    scene_of(&mut stage, &both(json!({ "red": 0.0, "blue": 1.0 })));
+    scene_of(&mut stage, &both(json!({ "red": 1.0, "blue": 0.0 })));
+    scene_of(&mut stage, &both(json!({ "pan": 0.8 })));
+    scene_of(&mut stage, &[(1, json!({ "red": 0.5, "blue": 0.5 }))]);
+    let press = |stage: &mut Stage, scene| {
+        stage.send(go(scene));
+        stage.wait(600);
+    };
+    press(&mut stage, 1);
+    press(&mut stage, 3);
+    stage.send(go(2));
+    stage.wait(100);
+    // Blue can still be seen while red fades in.
+    assert_eq!(running(&stage), [1, 3, 2]);
+    stage.wait(500);
+    assert_eq!(running(&stage), [3, 2]);
+    // One light of two leaves something for red to show.
+    press(&mut stage, 4);
+    assert_eq!(running(&stage), [3, 2, 4]);
+    stage.send(stop(4));
+    stage.wait(600);
+    assert_eq!(stage.frame().fixtures[0].colour[0], 1.0);
+
+    // A held button gives everything back, and a scene that is turned down covers nothing.
+    stage.send(json!({ "type": "go", "scene": 1, "onTop": true }));
+    stage.wait(600);
+    assert_eq!(running(&stage), [3, 2, 1]);
+    stage.send(go(1));
+    stage.send(json!({ "type": "setSceneLevel", "scene": 1, "value": 0.5 }));
+    stage.wait(600);
+    assert_eq!(running(&stage), [3, 2, 1]);
+}
+
+#[test]
+fn a_pressed_scene_takes_its_part_out_of_the_programmer() {
+    let mut stage = Stage::new(&["moving-head-rgbw", "moving-head-rgbw"]);
+    scene_of(&mut stage, &[(1, json!({ "dimmer": 1.0, "red": 0.0 }))]);
+    let time = beats(4.0);
+    let curves = json!([{ "attribute": "dimmer", "points": ramp() }, { "attribute": "pan", "points": ramp() }]);
+    for id in [1, 2] {
+        stage.set(id, json!({ "red": 1.0, "tilt": 0.2 }));
+    }
+    stage.effect(json!({
+        "fixtures": [1, 2],
+        "kind": { "type": "curve", "curves": curves, "duration": time, "loop": true },
+    }));
+    let before = stage.show.snapshot();
+    // The programmer is kept while it is blind.
+    stage.send(json!({ "type": "setBlind", "on": true }));
+    stage.send(go(1));
+    assert_eq!(stage.show.snapshot().programmer, before.programmer);
+    stage.send(json!({ "type": "setBlind", "on": false }));
+
+    let red = |stage: &Stage| stage.frame().fixtures[0].colour[0];
+    assert_eq!(red(&stage), 1.0);
+    stage.send(go(1));
+    assert_eq!(red(&stage), 1.0);
+    stage.wait(250);
+    assert!((red(&stage) - 0.5).abs() < 0.01);
+    stage.wait(250);
+    assert_eq!(red(&stage), 0.0);
+    let after = stage.show.snapshot();
+    let values = |id| serde_json::to_value(&after.programmer[&id]).unwrap();
+    assert_eq!(values(1).as_object().unwrap().len(), 1);
+    assert_eq!(values(2).as_object().unwrap().len(), 2);
+    // Light 1 keeps only the movement of the effect.
+    let effects = serde_json::to_value(&after.programmer_effects).unwrap();
+    assert_eq!(effects[0]["fixtures"], json!([2]));
+    assert_eq!(effects[1]["fixtures"], json!([1]));
+    assert_eq!(effects[1]["kind"]["curves"][0]["attribute"], "pan");
+    assert_eq!(effects[1]["kind"]["curves"].as_array().unwrap().len(), 1);
+
+    stage.send(json!({ "type": "undo" }));
+    let undone = stage.show.snapshot();
+    assert_eq!(undone.programmer, before.programmer);
+    assert_eq!(undone.programmer_effects, before.programmer_effects);
+}
+
+#[test]
+fn a_pressed_scene_leaves_what_a_preset_does_besides_it() {
+    let mut stage = Stage::new(&["moving-head-rgbw", "moving-head-rgbw"]);
+    scene_of(&mut stage, &[(1, json!({ "red": 0.0 }))]);
+    stage.send(json!({ "type": "savePreset", "preset": {
+        "name": "Look", "kind": { "type": "values", "values": { "red": 1.0, "tilt": 0.7 }, "own": {} },
+    } }));
+    stage.send(json!({ "type": "usePreset", "preset": 1, "fixtures": [1, 2] }));
+    stage.wait(5000);
+    stage.send(go(1));
+    stage.wait(600);
+    let show = stage.show.snapshot();
+    assert_eq!(show.programmer_presets[0].fixtures, [2].into());
+    assert_eq!(
+        serde_json::to_value(&show.programmer).unwrap(),
+        json!({ "1": { "tilt": 0.7_f32 } })
+    );
+}
+
+#[test]
+fn saving_a_scene_hands_the_lights_over_without_a_jump() {
+    let mut stage = Stage::new(&["moving-head-rgbw", "moving-head-rgbw"]);
+    let fixtures = json!([1, 2]);
+    stage.effect(json!({
+        "fixtures": fixtures, "phase": { "spread": 360 }, "kind": dimmer_curve(ramp(), beats(8.0)),
+    }));
+    stage.wait(1300);
+    // It joins the timeline of the first one.
+    stage.effect(json!({ "fixtures": fixtures, "kind": {
+        "type": "colour", "colours": [[1, 0, 0], [0, 0, 1]], "delay": beats(0.0), "fade": beats(4.0),
+    } }));
+    stage.wait(1000);
+    let before = stage.dmx::<20>();
+    stage.send(json!({ "type": "createScene", "name": "Wave", "folder": "Looks", "start": true }));
+    assert_eq!(stage.dmx::<20>(), before);
+    let show = stage.show.snapshot();
+    assert!(show.programmer_effects.is_empty());
+    assert_eq!(show.project.scenes[0].settings.folder, "Looks");
+    assert_eq!(running(&stage), [1]);
+
+    stage.send(json!({ "type": "undo" }));
+    let show = stage.show.snapshot();
+    assert!(show.project.scenes.is_empty());
+    assert_eq!(show.programmer_effects.len(), 2);
+
+    // Only the color is stored, and the dimmer goes on by hand.
+    stage.send(json!({
+        "type": "createScene", "name": "Color", "start": true,
+        "attributes": ["red", "green", "blue", "white"],
+    }));
+    let show = stage.show.snapshot();
+    assert_eq!(show.project.scenes[0].steps[0].look.effects.len(), 1);
+    assert_eq!(show.programmer_effects.len(), 1);
+    assert_eq!(stage.dmx::<20>(), before);
+
+    // While the programmer is blind, nothing on stage changes.
+    stage.send(json!({ "type": "setBlind", "on": true }));
+    let before = stage.dmx::<20>();
+    stage.send(json!({ "type": "createScene", "name": "Later", "start": true }));
+    assert!(stage.show.snapshot().programmer_effects.is_empty());
+    assert_eq!(running(&stage), [1]);
+    assert_eq!(stage.dmx::<20>(), before);
+}
+
+#[test]
+fn an_effect_travels_over_the_stage_by_its_pattern() {
+    let mut stage = Stage::dimmers(4);
+    stage.send(json!({ "type": "placeFixtures", "positions": [[1, 0, 0], [2, 1, 0], [3, 2, 0], [4, 3, 0]] }));
+    let points = json!([
+        { "x": 0.0, "y": 1.0, "line": { "type": "hold" } }, { "x": 0.5, "y": 0.0 },
+    ]);
+    let mut effect = json!({
+        "fixtures": [2, 4, 1, 3], "phase": { "spread": 360 }, "pattern": { "direction": "out" },
+        "kind": dimmer_curve(points, beats(2.0)),
+    });
+    stage.effect(effect.clone());
+    stage.wait(100);
+    assert_eq!(stage.dmx(), [0, 255, 255, 0]);
+    stage.wait(500);
+    assert_eq!(stage.dmx(), [255, 0, 0, 255]);
+    effect["id"] = json!(1);
+    effect["pattern"] = json!({ "direction": "left", "repeat": 2 });
+    stage.effect(effect);
+    assert_eq!(stage.dmx(), [255, 0, 255, 0]);
+}

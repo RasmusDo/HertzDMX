@@ -67,7 +67,11 @@ pub fn preview(
         bpm,
     })?;
     for scene in below.into_iter().chain([scene]) {
-        show.apply(Command::Go { scene, step: None })?;
+        show.apply(Command::Go {
+            scene,
+            step: None,
+            on_top: true,
+        })?;
     }
 
     let seconds = BEATS * 60.0 / bpm.max(1.0);
