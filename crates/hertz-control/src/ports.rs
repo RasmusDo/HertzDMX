@@ -102,7 +102,8 @@ mod system {
 
     const NAME: &str = "Hertz";
 
-    /// The real MIDI ports of this computer.
+    /// The real MIDI ports of this computer. Nothing else in the program may use MIDI before this
+    /// does, or macOS never reports controllers that are plugged in later.
     #[derive(Default)]
     pub struct SystemMidi {
         /// Kept open, because macOS reports new controllers to the first client of a program.
