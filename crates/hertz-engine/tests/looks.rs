@@ -268,6 +268,46 @@ fn the_interface_hears_how_far_each_effect_is() {
 }
 
 #[test]
+fn touch_pages_are_kept_and_follow_what_they_control() {
+    let mut stage = Stage::dimmers(2);
+    let items = |x: u8| {
+        json!([
+            { "id": 1, "x": x, "y": 0, "width": 2, "height": 1, "content": { "type": "control", "action": { "type": "scene", "scene": 1 } } },
+            { "id": 2, "x": 0, "y": 1, "width": 1, "height": 4, "content": { "type": "control", "action": { "type": "level", "fixtures": [2], "attribute": "dimmer" } } },
+            { "id": 3, "x": 4, "y": 0, "width": 6, "height": 5, "content": { "type": "stage" } },
+        ])
+    };
+    let save = |id: u32, x: u8| json!({ "type": "saveTouchPage", "page": { "id": id, "name": "Main", "items": items(x) }, "gesture": 7 });
+    let left = |stage: &Stage| -> Vec<(u32, u8)> {
+        let pages = stage.show.project().touch_pages.iter();
+        pages
+            .flat_map(|p| p.items.iter().map(|i| (i.id, i.x)))
+            .collect()
+    };
+    stage.send(
+        json!({ "type": "setValues", "fixtures": [1], "values": { "dimmer": 1 }, "gesture": 1 }),
+    );
+    stage.send(json!({ "type": "createScene", "name": "One" }));
+    stage.send(save(0, 0));
+    stage.send(json!({ "type": "clearProgrammer" }));
+    // One drag is one undo step.
+    stage.send(save(1, 1));
+    stage.send(save(1, 2));
+    stage.send(json!({ "type": "undo" }));
+    assert_eq!(left(&stage), [(1, 0), (2, 0), (3, 4)]);
+
+    stage.send(json!({ "type": "deleteScene", "scene": 1 }));
+    stage.send(json!({ "type": "unpatch", "fixtures": [2] }));
+    assert_eq!(left(&stage), [(3, 4)]);
+    assert!(stage.try_send(save(1, 15)).is_err());
+    assert!(stage.try_send(save(9, 0)).is_err());
+    // The scene and the light are gone.
+    assert!(stage.try_send(save(1, 0)).is_err());
+    stage.send(json!({ "type": "deleteTouchPage", "page": 1 }));
+    assert!(stage.show.project().touch_pages.is_empty());
+}
+
+#[test]
 fn palettes_are_kept_in_the_project_and_can_be_undone() {
     let mut stage = Stage::dimmers(1);
     let save = |id: u32, name: &str| json!({ "type": "savePalette", "palette": { "id": id, "name": name, "colours": [[1, 0, 0], [0, 0, 1]] } });

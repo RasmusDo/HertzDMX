@@ -8,8 +8,8 @@ use hertz_model::{
     Attribute, Clip, ClipId, ControlMap, Effect, EffectId, FixtureId, FixtureProfile, Group,
     GroupId, Lane, LaneId, Look, Master, MasterId, MasterKind, MediaFile, Mode, Orientation,
     Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Project, SceneId, SceneSettings,
-    SoundOutput, StepId, StepTiming, Time, TimelineId, TimelineSettings, Universe, Values,
-    MAIN_MASTER, UNIVERSE_SIZE,
+    SoundOutput, StepId, StepTiming, Time, TimelineId, TimelineSettings, TouchPage, TouchPageId,
+    Universe, Values, MAIN_MASTER, UNIVERSE_SIZE,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -120,6 +120,14 @@ pub enum Command {
     },
     DeletePalette {
         palette: PaletteId,
+    },
+    SaveTouchPage {
+        page: TouchPage,
+        #[serde(default)]
+        gesture: Option<u64>,
+    },
+    DeleteTouchPage {
+        page: TouchPageId,
     },
     SaveGroup {
         group: Group,
@@ -681,7 +689,8 @@ impl Show {
                     }
                     Command::SavePreset { gesture, .. }
                     | Command::SaveEffect { gesture, .. }
-                    | Command::SaveClips { gesture, .. } => *gesture,
+                    | Command::SaveClips { gesture, .. }
+                    | Command::SaveTouchPage { gesture, .. } => *gesture,
                     _ => None,
                 };
                 let fade = match &edit {
@@ -1074,6 +1083,8 @@ impl State {
             }
             Command::SavePalette { palette } => self.save_palette(palette)?,
             Command::DeletePalette { palette } => self.delete_palette(palette),
+            Command::SaveTouchPage { page, .. } => self.save_touch_page(page)?,
+            Command::DeleteTouchPage { page } => self.delete_touch_page(page),
             Command::SaveGroup { group } => self.save_group(group)?,
             Command::DeleteGroup { group } => self.delete_group(group),
             Command::SaveMaster { master } => self.save_master(master)?,

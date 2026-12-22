@@ -253,6 +253,67 @@ impl Action {
         }
     }
 
+    pub(crate) fn has_lights(&self) -> bool {
+        match self {
+            Self::Level {
+                fixtures, groups, ..
+            }
+            | Self::Preset {
+                fixtures, groups, ..
+            } => !fixtures.is_empty() || !groups.is_empty(),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn forget_fixtures(&mut self, gone: &BTreeSet<FixtureId>) {
+        if let Some((fixtures, _)) = self.lights() {
+            fixtures.retain(|id| !gone.contains(id));
+        }
+    }
+
+    /// Keeps the fixtures the group had.
+    pub(crate) fn forget_group(&mut self, group: GroupId, members: &[FixtureId]) {
+        let Some((fixtures, groups)) = self.lights() else {
+            return;
+        };
+        if groups.contains(&group) {
+            groups.retain(|id| *id != group);
+            fixtures.extend(members);
+            let mut seen = BTreeSet::new();
+            fixtures.retain(|id| seen.insert(*id));
+        }
+    }
+
+    pub(crate) fn uses_preset(&self, id: PresetId) -> bool {
+        matches!(self, Self::Preset { preset, .. } if *preset == id)
+    }
+
+    pub(crate) fn uses_scene(&self, id: SceneId) -> bool {
+        match self {
+            Self::Scene { scene }
+            | Self::NextStep { scene }
+            | Self::PauseScene { scene }
+            | Self::SceneLevel { scene } => *scene == id,
+            _ => false,
+        }
+    }
+
+    pub(crate) fn uses_timeline(&self, id: TimelineId) -> bool {
+        matches!(self, Self::Timeline { timeline } if *timeline == id)
+    }
+
+    pub(crate) fn uses_master(&self, id: MasterId) -> bool {
+        match self {
+            Self::GroupMaster { master }
+            | Self::Speed { master }
+            | Self::TapTempo { master }
+            | Self::SyncBeat { master }
+            | Self::DoubleTempo { master }
+            | Self::HalfTempo { master } => *master == id,
+            _ => false,
+        }
+    }
+
     pub fn shape(&self) -> ActionShape {
         match self {
             Self::ClearProgrammer
@@ -297,57 +358,31 @@ pub enum ControlError {
 impl ControlMap {
     pub fn forget_fixtures(&mut self, gone: &BTreeSet<FixtureId>) {
         for mapping in &mut self.mappings {
-            if let Some((fixtures, _)) = mapping.action.lights() {
-                fixtures.retain(|id| !gone.contains(id));
-            }
+            mapping.action.forget_fixtures(gone);
         }
     }
 
     /// Mappings keep the fixtures the group had.
     pub fn forget_group(&mut self, group: GroupId, members: &[FixtureId]) {
         for mapping in &mut self.mappings {
-            let Some((fixtures, groups)) = mapping.action.lights() else {
-                continue;
-            };
-            if groups.contains(&group) {
-                groups.retain(|id| *id != group);
-                fixtures.extend(members);
-                let mut seen = BTreeSet::new();
-                fixtures.retain(|id| seen.insert(*id));
-            }
+            mapping.action.forget_group(group, members);
         }
     }
 
     pub fn forget_preset(&mut self, gone: PresetId) {
-        self.mappings
-            .retain(|m| !matches!(m.action, Action::Preset { preset, .. } if preset == gone));
+        self.mappings.retain(|m| !m.action.uses_preset(gone));
     }
 
     pub fn forget_scene(&mut self, gone: SceneId) {
-        self.mappings.retain(|m| match m.action {
-            Action::Scene { scene }
-            | Action::NextStep { scene }
-            | Action::PauseScene { scene }
-            | Action::SceneLevel { scene } => scene != gone,
-            _ => true,
-        });
+        self.mappings.retain(|m| !m.action.uses_scene(gone));
     }
 
     pub fn forget_timeline(&mut self, gone: TimelineId) {
-        self.mappings
-            .retain(|m| !matches!(m.action, Action::Timeline { timeline } if timeline == gone));
+        self.mappings.retain(|m| !m.action.uses_timeline(gone));
     }
 
     pub fn forget_master(&mut self, gone: MasterId) {
-        self.mappings.retain(|m| match m.action {
-            Action::GroupMaster { master }
-            | Action::Speed { master }
-            | Action::TapTempo { master }
-            | Action::SyncBeat { master }
-            | Action::DoubleTempo { master }
-            | Action::HalfTempo { master } => master != gone,
-            _ => true,
-        });
+        self.mappings.retain(|m| !m.action.uses_master(gone));
     }
 
     pub fn validate(&self) -> Result<(), ControlError> {

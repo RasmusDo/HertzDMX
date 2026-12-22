@@ -193,6 +193,7 @@ fn a_show_with_scenes_and_mappings_loses_nothing() {
         "version-1-scenes",
         "version-2-folders",
         "version-3-timeline",
+        "version-4-palettes",
     ] {
         let path = format!("tests/shows/{name}.hertz");
         let path = Path::new(&path);
