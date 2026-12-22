@@ -349,6 +349,8 @@ pub(crate) struct State {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
+    /// Not part of the JSON, because it can be large and rarely changes.
+    #[serde(skip)]
     pub project: Project,
     pub programmer: BTreeMap<FixtureId, Values>,
     pub programmer_presets: Vec<PresetUse>,

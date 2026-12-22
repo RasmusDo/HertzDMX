@@ -58,7 +58,7 @@ pub struct Engine {
 
 impl Engine {
     /// Starts the engine. `on_event` runs on its own thread, so a slow listener cannot delay DMX.
-    pub fn start(on_event: impl Fn(Event) + Send + 'static) -> Self {
+    pub fn start(mut on_event: impl FnMut(Event) + Send + 'static) -> Self {
         let (messages, inbox) = channel();
         let (events, event_inbox) = channel();
         let preview_waiting = Arc::new(AtomicBool::new(false));

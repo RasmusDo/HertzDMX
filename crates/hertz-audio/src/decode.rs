@@ -164,7 +164,7 @@ impl Reader {
         decoded.copy_to_slice_interleaved(&mut self.samples);
         let frames = self.samples.chunks_exact(channels);
         // The first two channels are left and right in every common layout.
-        let frames = frames.map(|frame| [frame[0], frame[1 % channels]]);
+        let frames = frames.map(|frame| [frame[0], frame[1 % channels]].map(sound));
 
         let numer = i128::from(self.time_base.numer.get()) * i128::from(self.rate);
         let at = i128::from(ticks) * numer / i128::from(self.time_base.denom.get());
@@ -180,5 +180,14 @@ impl Reader {
             self.buffer.resize(self.buffer.len() + hole, [0.0; 2]);
         }
         self.buffer.extend(frames.skip(skip.max(0) as usize));
+    }
+}
+
+/// Some files hold values that are not numbers, which would silence everything after them.
+fn sound(sample: f32) -> f32 {
+    if sample.is_finite() {
+        sample
+    } else {
+        0.0
     }
 }

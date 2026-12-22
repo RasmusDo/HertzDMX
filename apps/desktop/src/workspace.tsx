@@ -1,9 +1,13 @@
 import { type DockviewApi, DockviewReact, type DockviewReadyEvent, type DockviewTheme } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
 import { AddFixtures } from "./AddFixtures";
+import { ControlMapping } from "./ControlMapping";
+import { Effects } from "./Effects";
 import { Functions } from "./Functions";
 import { PatchList } from "./PatchList";
 import { Properties } from "./Properties";
+import { SceneList } from "./SceneList";
+import { SceneSteps } from "./SceneSteps";
 import { StageView } from "./StageView";
 import { UniverseGrid } from "./UniverseGrid";
 
@@ -14,6 +18,10 @@ const components = {
   properties: Properties,
   stage: StageView,
   functions: Functions,
+  controls: ControlMapping,
+  scenes: SceneList,
+  scene: SceneSteps,
+  effects: Effects,
 };
 export type PanelId = keyof typeof components;
 
@@ -24,10 +32,14 @@ export const PANELS: Record<PanelId, string> = {
   properties: "Properties",
   stage: "Stageview",
   functions: "Functions",
+  controls: "Control mapping",
+  scenes: "Scene list",
+  scene: "Scene",
+  effects: "Effects",
 };
 
-export type LayoutName = "Patch" | "Stage";
-export const LAYOUTS: LayoutName[] = ["Patch", "Stage"];
+export type LayoutName = "Patch" | "Scenes" | "Stage" | "Controls";
+export const LAYOUTS: LayoutName[] = ["Patch", "Scenes", "Stage", "Controls"];
 
 const STORAGE = "hertz.workspace";
 const theme: DockviewTheme = { name: "hertz", className: "dockview-theme-hertz", colorScheme: "dark", gap: 4 };
@@ -51,6 +63,16 @@ export function applyLayout(name: LayoutName) {
     add("patchlist", { referencePanel: "universe", direction: "right" }, { initialWidth: width * 0.5 });
     add("properties", { referencePanel: "patchlist", direction: "right" }, { initialWidth: 300 });
     add("add", { referencePanel: "properties", direction: "within" });
+  } else if (name === "Scenes") {
+    add("effects");
+    add("stage", { referencePanel: "effects", direction: "below" }, { initialHeight: 290 });
+    add("functions", { referencePanel: "stage", direction: "right" }, { initialWidth: width * 0.58 });
+    add("scenes", { referencePanel: "effects", direction: "right" }, { initialWidth: width * 0.62 });
+    add("scene", { referencePanel: "scenes", direction: "right" }, { initialWidth: width * 0.43 });
+  } else if (name === "Controls") {
+    add("controls");
+    add("stage", { referencePanel: "controls", direction: "below" }, { initialHeight: 290 });
+    add("functions", { referencePanel: "stage", direction: "right" }, { initialWidth: width * 0.58 });
   } else {
     add("stage");
     add("functions", { referencePanel: "stage", direction: "below" }, { initialHeight: Math.min(290, height / 2) });

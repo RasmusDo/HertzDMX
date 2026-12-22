@@ -75,7 +75,8 @@ impl Mixer {
         let length = self.timeline.length_ms();
         let wanted = |clip: &Clip| {
             // Ends a little late, so that a clip is not closed and opened again around its end.
-            let near = |now: f64| (clip.start_ms - PREPARE_MS..clip.end_ms() + 100.0).contains(&now);
+            let near =
+                |now: f64| (clip.start_ms - PREPARE_MS..clip.end_ms() + 100.0).contains(&now);
             let next_lap = self.timeline.settings.looped && near(now - length);
             !self.timeline.is_muted(clip.lane) && (near(now) || next_lap)
         };
@@ -83,8 +84,11 @@ impl Mixer {
         let clips: Vec<_> = clips
             .filter_map(|clip| Some((clip.id, clip.media()?.clone(), clip.content_ms(now))))
             .collect();
-        self.voices
-            .retain(|voice| clips.iter().any(|c| c.0 == voice.clip && c.1 == voice.media));
+        self.voices.retain(|voice| {
+            clips
+                .iter()
+                .any(|c| c.0 == voice.clip && c.1 == voice.media)
+        });
         for (clip, media, content_ms) in clips {
             if self.voices.iter().any(|voice| voice.clip == clip) {
                 continue;
@@ -96,7 +100,9 @@ impl Mixer {
             });
             let (find, sender) = (self.find.clone(), self.opened.0.clone());
             let rate = self.rate;
-            let first = self.frames(content_ms).max(self.frames(self.offset_ms(clip)));
+            let first = self
+                .frames(content_ms)
+                .max(self.frames(self.offset_ms(clip)));
             thread::spawn(move || {
                 let source = open(&find, &media, rate, first);
                 let _ = sender.send(Opened {
