@@ -542,6 +542,39 @@ fn effects_run_through_the_scene_or_restart_on_every_step() {
 }
 
 #[test]
+fn a_scene_goes_from_the_effects_of_one_step_to_those_of_the_next() {
+    let mut stage = Stage::dimmers(2);
+    let steady = |level: f32| dimmer_curve(json!([{ "x": 0, "y": level }]), ms(1000));
+    let save = |id: u32, step: u32, level: f32| json!({ "type": "saveEffect", "effect": { "id": id, "fixtures": [1], "kind": steady(level) }, "step": { "scene": 1, "step": step }, "gesture": 5 });
+    stage.set(2, json!({ "dimmer": 1.0 }));
+    stage.send(json!({ "type": "createScene", "name": "Chases" }));
+    let timing = json!({ "fade": ms(100), "wait": ms(400) });
+    stage.send(json!({ "type": "setStepTiming", "scene": 1, "step": 1, "timing": timing }));
+    stage.send(json!({ "type": "clearProgrammer" }));
+    stage.send(save(0, 1, 0.2));
+    stage.send(json!({ "type": "duplicateStep", "scene": 1, "step": 1 }));
+    stage.send(save(1, 2, 0.4));
+    // One drag is one undo step.
+    stage.send(save(1, 2, 0.6));
+    assert!(stage.show.snapshot().programmer_effects.is_empty());
+
+    stage.send(go(1));
+    stage.wait(250);
+    assert_eq!(stage.dmx(), [51, 255]);
+    stage.wait(300);
+    assert_eq!(stage.dmx(), [102, 255]);
+    stage.wait(100);
+    assert_eq!(stage.dmx(), [153, 255]);
+    stage.send(json!({ "type": "undo" }));
+    assert_eq!(stage.dmx(), [51, 255]);
+    let gone = json!({ "type": "deleteEffect", "effect": 1, "step": { "scene": 1, "step": 2 } });
+    stage.send(gone);
+    assert_eq!(stage.dmx(), [0, 255]);
+    assert!(stage.try_send(save(1, 2, 1.0)).is_err());
+    assert!(stage.try_send(save(0, 9, 1.0)).is_err());
+}
+
+#[test]
 fn position_effects_move_around_the_position_below() {
     let mut stage = Stage::new(&["moving-head-rgbw"]);
     stage.set(1, json!({ "pan": 0.25, "tilt": 0.5 }));

@@ -80,7 +80,8 @@ const NUMBERED = 32;
 
 /** Marks where every light is right now. The numbers follow the order in which the effect travels. */
 export function Markers({ effect, lights, at }: { effect: Effect; lights: number; at: (x: number) => [x: number, y: number] }) {
-  const live = useApp((s) => s.live?.effects.find((e) => e.effect === effect.id));
+  // The live frames only know the effects in the programmer, not those of a step.
+  const live = useApp((s) => (s.editing ? undefined : s.live?.effects.find((e) => e.effect === effect.id)));
   if (!live) return null;
   const random = effect.kind.type === "curve" && effect.kind.random !== null;
   const numbered = lights <= NUMBERED;

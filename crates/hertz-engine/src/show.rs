@@ -22,6 +22,13 @@ const HISTORY_LIMIT: usize = 200;
 const LOWLIGHT: f32 = 0.1;
 
 /// Every change to a show, whether it comes from the screen, MIDI or the keyboard.
+/// One step of one scene.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct StepPlace {
+    pub scene: SceneId,
+    pub step: StepId,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(
     tag = "type",
@@ -220,6 +227,11 @@ pub enum Command {
         step: StepId,
         to: usize,
     },
+    /// Adds the copy right after the step.
+    DuplicateStep {
+        scene: SceneId,
+        step: StepId,
+    },
     DeleteStep {
         scene: SceneId,
         step: StepId,
@@ -293,11 +305,16 @@ pub enum Command {
     },
     SaveEffect {
         effect: Effect,
+        /// Without one, the effect goes to the programmer.
+        #[serde(default)]
+        step: Option<StepPlace>,
         #[serde(default)]
         gesture: Option<u64>,
     },
     DeleteEffect {
         effect: EffectId,
+        #[serde(default)]
+        step: Option<StepPlace>,
     },
     /// Fades the programmer out to the layers below.
     ReleaseProgrammer {
@@ -1252,6 +1269,7 @@ impl State {
                 timing,
             } => self.step_mut(scene, step)?.timing = timing,
             Command::MoveStep { scene, step, to } => self.move_step(scene, step, to)?,
+            Command::DuplicateStep { scene, step } => self.duplicate_step(scene, step)?,
             Command::DeleteStep { scene, step } => self.delete_step(scene, step)?,
             Command::CreateTimeline { name } => self.create_timeline(name),
             Command::DuplicateTimeline { timeline, name } => {
@@ -1282,8 +1300,8 @@ impl State {
             Command::ReleasePreset { preset } => {
                 self.programmer.presets.retain(|u| u.preset != preset);
             }
-            Command::SaveEffect { effect, .. } => self.save_effect(effect)?,
-            Command::DeleteEffect { effect } => self.delete_effect(effect),
+            Command::SaveEffect { effect, step, .. } => self.save_effect(effect, step)?,
+            Command::DeleteEffect { effect, step } => self.delete_effect(effect, step)?,
             Command::ReleaseProgrammer { fixtures, .. } => self.release_programmer(&fixtures),
             Command::SetGrandMaster { .. }
             | Command::SetBlackout { .. }
