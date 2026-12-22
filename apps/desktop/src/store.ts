@@ -4,12 +4,13 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { createQueue } from "./queue";
-import type { FixtureProfile, LiveFrame, Snapshot } from "./types";
+import type { ControlStatus, FixtureProfile, LiveFrame, Snapshot } from "./types";
 
 interface AppState {
   show: Snapshot | null;
   live: LiveFrame | null;
   library: FixtureProfile[];
+  controls: ControlStatus | null;
   /** In the order the fixtures were picked. */
   selection: number[];
   path: string | null;
@@ -17,7 +18,7 @@ interface AppState {
 }
 
 export const useApp = create<AppState>(() => ({
-  show: null, live: null, library: [], selection: [], path: null, error: null,
+  show: null, live: null, library: [], controls: null, selection: [], path: null, error: null,
 }));
 
 const set = useApp.setState;
@@ -38,6 +39,8 @@ function receive(show: Snapshot) {
 export async function start() {
   await listen<Snapshot>("show-changed", (event) => receive(event.payload));
   await listen<LiveFrame>("live-frame", (event) => set({ live: event.payload }));
+  await listen<ControlStatus>("control-changed", (event) => set({ controls: event.payload }));
+  set({ controls: await invoke<ControlStatus>("control_status") });
   set({ library: await invoke<FixtureProfile[]>("fixture_library") });
   receive(await invoke<Snapshot>("snapshot"));
   await getCurrentWindow().onCloseRequested(async (event) => {

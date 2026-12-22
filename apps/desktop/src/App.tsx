@@ -1,5 +1,6 @@
-import { Cable, Eraser, Grid3x3, LayoutDashboard, Lightbulb, type LucideIcon, Moon, Redo2, Save, SlidersVertical, Undo2 } from "lucide-react";
+import { Cable, Eraser, Grid3x3, Keyboard, LayoutDashboard, Lightbulb, type LucideIcon, Moon, Redo2, Save, SlidersVertical, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { forwardKeys, stopLearning } from "./keys";
 import { Menu } from "./Menu";
 import { OutputDialog } from "./OutputDialog";
 import { newProject, openProject, saveProject, select, send, useApp } from "./store";
@@ -25,6 +26,8 @@ function useShortcuts() {
         else if (key === "z") send({ type: "undo" });
         else if (key === "a") selectAll();
         else return;
+        event.preventDefault();
+      } else if (event.key === "Escape" && stopLearning()) {
         event.preventDefault();
       } else if (!typing && event.key === "Escape") {
         select([]);
@@ -92,6 +95,7 @@ function Toolbar({ onOutputs }: { onOutputs: () => void }) {
       <hr />
       <Tool icon={Grid3x3} label="Patch" title="Layout for adding and addressing lights" onClick={() => applyLayout("Patch")} />
       <Tool icon={LayoutDashboard} label="Stage" title="Layout with a large stage view" onClick={() => applyLayout("Stage")} />
+      <Tool icon={Keyboard} label="Controls" title="Layout for MIDI and keyboard mappings" onClick={() => applyLayout("Controls")} />
       <hr />
       <Tool icon={Cable} label="DMX output" onClick={onOutputs} />
       <span className="space" />
@@ -131,6 +135,7 @@ function StatusBar({ onOutputs }: { onOutputs: () => void }) {
 
 export function App() {
   useShortcuts();
+  useEffect(forwardKeys, []);
   const [outputsOpen, setOutputsOpen] = useState(false);
   const openOutputs = () => setOutputsOpen(true);
   const error = useApp((s) => s.error);

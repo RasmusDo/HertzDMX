@@ -1,0 +1,195 @@
+import { invoke } from "@tauri-apps/api/core";
+import { Plus, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { learn } from "./keys";
+import { actionFrom, actionValue, addLayer, addMapping, changeMapping, describe, removeLayer, removeMapping, words } from "./mappings";
+import { send, showError, useApp } from "./store";
+import type { Attribute, ControlMap, Mapping } from "./types";
+
+const save = (controls: ControlMap) => send({ type: "setControls", controls });
+
+function usePorts() {
+  const [ports, setPorts] = useState<Record<string, string>>({});
+  useEffect(() => {
+    invoke<{ ports: Record<string, string> }>("control_settings").then((s) => setPorts(s.ports)).catch(showError);
+  }, []);
+  const choose = (device: string, port: string) => {
+    const next = { ...ports };
+    if (port) next[device] = port;
+    else delete next[device];
+    setPorts(next);
+    invoke("set_control_settings", { settings: { ports: next } }).catch(showError);
+  };
+  return [ports, choose] as const;
+}
+
+function Level({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const commit = () => {
+    const number = Number(typed);
+    if (typed?.trim() && Number.isFinite(number)) onChange(Math.min(100, Math.max(0, number)) / 100);
+    setTyped(null);
+  };
+  return (
+    <input className="percent" inputMode="numeric" aria-label={label} title={`${label}, in percent`} value={typed ?? Math.round(value * 100)}
+      onFocus={(e) => e.target.select()} onChange={(e) => setTyped(e.target.value)} onBlur={commit}
+      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+  );
+}
+
+function Row({ map, mapping }: { map: ControlMap; mapping: Mapping }) {
+  const project = useApp((s) => s.show!.project);
+  const selection = useApp((s) => s.selection);
+  const { action, control } = mapping;
+  const change = (part: Partial<Mapping>) => save(changeMapping(map, mapping.id, part));
+
+  const targets = action.type === "level" ? action.fixtures : selection;
+  const attributes: Attribute[] = [...new Set(project.fixtures.filter((f) => targets.includes(f.id)).flatMap((f) =>
+    project.profiles.find((p) => p.id === f.profileId)?.modes[f.mode]?.channels.map((c) => c.attribute) ?? [],
+  ))].filter((a) => a !== "unused");
+  if (action.type === "level" && !attributes.includes(action.attribute)) attributes.push(action.attribute);
+
+  const isButton = control.type === "key" || control.kind.type === "button";
+  const hasLevel = action.type === "level" || action.type === "grandMaster";
+  const isSwitch = action.type === "blackout" || action.type === "layer";
+  const names = targets.map((id) => project.fixtures.find((f) => f.id === id)?.name ?? "a removed light").join(", ");
+
+  return (
+    <tr>
+      <td>{describe(control)}</td>
+      <td>
+        <select aria-label="Action" value={actionValue(action)}
+          onChange={(e) => change({ action: actionFrom(e.target.value, selection, attributes[0] ?? "dimmer") })}>
+          <option value="blackout">Blackout</option>
+          <option value="grandMaster">Grand master</option>
+          <option value="level" disabled={action.type !== "level" && !selection.length}>Level of the selected lights</option>
+          <option value="clearProgrammer">Clear programmer</option>
+          <option value="undo">Undo</option>
+          <option value="redo">Redo</option>
+          {map.layers.map((l) => <option key={l.id} value={`layer ${l.id}`}>Switch {l.name}</option>)}
+        </select>
+        {action.type === "level" && (
+          <>
+            <select aria-label="Function" value={action.attribute} onChange={(e) => change({ action: { ...action, attribute: e.target.value as Attribute } })}>
+              {attributes.map((a) => <option key={a} value={a}>{words(a)}</option>)}
+            </select>
+            <span title={names}>{targets.length} {targets.length === 1 ? "light" : "lights"}</span>
+            <button disabled={!selection.length} onClick={() => change({ action: { ...action, fixtures: selection } })}>Use selection</button>
+          </>
+        )}
+      </td>
+      <td>
+        <select aria-label="Layer" value={mapping.layer ?? ""} onChange={(e) => change({ layer: e.target.value ? Number(e.target.value) : null })}>
+          <option value="">Always</option>
+          {map.layers.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+        </select>
+      </td>
+      <td>
+        {isButton && (hasLevel || isSwitch) && (
+          <select aria-label="Button" value={mapping.button} onChange={(e) => change({ button: e.target.value as Mapping["button"] })}>
+            <option value="toggle">Press on, press off</option>
+            <option value="hold">On while held</option>
+          </select>
+        )}
+        {hasLevel && (
+          <>
+            <Level label="Lowest level" value={mapping.low} onChange={(low) => change({ low })} />
+            to
+            <Level label="Highest level" value={mapping.high} onChange={(high) => change({ high })} />%
+          </>
+        )}
+        {hasLevel && control.type === "midi" && control.kind.type === "fader" && (
+          <label className="check" title="The fader does nothing until it reaches the current level, so lights never jump">
+            <input type="checkbox" checked={mapping.pickup} onChange={(e) => change({ pickup: e.target.checked })} />Pick up
+          </label>
+        )}
+        {control.type === "midi" && (
+          <label className="check" title="Shows the state on the controller, with a light or a motor fader">
+            <input type="checkbox" checked={mapping.feedback !== null}
+              onChange={(e) => change({ feedback: e.target.checked ? { off: 0, on: 127, blink: false } : null })} />Feedback
+          </label>
+        )}
+      </td>
+      <td><button aria-label="Remove mapping" title="Remove" onClick={() => save(removeMapping(map, mapping.id))}><Trash2 size={13} /></button></td>
+    </tr>
+  );
+}
+
+function LayerName({ name, onChange }: { name: string; onChange: (name: string) => void }) {
+  const [typed, setTyped] = useState(name);
+  useEffect(() => setTyped(name), [name]);
+  return (
+    <input aria-label="Layer name" value={typed} onChange={(e) => setTyped(e.target.value)}
+      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+      onBlur={() => { if (typed.trim() && typed !== name) onChange(typed.trim()); else setTyped(name); }} />
+  );
+}
+
+export function ControlMapping() {
+  const map = useApp((s) => s.show?.project.controls);
+  const status = useApp((s) => s.controls);
+  const [ports, choosePort] = usePorts();
+  const waiting = useRef(false);
+  const step = status?.learn;
+
+  // A learned control becomes a mapping right away. The action is chosen in its row.
+  useEffect(() => {
+    if (step?.type !== "learned" || !waiting.current || !map) return;
+    waiting.current = false;
+    save(addMapping(map, step.control));
+    learn(false);
+  }, [step, map]);
+
+  if (!map) return null;
+  const learning = step?.type === "waiting" || step?.type === "turnBack";
+  return (
+    <div className="panel controls">
+      <div className="bar">
+        <button className="primary" onClick={(e) => { e.currentTarget.blur(); waiting.current = !learning; learn(!learning); }}>
+          {learning ? "Cancel" : "Add mapping"}
+        </button>
+        <span className="hint" role="status">
+          {step?.type === "waiting" && "Press a key or button, or move a fader or knob. Escape cancels."}
+          {step?.type === "turnBack" && "Now turn the same knob the other way."}
+        </span>
+      </div>
+      {map.mappings.length > 0 ? (
+        <table>
+          <thead><tr><th>Control</th><th>Action</th><th>Layer</th><th>Options</th><th /></tr></thead>
+          <tbody>{map.mappings.map((m) => <Row key={m.id} map={map} mapping={m} />)}</tbody>
+        </table>
+      ) : (
+        <p className="hint">No mappings yet. Choose Add mapping, then touch the key or control you want to use.</p>
+      )}
+
+      <h3>Layers</h3>
+      <p className="hint">A layer lets the same control do another job while the layer is on.</p>
+      {map.layers.map((l) => (
+        <div className="bar" key={l.id}>
+          <LayerName name={l.name} onChange={(name) => save({ ...map, layers: map.layers.map((o) => (o.id === l.id ? { ...o, name } : o)) })} />
+          <button aria-pressed={status?.layers.includes(l.id)}
+            onClick={() => void invoke("set_control_layer", { layer: l.id, on: !status?.layers.includes(l.id) }).catch(showError)}>
+            {status?.layers.includes(l.id) ? "On" : "Off"}
+          </button>
+          <button aria-label={`Remove ${l.name}`} title="Remove the layer and its mappings" onClick={() => save(removeLayer(map, l.id))}><Trash2 size={13} /></button>
+        </div>
+      ))}
+      <div className="bar"><button onClick={() => save(addLayer(map))}><Plus size={13} /> Add layer</button></div>
+
+      <h3>MIDI controllers</h3>
+      {!status?.devices.length && (
+        <p className="hint">{status?.ports.length ? `Connected: ${status.ports.join(", ")}` : "No MIDI controller is connected."}</p>
+      )}
+      {status?.devices.map((d) => (
+        <div className="bar" key={d.device}>
+          <span>{d.device}</span>
+          <select aria-label={`Port for ${d.device}`} value={ports[d.device] ?? ""} onChange={(e) => choosePort(d.device, e.target.value)}>
+            <option value="">Find by name</option>
+            {[...new Set([...status.ports, ...(ports[d.device] ? [ports[d.device]!] : [])])].map((p) => <option key={p}>{p}</option>)}
+          </select>
+          <span className={d.port && !d.error ? "hint" : "error"}>{d.error ?? (d.port ? `Connected to ${d.port}` : "Not connected")}</span>
+        </div>
+      ))}
+    </div>
+  );
+}

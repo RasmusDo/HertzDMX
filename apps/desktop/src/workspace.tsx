@@ -1,6 +1,7 @@
 import { type DockviewApi, DockviewReact, type DockviewReadyEvent, type DockviewTheme } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
 import { AddFixtures } from "./AddFixtures";
+import { ControlMapping } from "./ControlMapping";
 import { Functions } from "./Functions";
 import { PatchList } from "./PatchList";
 import { Properties } from "./Properties";
@@ -14,6 +15,7 @@ const components = {
   properties: Properties,
   stage: StageView,
   functions: Functions,
+  controls: ControlMapping,
 };
 export type PanelId = keyof typeof components;
 
@@ -24,10 +26,11 @@ export const PANELS: Record<PanelId, string> = {
   properties: "Properties",
   stage: "Stageview",
   functions: "Functions",
+  controls: "Control mapping",
 };
 
-export type LayoutName = "Patch" | "Stage";
-export const LAYOUTS: LayoutName[] = ["Patch", "Stage"];
+export type LayoutName = "Patch" | "Stage" | "Controls";
+export const LAYOUTS: LayoutName[] = ["Patch", "Stage", "Controls"];
 
 const STORAGE = "hertz.workspace";
 const theme: DockviewTheme = { name: "hertz", className: "dockview-theme-hertz", colorScheme: "dark", gap: 4 };
@@ -51,6 +54,10 @@ export function applyLayout(name: LayoutName) {
     add("patchlist", { referencePanel: "universe", direction: "right" }, { initialWidth: width * 0.5 });
     add("properties", { referencePanel: "patchlist", direction: "right" }, { initialWidth: 300 });
     add("add", { referencePanel: "properties", direction: "within" });
+  } else if (name === "Controls") {
+    add("controls");
+    add("stage", { referencePanel: "controls", direction: "below" }, { initialHeight: 290 });
+    add("functions", { referencePanel: "stage", direction: "right" }, { initialWidth: width * 0.58 });
   } else {
     add("stage");
     add("functions", { referencePanel: "stage", direction: "below" }, { initialHeight: Math.min(290, height / 2) });

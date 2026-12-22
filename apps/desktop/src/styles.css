@@ -146,3 +146,11 @@ fieldset { border: 0; padding: 0; display: grid; grid-template-columns: auto 110
 .check input { width: auto; }
 dialog footer { display: flex; gap: 8px; }
 dialog footer span { flex: 1; }
+
+.controls h3 { font-size: 12px; margin-top: 8px; }
+.controls td > * { margin-right: 6px; vertical-align: middle; }
+.controls td .check, .controls .check { display: inline-flex; color: var(--text); }
+.controls select, .controls .bar input { width: auto; }
+.controls .percent { width: 48px; padding-inline: 4px; text-align: center; }
+.controls [aria-pressed="true"] { background: var(--accent); color: #06142b; }
+.bar { display: flex; align-items: center; gap: 8px; }

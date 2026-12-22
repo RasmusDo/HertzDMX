@@ -66,7 +66,7 @@ export interface Fixture {
 }
 
 export interface Snapshot {
-  project: { version: number; profiles: FixtureProfile[]; fixtures: Fixture[] };
+  project: { version: number; profiles: FixtureProfile[]; fixtures: Fixture[]; controls: ControlMap };
   programmer: Record<string, Values>;
   conflicts: number[];
   grandMaster: number;
@@ -75,6 +75,47 @@ export interface Snapshot {
   canUndo: boolean;
   canRedo: boolean;
   unsaved: boolean;
+}
+
+export type MidiAddress =
+  | { type: "note"; channel: number; note: number }
+  | { type: "cc" | "cc14"; channel: number; controller: number }
+  | { type: "pitchBend"; channel: number };
+
+export type Control =
+  /** `code` is `KeyboardEvent.code`, so it stays the same key on every keyboard language. */
+  | { type: "key"; code: string }
+  | { type: "midi"; device: string; address: MidiAddress; kind: { type: "button" | "fader" | "encoder"; steps?: string } };
+
+export type Action =
+  | { type: "blackout" | "grandMaster" | "clearProgrammer" | "undo" | "redo" }
+  | { type: "level"; fixtures: number[]; attribute: Attribute }
+  | { type: "layer"; layer: number };
+
+export interface Mapping {
+  id: number;
+  /** null for a mapping that always works. */
+  layer: number | null;
+  control: Control;
+  action: Action;
+  button: "toggle" | "hold";
+  low: number;
+  high: number;
+  pickup: boolean;
+  feedback: { off: number; on: number; blink: boolean } | null;
+}
+
+export interface ControlMap {
+  layers: { id: number; name: string }[];
+  mappings: Mapping[];
+}
+
+export interface ControlStatus {
+  devices: { device: string; port: string | null; error: string | null }[];
+  ports: string[];
+  /** Layers that are on. */
+  layers: number[];
+  learn: { type: "waiting" | "turnBack" } | { type: "learned"; control: Control } | null;
 }
 
 export interface LiveFixture {
@@ -108,5 +149,6 @@ export type Command =
   | { type: "setGrandMaster"; value: number }
   | { type: "setBlackout"; on: boolean }
   | { type: "setHighlight"; fixtures: number[] }
+  | { type: "setControls"; controls: ControlMap }
   | { type: "undo" }
   | { type: "redo" };
