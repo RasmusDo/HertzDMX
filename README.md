@@ -1,5 +1,6 @@
 # Hertz
 
+[![Discord](https://img.shields.io/badge/Discord-join_chat-5865F2?logo=discord&logoColor=white)](https://discord.gg/qwN2dpqXQ8)
 [![Check and build](https://github.com/RasmusDo/HertzDMX/actions/workflows/check.yml/badge.svg)](https://github.com/RasmusDo/HertzDMX/actions/workflows/check.yml)
 [![Latest release](https://img.shields.io/github/v/release/RasmusDo/HertzDMX?include_prereleases&label=release)](https://github.com/RasmusDo/HertzDMX/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/RasmusDo/HertzDMX/total)](https://github.com/RasmusDo/HertzDMX/releases)
