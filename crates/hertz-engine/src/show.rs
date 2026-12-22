@@ -728,18 +728,23 @@ impl Show {
                     _ => (next_id(before.project.scenes.iter().map(|s| s.id)), None),
                 };
                 self.edit(command)?;
+                // Storing and handing over the lights is one step for undo.
+                let edited = self.state != before;
+                let history = std::mem::take(&mut self.undo);
+                let mut started = Ok(());
                 if self.blind {
                     // Nothing changes on stage.
                     let mut next = self.state.clone();
                     next.let_go(&reach_of_scene(&next.project, &self.clocks, scene));
                     self.remember(next, None);
                 } else {
-                    self.go(scene, step, false)?;
+                    started = self.go(scene, step, false);
                 }
-                // Storing and handing over the lights is one step for undo.
-                while self.undo.last().is_some_and(|last| *last != before) {
-                    self.undo.pop();
+                self.undo = history;
+                if !edited && self.state != before {
+                    self.add_to_history(before);
                 }
+                started?;
             }
             Command::Next { scene } if !self.player.is_running(scene) => {
                 self.go(scene, None, false)?;
@@ -902,14 +907,18 @@ impl Show {
         let same_gesture = gesture.is_some() && gesture == self.gesture;
         let previous = std::mem::replace(&mut self.state, next);
         if !same_gesture {
-            if self.undo.len() == HISTORY_LIMIT {
-                self.undo.remove(0);
-            }
-            self.undo.push(previous);
+            self.add_to_history(previous);
         }
         self.redo.clear();
         self.gesture = gesture;
         self.follow_state(self.clocks.start());
+    }
+
+    fn add_to_history(&mut self, state: State) {
+        if self.undo.len() == HISTORY_LIMIT {
+            self.undo.remove(0);
+        }
+        self.undo.push(state);
     }
 
     /// Lets everything that runs keep up with a changed project or programmer.

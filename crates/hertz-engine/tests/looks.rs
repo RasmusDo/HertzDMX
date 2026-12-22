@@ -1063,9 +1063,14 @@ fn scenes_can_be_put_in_another_order_and_folder_while_they_run() {
         .is_err());
 }
 
+/// The scenes that are not on their way out.
 fn running(stage: &Stage) -> Vec<u32> {
-    let scenes = stage.frame().scenes;
-    scenes.iter().map(|s| s.scene).collect()
+    let scenes = serde_json::to_value(stage.frame().scenes).unwrap();
+    let scenes = scenes.as_array().unwrap().iter();
+    let staying = scenes.filter(|s| s["phase"] != "fadeOut");
+    staying
+        .map(|s| s["scene"].as_u64().unwrap() as u32)
+        .collect()
 }
 
 /// Makes a scene of these values without a fade and leaves the programmer empty.
@@ -1306,4 +1311,47 @@ fn a_new_step_can_take_over_the_lights_at_once() {
     let show = stage.show.snapshot();
     assert_eq!(show.programmer_effects.len(), 1);
     assert_eq!(show.project.scenes[0].steps.len(), 1);
+}
+
+#[test]
+fn a_chase_that_takes_over_fades_the_lights_that_it_reaches_later() {
+    let mut stage = Stage::dimmers(2);
+    let full = json!({ "dimmer": 1.0 });
+    scene_of(&mut stage, &[(1, full.clone()), (2, full.clone())]);
+    scene_of(&mut stage, &[(1, full.clone())]);
+    stage.set(2, full);
+    stage.send(json!({ "type": "addStep", "scene": 2 }));
+    stage.send(json!({ "type": "clearProgrammer" }));
+    stage.send(go(1));
+    stage.wait(2000);
+    stage.send(go(2));
+    let mut last = 255;
+    for _ in 0..50 {
+        stage.wait(20);
+        let [_, second] = stage.dmx::<2>();
+        assert!(last - second < 30, "it jumped from {last} to {second}");
+        last = second;
+    }
+    assert_eq!(stage.dmx(), [255, 0]);
+    assert_eq!(running(&stage), [2]);
+}
+
+#[test]
+fn storing_the_same_again_keeps_the_history() {
+    let mut stage = Stage::dimmers(1);
+    // A dimmer cannot pan, so no scene ever takes this over.
+    let points = json!([{ "attribute": "pan", "points": ramp() }]);
+    let kind = json!({ "type": "curve", "curves": points, "duration": beats(4.0), "loop": true });
+    stage.set(1, json!({ "dimmer": 1.0 }));
+    stage.effect(json!({ "fixtures": [1], "kind": kind }));
+    stage.send(json!({ "type": "createScene", "name": "Scene", "start": true }));
+    let store =
+        json!({ "type": "storeStep", "scene": 1, "step": 1, "merge": false, "start": true });
+    stage.send(store.clone());
+    stage.send(store);
+    for _ in 0..2 {
+        stage.send(json!({ "type": "undo" }));
+    }
+    assert!(stage.show.snapshot().project.scenes.is_empty());
+    assert!(stage.show.snapshot().can_undo);
 }

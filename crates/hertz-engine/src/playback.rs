@@ -122,7 +122,9 @@ impl Player {
         }
     }
 
-    /// Ends every scene that newer ones have covered completely, as soon as those have faded in.
+    /// Fades out every scene that newer ones have covered completely, as soon as those have faded
+    /// in. A step of a newer scene can leave lights to its other steps, so the older scene may
+    /// still show there.
     pub fn end_covered(&mut self, reach: impl Fn(SceneId) -> Reach) {
         let mut arrived = false;
         for playback in &mut self.running {
@@ -153,7 +155,11 @@ impl Player {
                 }
             }
         }
-        self.running.retain(|p| !covered.contains(&p.scene));
+        for playback in &mut self.running {
+            if covered.contains(&playback.scene) && playback.phase != Phase::FadeOut {
+                playback.fade_out();
+            }
+        }
     }
 
     /// Starts or restarts a scene, or resumes a paused one when no step is given.
