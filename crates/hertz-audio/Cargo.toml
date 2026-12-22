@@ -1,6 +1,6 @@
 [package]
 name = "hertz-audio"
-description = "Plays the sound of timelines and draws waveforms"
+description = "Plays the sound of timelines, draws waveforms and measures loudness"
 version.workspace = true
 edition.workspace = true
 repository.workspace = true

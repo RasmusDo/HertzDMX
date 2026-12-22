@@ -6,12 +6,14 @@ import { START_BPM } from "../effects/parts";
 import { fromHex, type Rgb, toHex } from "../effects/shapes";
 import { FolderButton, NumberField, TextField, useClosed } from "../fields";
 import { attempt, useApp } from "../store";
-import type { Palette } from "../types";
+import type { Palette, Project, Timeline } from "../types";
+import { clock } from "../timeline";
 import { showPanel } from "../workspace";
 import "./autoscript.css";
+import { Music } from "./Music";
 import { Stage } from "./Stage";
-import type { Choices, Energy, Plan, Preview, Scheme } from "./types";
-import { leftOut, summary } from "./words";
+import type { Along, Choices, Energy, Plan, Preview, Scheme, Song } from "./types";
+import { count, leftOut, summary } from "./words";
 
 const ENERGIES: [Energy, string, string][] = [
   ["calm", "Calm", "Slow colors and soft movement"], ["groove", "Groove", "Waves and color changes on the beat"],
@@ -21,6 +23,7 @@ const FIRST = ["Ocean", "Sunset", "Neon", "Fire"];
 const MOST_SEEDS = 9999;
 const MOST_COLOURS = 6;
 const NONE: never[] = [];
+const BARS = [4, 8, 16];
 
 interface State extends Omit<Choices, "fixtures" | "schemes"> {
   /** Only the selected lights. */
@@ -29,10 +32,11 @@ interface State extends Omit<Choices, "fixtures" | "schemes"> {
   schemes: string[];
   palettes: number[];
   own: Scheme[];
+  song: Song | null;
 }
 
 /** Kept while the panel is closed. */
-const useChoices = create<State>(() => ({ seed: 1, selected: false, energies: ["calm", "groove", "peak"], loops: true, schemes: FIRST, palettes: [], own: [] }));
+const useChoices = create<State>(() => ({ seed: 1, selected: false, energies: ["calm", "groove", "peak"], loops: true, schemes: FIRST, palettes: [], own: [], song: null }));
 const change = useChoices.setState;
 
 const toggle = <T,>(list: T[], item: T) => (list.includes(item) ? list.filter((other) => other !== item) : [...list, item]);
@@ -44,26 +48,28 @@ function useSchemes() {
   return schemes;
 }
 
-/** What the choices would add. It is made again whenever they or the show change. */
-function usePlan(choices: Choices) {
+/** What a command would add. It is asked again whenever the choices or the show change. */
+function useAnswer<A extends object, T>(command: string, args: A | null) {
   const project = useApp((s) => s.show?.project);
-  const [result, setResult] = useState<{ choices: Choices; plan: Plan | null; error: string | null } | null>(null);
-  const key = JSON.stringify(choices);
+  const [result, setResult] = useState<{ key: string; args: A; value: T | null; error: string | null } | null>(null);
+  const key = JSON.stringify(args);
   useEffect(() => {
     let current = true;
-    const made: Choices = JSON.parse(key);
+    const sent: A | null = JSON.parse(key);
     const timer = setTimeout(() => {
-      invoke<Plan>("autoscript_plan", { choices: made }).then(
-        (plan) => { if (current) setResult({ choices: made, plan, error: null }); },
-        (error) => { if (current) setResult({ choices: made, plan: null, error: String(error) }); },
+      if (!sent) return setResult(null);
+      invoke<T>(command, { ...sent } as Record<string, unknown>).then(
+        (value) => { if (current) setResult({ key, args: sent, value, error: null }); },
+        (error) => { if (current) setResult({ key, args: sent, value: null, error: String(error) }); },
       );
     }, 100);
     return () => {
       current = false;
       clearTimeout(timer);
     };
-  }, [key, project]);
-  return result;
+  }, [command, key, project]);
+  // An older answer stays on the screen until the new one is there.
+  return { ...result, isNew: result?.key === key };
 }
 
 function Swatches({ colours }: { colours: Rgb[] }) {
@@ -87,7 +93,44 @@ function OwnScheme({ scheme, onChange, onDelete }: { scheme: Scheme; onChange: (
   );
 }
 
-function Settings({ schemes, palettes, selection }: { schemes: Scheme[]; palettes: Palette[]; selection: number }) {
+function MusicSettings({ timelines, song }: { timelines: Timeline[]; song: Song | null }) {
+  const update = (part: Partial<Song>) => song && change({ song: { ...song, ...part } });
+  const timeline = timelines.find((t) => t.id === song?.timeline);
+  return (
+    <>
+      <h3>Along a song</h3>
+      {timelines.length > 0 ? (
+        <div className="bar">
+          <button aria-pressed={!song} onClick={() => change({ song: null })}>Off</button>
+          {timelines.map((t) => (
+            <button key={t.id} aria-pressed={song?.timeline === t.id} title="Places the looks along the music on this timeline"
+              onClick={() => change({ song: { bars: 8, inShow: false, ...song, timeline: t.id, energies: {} } })}>{t.name}</button>
+          ))}
+        </div>
+      ) : (
+        <div className="bar">
+          <span className="hint">Hertz can place the looks along a song. Add a sound file to a timeline first.</span>
+          <button onClick={() => showPanel("timeline")}>Show the timeline</button>
+        </div>
+      )}
+      {song && timeline && (
+        <>
+          <div className="bar">
+            <button aria-pressed={!song.inShow} onClick={() => update({ inShow: false })}>New looks</button>
+            <button aria-pressed={song.inShow} title="Uses looks from Autoscript that you added before, with your changes" onClick={() => update({ inShow: true })}>Looks in the show</button>
+          </div>
+          <div className="bar">
+            <span className="hint">Change the look every</span>
+            {BARS.map((bars) => <button key={bars} aria-pressed={song.bars === bars} onClick={() => update({ bars })}>{bars} bars</button>)}
+          </div>
+          <span className="hint">The bars follow the timeline: {Math.round(timeline.bpm * 10) / 10} BPM with the first beat at {clock(timeline.firstBeatMs)}. If that does not fit the song, set it there first.</span>
+        </>
+      )}
+    </>
+  );
+}
+
+function Settings({ schemes, palettes, selection, timelines, song }: { schemes: Scheme[]; palettes: Palette[]; selection: number; timelines: Timeline[]; song: Song | null }) {
   const state = useChoices();
   const { seed, selected, energies, loops, own } = state;
   const setOwn = (index: number, scheme: Scheme) => change({ own: own.with(index, scheme) });
@@ -98,6 +141,7 @@ function Settings({ schemes, palettes, selection }: { schemes: Scheme[]; palette
         <button aria-pressed={!selected} onClick={() => change({ selected: false })}>All lights</button>
         <button aria-pressed={selected} title="Select lights on the stage view first" onClick={() => change({ selected: true })}>Selected ({selection})</button>
       </div>
+      <MusicSettings timelines={timelines} song={song} />
       <h3>Color schemes</h3>
       <div className="schemes">
         {schemes.map((s) => (
@@ -139,68 +183,95 @@ function Settings({ schemes, palettes, selection }: { schemes: Scheme[]; palette
 export function Autoscript() {
   const project = useApp((s) => s.show?.project);
   const selection = useApp((s) => s.selection);
-  const bpm = useApp((s) => Math.round(s.live?.beats.find((b) => b.master === 0)?.bpm ?? START_BPM));
+  const liveBpm = useApp((s) => Math.round(s.live?.beats.find((b) => b.master === 0)?.bpm ?? START_BPM));
   const ready = useSchemes();
   const state = useChoices();
   const { isClosed, toggle: toggleFolder } = useClosed();
   const [open, setOpen] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [added, setAdded] = useState<{ text: string; scene: number } | null>(null);
+  const [added, setAdded] = useState<{ text: string; song: Song | null; isThere: (project: Project) => boolean } | null>(null);
   const [adding, setAdding] = useState(false);
 
   const known = new Set(ready.map((s) => codes(s.colours)));
   const palettes = (project?.palettes ?? NONE).filter((p) => !known.has(codes(p.colours)));
-  const waiting = state.selected && !selection.length;
-  const result = usePlan({
+  const timelines = (project?.timelines ?? NONE).filter((t) => t.clips.some((clip) => clip.content.type === "audio"));
+  // The timeline or its sound may be gone.
+  const timeline = timelines.find((t) => t.id === state.song?.timeline);
+  const song = timeline ? state.song : null;
+  const bpm = timeline?.bpm ?? liveBpm;
+  const waiting = state.selected && !selection.length && !song?.inShow;
+  const choices: Choices = {
     seed: state.seed, energies: state.energies, loops: state.loops, fixtures: state.selected ? selection : NONE,
     schemes: waiting ? NONE : [...ready.filter((s) => state.schemes.includes(s.name)), ...palettes.filter((p) => state.palettes.includes(p.id)), ...state.own]
       .map(({ name, colours }) => ({ name, colours })),
-  });
-  const plan = waiting ? null : result?.plan;
-  const scenes = plan?.scenes ?? NONE;
+  };
+  const result = useAnswer<{ choices: Choices }, Plan>("autoscript_plan", { choices });
+  const music = useAnswer<{ choices: Choices; song: Song }, Along>("autoscript_song", song && !waiting ? { choices, song } : null);
+  const plan = waiting ? null : result.value;
+  const scenes = (song?.inShow ? plan?.inShow.filter((s) => s.energy && state.energies.includes(s.energy)) : plan?.scenes) ?? NONE;
   const look = scenes.find((s) => s.name === open) ?? scenes[0];
+  const along = song && !waiting ? music.value : null;
 
   useEffect(() => {
-    if (!result?.plan || !look) return setPreview(null);
+    if (!result.value || !result.args || !look) return setPreview(null);
     let current = true;
-    invoke<Preview>("autoscript_preview", { choices: result.choices, scene: look.scene, bpm })
+    invoke<Preview>("autoscript_preview", { choices: result.args.choices, scene: look.scene, bpm })
       // The show may have changed in the meantime. A new plan is then on its way.
       .then((made) => { if (current) setPreview(made); }, () => { if (current) setPreview(null); });
     return () => { current = false; };
-  }, [result, look?.scene, bpm]);
+  }, [result.value, look?.scene, bpm]);
 
   if (!project) return null;
   const folders = [...new Set(scenes.map((s) => s.folder))].map((folder) => [folder, scenes.filter((s) => s.folder === folder)] as const);
-  const isNew = added !== null && project.scenes.some((s) => s.id === added.scene);
+  const isNew = added?.isThere(project) ?? false;
+  const canAdd = scenes.length > 0 && !adding && (!song || (along !== null && music.isNew));
+  const what = plan && [
+    !song?.inShow && summary(plan), along && timeline && `${count(along.clips.length, "clip")} on “${timeline.name}”`,
+  ].filter(Boolean).join(", and ");
   const add = () => attempt(async () => {
-    if (!result || !plan || !scenes[0]) return;
+    const first = scenes[0]?.scene;
+    const args = song ? music.args : result.args;
+    if (!args || !what) return;
     setAdding(true);
     try {
-      await invoke("autoscript_add", { choices: result.choices });
-      setAdded({ text: summary(plan), scene: scenes[0].scene });
+      await invoke("autoscript_add", { ...args });
+      const lanes = timeline?.lanes.length ?? 0;
+      setAdded({
+        text: what, song,
+        isThere: (p) => (song ? (p.timelines.find((t) => t.id === song.timeline)?.lanes.length ?? 0) > lanes : p.scenes.some((s) => s.id === first)),
+      });
     } finally {
       setAdding(false);
     }
   });
   const problem = !project.fixtures.length ? "Add lights and place them on the stage view first. Hertz then makes looks that fit them."
-    : waiting ? "Select lights on the stage view, or use all lights." : result?.error ?? (plan && !scenes.length ? "Choose a color scheme and at least one kind of look." : null);
+    : waiting ? "Select lights on the stage view, or use all lights." : result.error ?? (!plan || scenes.length ? music.error
+      : song?.inShow ? "There are no looks from Autoscript with this energy in the show yet. Use new looks instead." : "Choose a color scheme and at least one kind of look.");
 
   return (
     <div className="autoscript-panel"><div className="panel autoscript">
-      <Settings schemes={ready} palettes={palettes} selection={selection.length} />
+      <Settings schemes={ready} palettes={palettes} selection={selection.length} timelines={timelines} song={song} />
       <div className="result">
         <div className="stage-preview">
           <Stage preview={problem ? null : preview} slow={look?.energy === "strobe"} />
           <span className="hint">{problem ?? (look && `${look.name}${look.energy === "strobe" ? ", slower than on the lights" : ""}`)}</span>
         </div>
+        {song && along && (
+          <Music along={along} looks={scenes} shown={look} chosen={song.energies} onShow={(s) => setOpen(s.name)} onChoose={(part, energy) => {
+            const { [part]: _, ...others } = song.energies;
+            change({ song: { ...song, energies: energy ? { ...others, [part]: energy } : others } });
+          }} />
+        )}
         <div className="bar">
-          <button className="primary" disabled={!scenes.length || adding} onClick={add}><Sparkles size={14} /> {isNew ? "Add these too" : "Add to the show"}</button>
-          <span className="hint">{plan && scenes.length > 0 && `Adds ${summary(plan)}. ${leftOut(plan, project.fixtures)}`}</span>
+          <button className="primary" disabled={!canAdd} onClick={add}><Sparkles size={14} /> {isNew ? "Add these too" : song ? "Add to the timeline" : "Add to the show"}</button>
+          <span className="hint">{song && !along && !problem ? "Listening to the song" : what && scenes.length > 0 && `Adds ${what}. ${plan && !song?.inShow ? leftOut(plan, project.fixtures) : ""}`}</span>
         </div>
-        {isNew && (
+        {isNew && added && (
           <div className="bar added" role="status">
             <span>Added {added.text}. One undo takes all of it away.</span>
-            <button onClick={() => showPanel("scenes")}>Show the scenes</button>
+            {added.song
+              ? <button onClick={() => { useApp.setState({ timeline: added.song!.timeline }); showPanel("timeline"); }}>Show the timeline</button>
+              : <button onClick={() => showPanel("scenes")}>Show the scenes</button>}
             <button aria-label="Close" title="Close" onClick={() => setAdded(null)}><X size={13} /></button>
           </div>
         )}

@@ -1,11 +1,12 @@
 import type { Fixture } from "../types";
-import type { Plan } from "./types";
+import { clock } from "../timeline";
+import type { Part, Plan } from "./types";
 
 const REASONS: Record<Plan["leftOut"][number]["reason"], string> = {
   cannotDim: "cannot be dimmed", laser: "lasers", fog: "smoke and haze", notALight: "not lights",
 };
 
-const count = (number: number, one: string, more = `${one}s`) => `${number} ${number === 1 ? one : more}`;
+export const count = (number: number, one: string, more = `${one}s`) => `${number} ${number === 1 ? one : more}`;
 
 function list(parts: string[]): string {
   return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0] ?? "";
@@ -25,4 +26,10 @@ export function leftOut(plan: Plan, fixtures: Fixture[]): string {
     return `${names.length > 3 ? count(names.length, "light") : list(names)} (${REASONS[reason]})`;
   });
   return parts.length ? `Left out: ${list(parts)}.` : "";
+}
+
+/** Such as "Part 2, from 0:21 to 0:52, 12 bars". */
+export function partName(part: Part, index: number): string {
+  const short = (ms: number) => clock(Math.floor(ms / 1000) * 1000).split(".")[0];
+  return `Part ${index + 1}, from ${short(part.startMs)} to ${short(part.endMs)}, ${count(part.levels.length, "bar")}`;
 }
