@@ -38,6 +38,10 @@ export function stopLearning() {
   return true;
 }
 
+/** A key that is mapped, or about to be. It must not also press the focused button, scroll the page or work a shortcut. */
+export const isTaken = (code: string) => isLearning()
+  || !!useApp.getState().show?.project.controls.mappings.some((m) => m.control.type === "key" && m.control.code === code);
+
 /** Sends key presses to the mappings. Returns a function that stops it. */
 export function forwardKeys() {
   const key = (code: string, pressed: boolean) => void invoke("control_key", { code, pressed }).catch(showError);
@@ -48,9 +52,7 @@ export function forwardKeys() {
     const target = event.target as HTMLElement;
     const typing = target.matches("input:not([type=range]), select, textarea");
     if (!mayPress(event, typing, document.querySelector("dialog[open]:not(.map-control)") !== null)) return;
-    // A mapped or learned key must not also press the focused button or scroll the page.
-    const mapped = useApp.getState().show?.project.controls.mappings.some((m) => m.control.type === "key" && m.control.code === event.code);
-    if (mapped || isLearning()) event.preventDefault();
+    if (isTaken(event.code)) event.preventDefault();
     key(event.code, true);
   };
   const up = (event: KeyboardEvent) => key(event.code, false);

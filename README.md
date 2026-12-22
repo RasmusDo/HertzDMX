@@ -21,6 +21,7 @@ What works today:
 - Send up to 256 universes over Art-Net and sACN, 40 times a second, with a status for every output.
 - Save and open `.hertz` project files. Each one holds everything the show needs, so a show made on Windows opens on
   macOS.
+- Help inside the app, also without the internet: press `F1` or open the Help menu.
 - Automatic backups. After a crash, Hertz offers the changes that were not saved, up to the last 10 seconds.
 
 ## Run it
@@ -149,6 +150,9 @@ installation, and a laser must never point at people. When the DMX signal is los
 | `crates/hertz-project` | Saves, opens and upgrades `.hertz` files, and keeps backups |
 | `apps/desktop/src-tauri` | Desktop app that connects the engine and the interface |
 | `apps/desktop/src` | Interface in React |
+
+The help pages are Markdown files in `apps/desktop/src/help/pages`, one for each topic. When you change a feature, correct its
+page too. Names in **bold** are what stands on the screen, and a test fails when one of them is no longer in the app.
 
 The engine is the only owner of show state. The interface sends commands and draws the snapshots it gets back.
 

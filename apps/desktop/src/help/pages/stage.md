@@ -1,0 +1,29 @@
+# Stage view, selecting and groups
+
+The [Stageview](panel:stage) shows your lights from above, with their color, their brightness and where they point. The top is
+the back of the stage. It shows what Hertz sends, so it works without any lights connected.
+
+## Select lights
+
+- Click a light to select it. Hold `Shift` or `Ctrl` to add more, or drag a box around them.
+- **All** selects every light. **Select** has every other light, and turns the order around or shuffles it.
+- `Escape` selects none.
+
+The order you pick lights in matters. Effects and values that spread over several lights follow it.
+
+## Place lights
+
+Drag lights to where they stand in the room. **Arrange** puts the selected lights in a row, a grid or a circle, or mirrors them.
+Autoscript uses these places to make its looks.
+
+Turn the mouse wheel to zoom, and drag with the right mouse button to move around. **Fit** shows every light again.
+
+## Groups
+
+Select lights and press **Group** below the stage. Give the group a name, such as "Truss/Left" for the group Left in the folder
+Truss. Press the group to select its lights again. Right-click it to rename it, change its lights or delete it.
+
+## A window of its own
+
+**Own window** opens the stage view in a second window that you can move to another screen. The same lights are selected in
+both.
