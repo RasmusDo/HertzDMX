@@ -1,9 +1,18 @@
 [package]
 name = "hertz-fixtures"
-description = "Built-in fixture profiles"
+description = "Fixture library, imports and custom fixtures"
 version.workspace = true
 edition.workspace = true
 repository.workspace = true
 
 [dependencies]
 hertz-model.workspace = true
+indexmap = { version = "2", features = ["serde"] }
+regex = "1"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile = "3"

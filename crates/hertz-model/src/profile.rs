@@ -355,7 +355,8 @@ impl Channel {
             return value;
         };
         let along = if level.start == level.end {
-            0.5
+            // Off is the very start of its range, which is 0 on most lights.
+            f32::from(value > 0.0) / 2.0
         } else {
             ((value - level.start) / (level.end - level.start)).clamp(0.0, 1.0)
         };
@@ -447,19 +448,21 @@ impl Mode {
         }
     }
 
+    /// True if a dimmer sits in front of every channel with this attribute. A dimmer that is not
+    /// always on its slot does not count.
+    pub fn is_dimmed(&self, attribute: Attribute) -> bool {
+        self.all_channels()
+            .filter(|c| c.attributes().any(|a| a == attribute))
+            .all(|colour| {
+                self.channels.iter().any(|c| {
+                    is_whole_dimmer(c)
+                        || (c.attribute == Attribute::Dimmer && c.pixel == colour.pixel)
+                })
+            })
+    }
+
     /// Scales the light output. At 0.0 the light goes dark by every means it has.
     pub fn apply_master(&self, values: &mut Values, master: f32) {
-        // Colours are dimmed only where no dimmer sits in front of them. A dimmer that is not
-        // always on its slot does not count.
-        let dimmed = |colour: &Channel| {
-            self.channels.iter().any(|c| {
-                is_whole_dimmer(c) || (c.attribute == Attribute::Dimmer && c.pixel == colour.pixel)
-            })
-        };
-        let bare = |attribute: Attribute| {
-            self.all_channels()
-                .any(|c| c.attributes().any(|a| a == attribute) && !dimmed(c))
-        };
         // Programs make their own light, and many simple lights ignore the dimmer while one runs.
         // A moving head follows its dimmer, and stopping its program would move it.
         let stop_programs = master <= 0.0
@@ -473,8 +476,8 @@ impl Mode {
                 {
                     *value = 0.0;
                 }
-                a if a.is_colour() && bare(a) => *value *= master,
-                a if a.is_filter() && bare(a) => *value = 1.0 - (1.0 - *value) * master,
+                a if a.is_colour() && !self.is_dimmed(a) => *value *= master,
+                a if a.is_filter() && !self.is_dimmed(a) => *value = 1.0 - (1.0 - *value) * master,
                 _ => {}
             }
         }
@@ -648,7 +651,7 @@ mod tests {
             assert!(byte <= 134, "master at {step}% sent {byte}");
         }
         assert_eq!(send(&mode, &[(Dimmer, 1.0), (Strobe, 1.0)], 1.0), [239]);
-        assert!(send(&mode, &[(Dimmer, 1.0), (Strobe, 1.0)], 0.0)[0] <= 7);
+        assert_eq!(send(&mode, &[(Dimmer, 1.0), (Strobe, 1.0)], 0.0), [0]);
     }
 
     #[test]
@@ -663,7 +666,7 @@ mod tests {
         )]);
         assert_eq!(send(&mode, &[], 1.0), [14]);
         assert_eq!(send(&mode, &[(Strobe, 1.0)], 1.0), [20]);
-        assert_eq!(send(&mode, &[(Strobe, 1.0)], 0.0), [4]);
+        assert_eq!(send(&mode, &[(Strobe, 1.0)], 0.0), [0]);
     }
 
     #[test]
