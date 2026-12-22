@@ -194,7 +194,11 @@ let wanted: PanelId | null = null;
 
 /** Shows a panel, putting it back if it was closed. */
 export function showPanel(id: PanelId) {
-  if (api) return (api.getPanel(id) ?? add(id)).api.setActive();
+  if (api) {
+    // Autoscript needs room, and every built-in layout starts with its largest panel.
+    const largest = id === "autoscript" ? api.panels[0] : undefined;
+    return (api.getPanel(id) ?? add(id, largest && { referencePanel: largest, direction: "within" })).api.setActive();
+  }
   // The Touch page is open.
   wanted = id;
   openTab(homeOf(id));
