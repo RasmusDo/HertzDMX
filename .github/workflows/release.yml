@@ -37,4 +37,4 @@ jobs:
           commit=$(gh run view "$RUN" --json headSha --jq .headSha)
           find installers -type f
           gh release create "$TAG" --prerelease --target "$commit" --title "Hertz ${TAG#v}" --notes "$NOTES" \
-            installers/hertz-windows-latest/*.exe installers/hertz-macos-latest/*.dmg
+            installers/hertz-windows-latest/nsis/*.exe installers/hertz-macos-latest/dmg/*.dmg
