@@ -5,7 +5,7 @@ import type { Preview } from "./types";
 const PARTS = 6;
 const EDGE = 26;
 /** Plays a look on a small copy of the stage view. The real lights stay as they are. */
-export function Stage({ preview, speed }: { preview: Preview | null; speed: number }) {
+export function Stage({ preview }: { preview: Preview | null }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const element = canvas.current!;
@@ -28,7 +28,7 @@ export function Stage({ preview, speed }: { preview: Preview | null; speed: numb
       const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
       const scale = Math.min(64, (width - 2 * EDGE) / Math.max(right - left, 0.01), (height - 2 * EDGE) / Math.max(bottom - top, 0.01));
       const radius = Math.min(16, Math.max(3, scale * 0.3));
-      const seconds = Math.max(0, now - started) / 1000 * speed;
+      const seconds = Math.max(0, now - started) / 1000;
       const frame = preview?.frames[Math.floor(seconds * preview.framesPerSecond) % preview.frames.length];
       for (const fixture of fixtures) {
         const x = width / 2 + (fixture.x - (left + right) / 2) * scale;
@@ -56,6 +56,6 @@ export function Stage({ preview, speed }: { preview: Preview | null; speed: numb
     };
     request = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(request);
-  }, [preview, speed]);
+  }, [preview]);
   return <canvas ref={canvas} aria-label="Preview of the look" role="img" />;
 }
