@@ -3,10 +3,14 @@
 
 use crate::clock::{Clocks, Origin};
 use crate::effects::{self, lerp, Masters};
-use hertz_model::{Attribute, EffectId, FixtureId, Look, PresetId, PresetKind, Project, Values};
+use hertz_model::{
+    fixture_of, is_rest, zone_id, zone_of, Attribute, EffectId, FixtureId, Look, PresetId,
+    PresetKind, PresetUse, Project, Values,
+};
 use std::collections::BTreeMap;
 
-/// Values for each fixture. A complete frame has every attribute the fixture can show.
+/// Values for each fixture and each of its zones. A complete frame has every attribute they can show.
+/// With zones, the number of the light itself only has what belongs to no zone.
 pub type Frame = BTreeMap<FixtureId, Values>;
 
 /// What decides a DMX value. Later ones win.
@@ -41,18 +45,34 @@ impl<'a> Layer<'a> {
         }
     }
 
-    /// `None` when the fixture is not patched or cannot show this attribute.
-    pub fn get(&self, fixture: FixtureId, attribute: Attribute) -> Option<f32> {
-        let below = *self.below.get(&fixture)?.get(&attribute)?;
-        let set = self.set.get(&fixture).and_then(|v| v.get(&attribute));
+    /// The parts of a light or zone in the frame, which are more than one for a light with zones.
+    pub fn parts(&self, id: FixtureId) -> impl Iterator<Item = FixtureId> + 'a {
+        let below = self.below;
+        let own = if is_rest(id) { fixture_of(id) } else { id };
+        let zones = (1..).map(move |zone| zone_id(id, zone));
+        let zones = zones.take_while(move |zone| zone_of(id).is_none() && below.contains_key(zone));
+        std::iter::once(own).chain(zones)
+    }
+
+    /// The value of one part. `None` when it is not patched or cannot show this attribute.
+    pub fn get(&self, part: FixtureId, attribute: Attribute) -> Option<f32> {
+        let below = *self.below.get(&part)?.get(&attribute)?;
+        let set = self.set.get(&part).and_then(|v| v.get(&attribute));
         Some(set.copied().unwrap_or(below))
     }
 
-    pub fn set(&mut self, fixture: FixtureId, attribute: Attribute, value: f32) {
-        let known = self.below.get(&fixture);
+    pub fn set_part(&mut self, part: FixtureId, attribute: Attribute, value: f32) {
+        let known = self.below.get(&part);
         if known.is_some_and(|v| v.contains_key(&attribute)) {
-            let values = self.set.entry(fixture).or_default();
+            let values = self.set.entry(part).or_default();
             values.insert(attribute, value.clamp(0.0, 1.0));
+        }
+    }
+
+    /// Sets a light with all its zones, or one zone.
+    pub fn set(&mut self, id: FixtureId, attribute: Attribute, value: f32) {
+        for part in self.parts(id) {
+            self.set_part(part, attribute, value);
         }
     }
 
@@ -67,27 +87,51 @@ impl<'a> Layer<'a> {
     }
 
     /// Turns the other colours off, so the light shows this colour alone. Lights that cannot mix
-    /// colours stay as they are.
-    pub fn set_colour(&mut self, fixture: FixtureId, [red, green, blue]: [f32; 3]) {
-        let Some(known) = self.below.get(&fixture) else {
-            return;
-        };
-        let adds = known.contains_key(&Attribute::Red);
-        if !adds && !known.contains_key(&Attribute::Cyan) {
-            return;
-        }
-        for attribute in known.keys().copied() {
-            let value = match attribute {
-                Attribute::Red => red,
-                Attribute::Green => green,
-                Attribute::Blue => blue,
-                Attribute::Cyan if !adds => 1.0 - red,
-                Attribute::Magenta if !adds => 1.0 - green,
-                Attribute::Yellow if !adds => 1.0 - blue,
-                a if a.is_colour() || a.is_filter() => 0.0,
-                _ => continue,
+    /// colours stay as they are. A part that only has white, in a light that mixes, gives the white
+    /// part of the colour.
+    pub fn set_colour(&mut self, id: FixtureId, [red, green, blue]: [f32; 3]) {
+        let adds = |values: &Values| values.contains_key(&Attribute::Red);
+        let mixes = |values: &Values| adds(values) || values.contains_key(&Attribute::Cyan);
+        let below = self.below;
+        for part in self.parts(id) {
+            let Some(known) = below.get(&part) else {
+                continue;
             };
-            self.set(fixture, attribute, value);
+            let adds = adds(known);
+            let only_white = !mixes(known);
+            if only_white {
+                let mut others = self
+                    .parts(fixture_of(id))
+                    .filter_map(|part| below.get(&part));
+                if !others.any(mixes) {
+                    continue;
+                }
+            }
+            for attribute in known.keys().copied() {
+                let value = match attribute {
+                    a if only_white && a.is_white() => red.min(green).min(blue),
+                    Attribute::Red => red,
+                    Attribute::Green => green,
+                    Attribute::Blue => blue,
+                    Attribute::Cyan if !adds => 1.0 - red,
+                    Attribute::Magenta if !adds => 1.0 - green,
+                    Attribute::Yellow if !adds => 1.0 - blue,
+                    a if a.is_colour() || a.is_filter() => 0.0,
+                    _ => continue,
+                };
+                self.set_part(part, attribute, value);
+            }
+        }
+    }
+
+    /// Sets what a preset with values has for these lights and zones.
+    fn set_preset(&mut self, used: &PresetUse, project: &Project) {
+        if let Some(preset) = project.preset(used.preset) {
+            for id in &used.fixtures {
+                for (id, values) in preset.values_on(*id) {
+                    self.set_all(id, &values);
+                }
+            }
         }
     }
 }
@@ -111,11 +155,7 @@ pub fn render_look<'o>(
         };
         match &preset.kind {
             PresetKind::Selection { .. } => {}
-            PresetKind::Values { .. } => {
-                for id in &used.fixtures {
-                    layer.set_all(*id, &preset.values_for(*id));
-                }
-            }
+            PresetKind::Values { .. } => layer.set_preset(used, project),
             PresetKind::Look { look } => {
                 set_fixed(look, &mut layer, project);
                 for effect in &look.effects {
@@ -138,11 +178,7 @@ pub fn render_look<'o>(
 /// The presets and values of a look preset. It cannot hold another look preset.
 fn set_fixed(look: &Look, layer: &mut Layer, project: &Project) {
     for used in &look.presets {
-        if let Some(preset) = project.preset(used.preset) {
-            for id in &used.fixtures {
-                layer.set_all(*id, &preset.values_for(*id));
-            }
-        }
+        layer.set_preset(used, project);
     }
     for (id, values) in &look.values {
         layer.set_all(*id, values);

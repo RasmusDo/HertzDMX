@@ -3,8 +3,8 @@
 use crate::clock::{Clocks, Origin};
 use crate::layers::Layer;
 use hertz_model::{
-    Attribute, Blend, CurvePoint, Effect, EffectKind, FixtureId, MasterId, Path, Project, Random,
-    Shape, Time, MAIN_MASTER,
+    Attribute, Blend, Cast, CurvePoint, Effect, EffectKind, MasterId, Path, Project, Random, Shape,
+    Time, MAIN_MASTER,
 };
 use std::f32::consts::TAU;
 
@@ -81,11 +81,11 @@ fn beats(time: Time, clocks: &Clocks, beat: MasterId) -> f32 {
 /// last hundreds of times longer than the time between them are cut short by it.
 const MOST_PICKS: usize = 512;
 
-/// The pulses of a random curve that run on each light, as places along the curve below 1.0 with
+/// The pulses of a random curve that run on each unit of the cast, as places along the curve below 1.0 with
 /// the newest first. Empty for any other effect.
 fn pulses(
     effect: &Effect,
-    fixtures: &[FixtureId],
+    Cast { units, .. }: &Cast,
     clocks: &Clocks,
     origin: &Origin,
     masters: Masters,
@@ -98,7 +98,7 @@ fn pulses(
     else {
         return Vec::new();
     };
-    let mut pulses = vec![Vec::new(); fixtures.len()];
+    let mut pulses = vec![Vec::new(); units.len()];
     let (interval, length) = match (*every, *duration) {
         (Time::Ms(every), Time::Ms(length)) => (every, length),
         (every, length) => {
@@ -106,14 +106,13 @@ fn pulses(
             (beats(every, clocks, beat), beats(length, clocks, beat))
         }
     };
-    if fixtures.is_empty() || interval <= 0.0 || length <= 0.0 {
+    if units.is_empty() || interval <= 0.0 || length <= 0.0 {
         return pulses;
     }
     // Two effects on different lights must not pick in the same order.
-    let seed = fixtures.iter().fold(u64::from(effect.id), |seed, id| {
-        scramble(seed ^ u64::from(*id))
-    });
-    let deck = Deck::new(seed, fixtures.len(), *lights as usize);
+    let ids = units.iter().map(|(id, _)| u64::from(*id));
+    let seed = ids.fold(u64::from(effect.id), |seed, id| scramble(seed ^ id));
+    let deck = Deck::new(seed, units.len(), *lights as usize);
     let now = cycles(effect, clocks, origin, masters);
     // Just before the beat that the effect starts on, nothing is picked yet.
     let newest = now.floor() as i64;
@@ -136,16 +135,16 @@ fn pulses(
     pulses
 }
 
-/// How far each light of a random curve is along it, in its newest pulse. 1.0 waits for its turn.
-/// Empty for any other effect.
+/// How far each unit of the cast of a random curve is along it, in its newest pulse. 1.0 waits for
+/// its turn. Empty for any other effect.
 pub fn places(
     effect: &Effect,
-    fixtures: &[FixtureId],
+    cast: &Cast,
     clocks: &Clocks,
     origin: &Origin,
     masters: Masters,
 ) -> Vec<f32> {
-    let pulses = pulses(effect, fixtures, clocks, origin, masters);
+    let pulses = pulses(effect, cast, clocks, origin, masters);
     let newest = pulses.iter().map(|of_light| of_light.first());
     newest.map(|place| place.copied().unwrap_or(1.0)).collect()
 }
@@ -231,15 +230,11 @@ pub fn apply(
     origin: &Origin,
     masters: Masters,
 ) {
-    let fixtures = project.members(&effect.fixtures, &effect.groups);
+    let cast = project.cast(effect);
     let cycles = cycles(effect, clocks, origin, masters);
-    let places = fixtures.iter().map(|id| {
-        let fixture = project.fixture(*id);
-        (*id, fixture.map_or([0.0; 2], |f| [f.x, f.y]))
-    });
-    let steps = effect.pattern.steps(&places.collect::<Vec<_>>());
-    let behind = |i: usize| {
-        let part = steps.at[i] as f32 / steps.total as f32;
+    let steps = effect.pattern.steps(&cast.units, cast.closeness);
+    let behind = |unit: usize| {
+        let part = steps.at[unit] as f32 / steps.total as f32;
         f64::from((effect.phase.start + effect.phase.spread * part) / 360.0)
     };
 
@@ -253,8 +248,8 @@ pub fn apply(
                 return;
             }
             let hold = hold(*delay, *fade, clocks, masters.of(effect).0);
-            for (i, id) in fixtures.iter().enumerate() {
-                let at = wrap(cycles - behind(i)) * colours.len() as f32;
+            for (id, unit) in &cast.members {
+                let at = wrap(cycles - behind(*unit)) * colours.len() as f32;
                 let index = (at as usize).min(colours.len() - 1);
                 let within = at - index as f32;
                 let mix = if within > hold {
@@ -276,39 +271,43 @@ pub fn apply(
             random,
             ..
         } => {
-            let pulses = pulses(effect, &fixtures, clocks, origin, masters);
-            for (i, id) in fixtures.iter().enumerate() {
+            let pulses = pulses(effect, &cast, clocks, origin, masters);
+            for (id, unit) in &cast.members {
                 let x = if *looped {
-                    wrap(cycles - behind(i))
+                    wrap(cycles - behind(*unit))
                 } else {
-                    (cycles - behind(i)).clamp(0.0, 1.0) as f32
+                    (cycles - behind(*unit)).clamp(0.0, 1.0) as f32
                 };
                 for curve in curves {
-                    let Some(below) = layer.get(*id, curve.attribute) else {
-                        continue;
-                    };
                     let value = match random {
-                        Some(_) => overlap(&curve.points, &pulses[i]),
+                        Some(_) => overlap(&curve.points, &pulses[*unit]),
                         None => sample(&curve.points, x),
                     };
-                    let value = match blend {
-                        Blend::Replace => value,
-                        Blend::Highest => value.max(below),
-                        Blend::Relative => below + value - 0.5,
-                    };
-                    layer.set(*id, curve.attribute, value);
+                    for part in layer.parts(*id) {
+                        let Some(below) = layer.get(part, curve.attribute) else {
+                            continue;
+                        };
+                        let value = match blend {
+                            Blend::Replace => value,
+                            Blend::Highest => value.max(below),
+                            Blend::Relative => below + value - 0.5,
+                        };
+                        layer.set_part(part, curve.attribute, value);
+                    }
                 }
             }
         }
         EffectKind::Position { path, relative, .. } => {
-            for (i, id) in fixtures.iter().enumerate() {
-                let offset = position(path, wrap(cycles - behind(i)));
+            for (id, unit) in &cast.members {
+                let offset = position(path, wrap(cycles - behind(*unit)));
                 for (axis, attribute) in [Attribute::Pan, Attribute::Tilt].into_iter().enumerate() {
-                    let Some(below) = layer.get(*id, attribute) else {
-                        continue;
-                    };
-                    let center = if *relative { below } else { path.center[axis] };
-                    layer.set(*id, attribute, center + offset[axis]);
+                    for part in layer.parts(*id) {
+                        let Some(below) = layer.get(part, attribute) else {
+                            continue;
+                        };
+                        let center = if *relative { below } else { path.center[axis] };
+                        layer.set_part(part, attribute, center + offset[axis]);
+                    }
                 }
             }
         }

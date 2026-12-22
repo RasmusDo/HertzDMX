@@ -201,6 +201,7 @@ fn a_show_with_scenes_and_mappings_loses_nothing() {
         "version-6-touch-pages",
         "version-7-random",
         "version-8-patterns",
+        "version-9-light-sizes",
     ] {
         let path = format!("tests/shows/{name}.hertz");
         let path = Path::new(&path);

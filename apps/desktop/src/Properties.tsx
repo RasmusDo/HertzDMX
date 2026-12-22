@@ -6,6 +6,7 @@ import { LaserLimits } from "./LaserLimits";
 import { Plan } from "./Plan";
 import { send, showError, useApp } from "./store";
 import type { Command, Fixture, LaserLimits as Limits, Orientation } from "./types";
+import { wholeLights } from "./zones";
 
 function Readdress({ fixtures }: { fixtures: Fixture[] }) {
   const first = fixtures[0]!;
@@ -63,7 +64,9 @@ const TURNS: [keyof Orientation, string][] = [["invertPan", "Invert pan"], ["inv
 
 export function Properties() {
   const show = useApp((s) => s.show);
-  const selection = useApp((s) => s.selection);
+  // A zone has no address or mode of its own, so this is always about the whole light.
+  const selected = useApp((s) => s.selection);
+  const selection = wholeLights(selected);
   // In the order they were picked, which is also the order of numbers and addresses.
   const fixtures = selection.flatMap((id) => show?.project.fixtures.filter((f) => f.id === id) ?? []);
   const first = fixtures[0];

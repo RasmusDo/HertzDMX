@@ -1,7 +1,8 @@
 //! Effects: animations that run on top of fixed values.
 
-use crate::{Attribute, FixtureId, GroupId, MasterId, Pattern, Time};
+use crate::{Attribute, FixtureId, GroupId, MasterId, Pattern, Time, Values};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 pub type EffectId = u32;
 
@@ -17,6 +18,10 @@ pub struct Effect {
     /// Fixtures added to these groups later join the effect.
     #[serde(default)]
     pub groups: Vec<GroupId>,
+    /// Every zone takes a step of its own, like a light. Without this, the zones of a light do the
+    /// same, also when only some of them are in the effect.
+    #[serde(default)]
+    pub zones: bool,
     #[serde(default)]
     pub phase: Phase,
     #[serde(default)]
@@ -84,6 +89,26 @@ pub enum EffectKind {
         #[serde(default)]
         relative: bool,
     },
+}
+
+impl EffectKind {
+    /// What it moves on a light or zone with these values.
+    pub fn moves(&self, values: &Values) -> BTreeSet<Attribute> {
+        let known = |a: &Attribute| values.contains_key(a);
+        match self {
+            Self::Colour { .. } => {
+                let all = values.keys().filter(|a| a.is_colour() || a.is_filter());
+                all.copied().collect()
+            }
+            Self::Curve { curves, .. } => {
+                curves.iter().map(|c| c.attribute).filter(known).collect()
+            }
+            Self::Position { .. } => {
+                let axes = [Attribute::Pan, Attribute::Tilt].into_iter();
+                axes.filter(known).collect()
+            }
+        }
+    }
 }
 
 /// Picks other lights again and again, in an order that is hard to predict.

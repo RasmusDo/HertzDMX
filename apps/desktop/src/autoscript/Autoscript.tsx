@@ -9,6 +9,7 @@ import { attempt, useApp } from "../store";
 import type { Palette, Project, Timeline } from "../types";
 import { beatLater, faster, findTempo, setTempo } from "../tempo";
 import { showPanel } from "../workspace";
+import { wholeLights } from "../zones";
 import "./autoscript.css";
 import { Music } from "./Music";
 import { Stage } from "./Stage";
@@ -206,7 +207,8 @@ function Settings({ schemes, palettes, selection, timelines, song }: { schemes: 
 
 export function Autoscript() {
   const project = useApp((s) => s.show?.project);
-  const selection = useApp((s) => s.selection);
+  const selected = useApp((s) => s.selection);
+  const selection = wholeLights(selected);
   const liveBpm = useApp((s) => Math.round(s.live?.beats.find((b) => b.master === 0)?.bpm ?? START_BPM));
   const ready = useSchemes();
   const state = useChoices();

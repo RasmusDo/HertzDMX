@@ -3,10 +3,10 @@
 use crate::playback::Reach;
 use crate::show::{State, StepPlace};
 use hertz_model::{
-    next_id, Attribute, Clip, Effect, EffectId, EffectKind, FixtureId, Group, GroupId, Look,
-    Master, MasterId, MasterKind, Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse,
-    Scene, SceneId, SceneSettings, Shared, Step, StepId, StepTiming, TimelineId, TouchContent,
-    TouchPage, TouchPageId, Values, MAIN_MASTER,
+    fixture_of, is_among, next_id, rest_id, zone_of, Attribute, Clip, Effect, EffectId, EffectKind,
+    FixtureId, Group, GroupId, Look, Master, MasterId, MasterKind, Palette, PaletteId, Preset,
+    PresetId, PresetKind, PresetUse, Scene, SceneId, SceneSettings, Shared, Step, StepId,
+    StepTiming, TimelineId, TouchContent, TouchPage, TouchPageId, Values, MAIN_MASTER,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -46,6 +46,42 @@ pub struct NewLane {
     pub clips: Vec<Clip>,
 }
 
+/// Values for each part of a light by itself, as in a frame.
+type Fixed = BTreeMap<FixtureId, Values>;
+
+/// Adds values to a look. For a whole light they replace those of its zones.
+pub(crate) fn put(look: &mut Look, id: FixtureId, values: Values) {
+    if values.is_empty() {
+        return;
+    }
+    if zone_of(id).is_none() {
+        look.values.retain(|other, old| {
+            if *other != id && fixture_of(*other) == id {
+                old.retain(|attribute, _| !values.contains_key(attribute));
+            }
+            !old.is_empty()
+        });
+    }
+    look.values.entry(id).or_default().extend(values);
+}
+
+fn has(reach: &Reach, part: FixtureId, attribute: Attribute) -> bool {
+    reach.get(&part).is_some_and(|all| all.contains(&attribute))
+}
+
+fn reach_of(fixed: &Fixed) -> Reach {
+    let keys = fixed
+        .iter()
+        .map(|(part, values)| (*part, values.keys().copied().collect()));
+    keys.collect()
+}
+
+fn add_reach(reach: &mut Reach, more: Reach) {
+    for (part, attributes) in more {
+        reach.entry(part).or_default().extend(attributes);
+    }
+}
+
 const EMPTY_PROGRAMMER: &str = "The programmer is empty. Set some values or start an effect first.";
 
 impl State {
@@ -56,17 +92,19 @@ impl State {
             page.forget_fixtures(gone);
         }
         for group in &mut self.project.groups {
-            group.fixtures.retain(|id| !gone.contains(id));
+            group.fixtures.retain(|id| !is_among(*id, gone));
         }
         for master in &mut self.project.masters {
             if let MasterKind::Group { fixtures, .. } = &mut master.kind {
-                fixtures.retain(|id| !gone.contains(id));
+                fixtures.retain(|id| !is_among(*id, gone));
             }
         }
         for preset in &mut self.project.presets {
             match &mut preset.edit().kind {
-                PresetKind::Selection { fixtures, .. } => fixtures.retain(|id| !gone.contains(id)),
-                PresetKind::Values { own, .. } => own.retain(|id, _| !gone.contains(id)),
+                PresetKind::Selection { fixtures, .. } => {
+                    fixtures.retain(|id| !is_among(*id, gone))
+                }
+                PresetKind::Values { own, .. } => own.retain(|id, _| !is_among(*id, gone)),
                 PresetKind::Look { .. } => {}
             }
         }
@@ -102,7 +140,7 @@ impl State {
         project.scenes.extend(scenes);
         project.validate().map_err(|e| e.to_string())?;
 
-        let fixtures: BTreeSet<_> = project.fixtures.iter().map(|f| f.id).collect();
+        let known = |id: &FixtureId| project.light_of(*id).is_some();
         let groups: BTreeSet<_> = project.groups.iter().map(|g| g.id).collect();
         let presets: BTreeSet<_> = project.presets.iter().map(|p| p.id).collect();
         let masters: BTreeSet<_> = project.masters.iter().map(|m| m.id).collect();
@@ -112,30 +150,25 @@ impl State {
             let effects: BTreeSet<_> = look.effects.iter().map(|e| e.id).collect();
             effects.len() == look.effects.len()
                 && !effects.contains(&0)
-                && look.values.keys().all(|id| fixtures.contains(id))
-                && look.presets.iter().all(|used| {
-                    presets.contains(&used.preset) && used.fixtures.is_subset(&fixtures)
-                })
+                && look.values.keys().all(known)
+                && look
+                    .presets
+                    .iter()
+                    .all(|used| presets.contains(&used.preset) && used.fixtures.iter().all(known))
                 && look.effects.iter().all(|e| {
-                    e.fixtures.iter().all(|id| fixtures.contains(id))
+                    e.fixtures.iter().all(known)
                         && e.groups.iter().all(|id| groups.contains(id))
                         && known_master(e.beat_master)
                         && known_master(e.speed_master)
                 })
         };
-        let sound = new
-            .groups
-            .iter()
-            .all(|g| g.fixtures.iter().all(|id| fixtures.contains(id)))
+        let sound = new.groups.iter().all(|g| g.fixtures.iter().all(known))
             && new.presets.iter().all(|p| match &p.kind {
                 PresetKind::Selection {
                     fixtures: picked,
                     groups: picked_groups,
-                } => {
-                    picked.iter().all(|id| fixtures.contains(id))
-                        && picked_groups.iter().all(|id| groups.contains(id))
-                }
-                PresetKind::Values { own, .. } => own.keys().all(|id| fixtures.contains(id)),
+                } => picked.iter().all(known) && picked_groups.iter().all(|id| groups.contains(id)),
+                PresetKind::Values { own, .. } => own.keys().all(known),
                 PresetKind::Look { look } => complete(look),
             })
             && new.scenes.iter().all(|s| {
@@ -276,35 +309,42 @@ impl State {
         fixtures: &[FixtureId],
         attributes: &BTreeSet<Attribute>,
     ) -> Result<(), String> {
-        let wanted = |id: &FixtureId| fixtures.is_empty() || fixtures.contains(id);
+        let picked: BTreeSet<_> = fixtures.iter().copied().collect();
+        let wanted = |id: FixtureId| picked.is_empty() || is_among(id, &picked);
         match &mut preset.kind {
             PresetKind::Selection { .. } => {
                 return Err("A selection preset is saved from the selection.".into())
             }
             PresetKind::Values { values, own } => {
-                let mut fixed: BTreeMap<FixtureId, Values> = BTreeMap::new();
+                let mut fixed = Fixed::new();
                 for used in &self.programmer.presets {
-                    for (id, attributes) in self.project.coverage(used) {
-                        let all = self.preset_values(used.preset, id);
-                        let covered = all.into_iter().filter(|(a, _)| attributes.contains(a));
-                        fixed.entry(id).or_default().extend(covered);
-                    }
+                    self.lay_preset(&mut fixed, used);
                 }
                 for (id, values) in &self.programmer.values {
-                    fixed.entry(*id).or_default().extend(values);
+                    self.lay(&mut fixed, *id, values);
                 }
-                for (id, values) in &mut fixed {
-                    self.complete_colour(*id, values);
-                }
-                fixed.retain(|id, values| {
+                fixed.retain(|part, _| wanted(*part));
+                for (part, values) in &mut fixed {
+                    self.complete_colour(*part, values);
                     values.retain(|a, _| attributes.is_empty() || attributes.contains(a));
-                    wanted(id) && !values.is_empty()
-                });
-                // The first picked fixture also sets the value for fixtures added later.
+                }
+                let mut found = Look::default();
+                self.gather(&mut found, &fixed, &Reach::new());
+                let mut fixed = found.values;
+                if fixed.is_empty() {
+                    return Err(EMPTY_PROGRAMMER.into());
+                }
+                // The first picked fixture also sets the value for fixtures added later. A zone only
+                // does when it was picked by itself, or its value would go to the whole light.
                 let first = fixtures.iter().find_map(|id| fixed.get(id));
-                let first = first.or_else(|| fixed.values().next());
-                *values = first.ok_or(EMPTY_PROGRAMMER)?.clone();
-                fixed.retain(|_, own| own != values);
+                let whole = || fixed.iter().find(|(id, _)| zone_of(**id).is_none());
+                let first = first.or_else(|| Some(whole()?.1));
+                *values = first.cloned().unwrap_or_default();
+                let lights: BTreeSet<_> = fixed.keys().copied().collect();
+                fixed.retain(|id, own| {
+                    let has_light = zone_of(*id).is_some() && lights.contains(&fixture_of(*id));
+                    own != values || has_light
+                });
                 *own = fixed;
             }
             PresetKind::Look { look } => {
@@ -316,9 +356,17 @@ impl State {
                         self.unlink(&mut copy, id);
                     }
                 }
-                if !fixtures.is_empty() {
-                    let others = self.project.fixtures.iter().map(|f| f.id);
-                    let others = others.filter(|id| !wanted(id)).collect();
+                if !picked.is_empty() {
+                    let mut others = BTreeSet::new();
+                    for light in self.project.fixtures.iter().map(|f| f.id) {
+                        if !picked.iter().any(|id| fixture_of(*id) == light) {
+                            others.insert(light);
+                        } else if !picked.contains(&light) {
+                            let parts = self.project.parts_at(light).into_keys();
+                            let parts = parts.map(|part| self.id_of_part(part));
+                            others.extend(parts.filter(|id| !picked.contains(id)));
+                        }
+                    }
                     self.release(&mut copy, &others);
                 }
                 if copy.is_empty() {
@@ -332,63 +380,148 @@ impl State {
 
     /// A colour is only the same everywhere when all its parts are set, so the parts that were left
     /// alone are added.
-    fn complete_colour(&self, id: FixtureId, values: &mut Values) {
+    fn complete_colour(&self, part: FixtureId, values: &mut Values) {
         let is_colour = |a: &Attribute| a.is_colour() || a.is_filter();
         if !values.keys().any(is_colour) {
             return;
         }
-        let fixture = self.project.fixture(id);
-        if let Some(mode) = fixture.and_then(|f| self.project.mode_of(f)) {
-            for (attribute, value) in mode.defaults() {
-                if is_colour(&attribute) {
-                    values.entry(attribute).or_insert(value);
+        let resting = self.project.parts_at(part).remove(&part);
+        for (attribute, value) in resting.unwrap_or_default() {
+            if is_colour(&attribute) {
+                values.entry(attribute).or_insert(value);
+            }
+        }
+    }
+
+    /// Sets values on every part that a light or zone stands for.
+    fn lay(&self, fixed: &mut Fixed, id: FixtureId, values: &Values) {
+        for (part, values) in self.project.spread(id, values) {
+            fixed.entry(part).or_default().extend(values);
+        }
+    }
+
+    /// Sets everything fixed that a preset holds.
+    fn lay_preset(&self, fixed: &mut Fixed, used: &PresetUse) {
+        let Some(preset) = self.project.preset(used.preset) else {
+            return;
+        };
+        match &preset.kind {
+            PresetKind::Selection { .. } => {}
+            PresetKind::Values { .. } => {
+                let all = used.fixtures.iter().flat_map(|id| preset.values_on(*id));
+                all.for_each(|(id, values)| self.lay(fixed, id, &values));
+            }
+            PresetKind::Look { look } => {
+                for used in &look.presets {
+                    self.lay_preset(fixed, used);
+                }
+                for (id, values) in &look.values {
+                    self.lay(fixed, *id, values);
                 }
             }
         }
     }
 
-    /// The fixed values a preset gives one fixture.
-    fn preset_values(&self, id: PresetId, fixture: FixtureId) -> Values {
-        let Some(preset) = self.project.preset(id) else {
-            return Values::new();
-        };
-        let PresetKind::Look { look } = &preset.kind else {
-            return preset.values_for(fixture);
-        };
-        let mut result = Values::new();
-        for used in look
-            .presets
+    /// Everything that these uses of presets set, for each part by itself.
+    fn covered_by(&self, presets: &[PresetUse]) -> Reach {
+        let mut fixed = Fixed::new();
+        presets
             .iter()
-            .filter(|u| u.fixtures.contains(&fixture))
-        {
-            result.extend(self.preset_values(used.preset, fixture));
+            .for_each(|used| self.lay_preset(&mut fixed, used));
+        reach_of(&fixed)
+    }
+
+    fn is_zoned(&self, id: FixtureId) -> bool {
+        let light = self.project.light_of(id);
+        light.is_some_and(|fixture| self.project.zone_count(fixture) > 0)
+    }
+
+    /// The number that a look has to use for one part of a light, because the number of a light with
+    /// zones stands for all of it there.
+    fn id_of_part(&self, part: FixtureId) -> FixtureId {
+        if zone_of(part).is_none() && self.is_zoned(part) {
+            rest_id(part)
+        } else {
+            part
         }
-        result.extend(look.values.get(&fixture).into_iter().flatten());
-        result
+    }
+
+    /// Adds these values to a look, below those it has already and without what is in `except`.
+    /// Where all parts of a light have the same value, the light gets it as a whole.
+    fn gather(&self, look: &mut Look, fixed: &Fixed, except: &Reach) {
+        for (part, values) in fixed {
+            let light = fixture_of(*part);
+            let zoned = self.is_zoned(*part);
+            let all = if zoned {
+                self.project.parts_at(light)
+            } else {
+                Fixed::new()
+            };
+            for (attribute, value) in values {
+                if has(except, *part, *attribute) {
+                    continue;
+                }
+                let known = |id: FixtureId| {
+                    look.values
+                        .get(&id)
+                        .is_some_and(|v| v.contains_key(attribute))
+                };
+                if zoned && known(light) {
+                    continue;
+                }
+                let same = |(other, resting): (&FixtureId, &Values)| {
+                    !resting.contains_key(attribute)
+                        || (fixed.get(other).and_then(|v| v.get(attribute)) == Some(value)
+                            && !has(except, *other, *attribute))
+                };
+                let id = if zoned && !all.iter().all(same) {
+                    self.id_of_part(*part)
+                } else {
+                    light
+                };
+                let id = if zoned { id } else { *part };
+                look.values
+                    .entry(id)
+                    .or_default()
+                    .entry(*attribute)
+                    .or_insert(*value);
+            }
+        }
+    }
+
+    /// Takes attributes out of the values of a look. A value for a whole light stays on the parts
+    /// that keep it.
+    fn take_values(&self, look: &mut Look, taken: &Reach) {
+        let mut left = Vec::new();
+        look.values.retain(|id, values| {
+            let parts = self.project.spread(*id, values);
+            let mut gone: BTreeSet<Attribute> = BTreeSet::new();
+            for (part, own) in &parts {
+                gone.extend(own.keys().filter(|a| has(taken, *part, **a)));
+            }
+            for (part, own) in parts {
+                let kept = own
+                    .into_iter()
+                    .filter(|(a, _)| gone.contains(a) && !has(taken, part, *a));
+                left.extend(kept.map(|(attribute, value)| (part, attribute, value)));
+            }
+            values.retain(|attribute, _| !gone.contains(attribute));
+            !values.is_empty()
+        });
+        for (part, attribute, value) in left {
+            let own = look.values.entry(self.id_of_part(part)).or_default();
+            own.entry(attribute).or_insert(value);
+        }
     }
 
     /// Replaces the links to a preset with what it holds, so the look stays the same.
     fn unlink(&self, look: &mut Look, id: PresetId) {
         while let Some(index) = look.presets.iter().position(|used| used.preset == id) {
             let used = look.presets.remove(index);
-            let mut covered = self.project.coverage(&used);
-            for later in &look.presets[index..] {
-                for (fixture, attributes) in self.project.coverage(later) {
-                    if let Some(covered) = covered.get_mut(&fixture) {
-                        covered.retain(|a| !attributes.contains(a));
-                    }
-                }
-            }
-            for (fixture, attributes) in covered {
-                let values = self.preset_values(id, fixture);
-                let target = look.values.entry(fixture).or_default();
-                for attribute in attributes {
-                    if let Some(value) = values.get(&attribute) {
-                        target.entry(attribute).or_insert(*value);
-                    }
-                }
-            }
-            look.values.retain(|_, values| !values.is_empty());
+            let mut fixed = Fixed::new();
+            self.lay_preset(&mut fixed, &used);
+            let later = self.covered_by(&look.presets[index..]);
+            self.gather(look, &fixed, &later);
             let kind = self.project.preset(id).map(|p| &p.kind);
             if let Some(PresetKind::Look { look: inner }) = kind {
                 for effect in &inner.effects {
@@ -441,25 +574,24 @@ impl State {
     }
 
     fn link(&self, look: &mut Look, used: PresetUse) {
-        let covered = self.project.coverage(&used);
-        for (fixture, attributes) in &covered {
-            if let Some(values) = look.values.get_mut(fixture) {
-                values.retain(|a, _| !attributes.contains(a));
-            }
-        }
-        look.values.retain(|_, values| !values.is_empty());
+        let covered = self.covered_by(std::slice::from_ref(&used));
+        self.take_values(look, &covered);
         look.presets.retain_mut(|earlier| {
             if earlier.preset == used.preset && used.fixtures.is_superset(&earlier.fixtures) {
                 return false;
             }
-            let before = self.project.coverage(earlier);
             // A look preset may also carry effects, so only another use of it replaces it.
             if !self.is_look(earlier.preset) {
+                let preset = earlier.preset;
                 earlier.fixtures.retain(|id| {
-                    let (Some(old), Some(new)) = (before.get(id), covered.get(id)) else {
-                        return true;
-                    };
-                    !old.is_subset(new)
+                    let old = self.covered_by(&[PresetUse {
+                        preset,
+                        fixtures: [*id].into(),
+                    }]);
+                    let mut all = old
+                        .iter()
+                        .flat_map(|(part, own)| own.iter().map(|a| (*part, *a)));
+                    old.is_empty() || !all.all(|(part, a)| has(&covered, part, a))
                 });
                 return !earlier.fixtures.is_empty();
             }
@@ -475,18 +607,37 @@ impl State {
 
     /// Takes fixtures out of a look, including out of the groups its effects follow.
     fn release(&self, look: &mut Look, fixtures: &BTreeSet<FixtureId>) {
+        // The rest of a light stays when only some of its zones go.
+        let zones = fixtures
+            .iter()
+            .filter(|id| !fixtures.contains(&fixture_of(**id)));
+        let mut taken = Reach::new();
+        for (part, values) in zones.flat_map(|id| self.project.parts_at(*id)) {
+            taken.insert(part, values.into_keys().collect());
+        }
+        if !taken.is_empty() {
+            *look = self.without(std::mem::take(look), &taken);
+        }
+        let fixtures: BTreeSet<_> = fixtures
+            .iter()
+            .copied()
+            .filter(|id| zone_of(*id).is_none())
+            .collect();
+        if fixtures.is_empty() {
+            return;
+        }
         let linked: Vec<_> = look.presets.iter().map(|used| used.preset).collect();
         for id in linked.into_iter().filter(|id| self.is_look(*id)) {
             self.unlink(look, id);
         }
         for effect in &mut look.effects {
             let members = self.project.members(&effect.fixtures, &effect.groups);
-            if members.iter().any(|id| fixtures.contains(id)) {
+            if members.iter().any(|id| is_among(*id, &fixtures)) {
                 effect.fixtures = members;
                 effect.groups.clear();
             }
         }
-        look.forget_fixtures(fixtures);
+        look.forget_fixtures(&fixtures);
         look.presets.retain(|used| !used.fixtures.is_empty());
         look.effects
             .retain(|e| !e.fixtures.is_empty() || !e.groups.is_empty());
@@ -516,9 +667,10 @@ impl State {
         replace: bool,
     ) -> Result<(), String> {
         if replace {
-            let members = self.project.members(&effect.fixtures, &effect.groups);
-            let moved = members.iter().map(|id| (*id, self.uses(&effect, *id)));
-            let moved = moved.collect();
+            let mut moved = Reach::new();
+            for id in self.project.members(&effect.fixtures, &effect.groups) {
+                add_reach(&mut moved, self.uses(&effect, id));
+            }
             let effects = std::mem::take(&mut self.look_mut(step)?.effects);
             let left = self.let_go_of_effects(effects, &moved, Some(effect.id));
             self.look_mut(step)?.effects = left;
@@ -560,15 +712,14 @@ impl State {
         }));
         let whole = self.programmer.clone();
         if !attributes.is_empty() {
-            let lights = self.project.fixtures.iter().filter_map(|fixture| {
-                let all = self.project.mode_of(fixture)?.defaults().into_keys();
-                let others = all.chain([Attribute::Dimmer]);
-                Some((
-                    fixture.id,
-                    others.filter(|a| !attributes.contains(a)).collect(),
-                ))
-            });
-            let others = lights.collect();
+            let mut others = Reach::new();
+            for fixture in &self.project.fixtures {
+                for (part, values) in self.project.parts_at(fixture.id) {
+                    let all = values.into_keys().chain([Attribute::Dimmer]);
+                    let all = all.filter(|a| !attributes.contains(a));
+                    others.insert(part, all.collect());
+                }
+            }
             self.let_go(&others);
         }
         let added = self.add_step(id, None, StepTiming::default());
@@ -579,48 +730,51 @@ impl State {
     /// Takes these attributes of these lights out of the programmer. What it holds besides them
     /// stays the same.
     pub fn let_go(&mut self, taken: &Reach) {
-        let mut look = std::mem::take(&mut self.programmer);
+        let look = std::mem::take(&mut self.programmer);
+        self.programmer = self.without(look, taken);
+    }
+
+    fn without(&self, mut look: Look, taken: &Reach) -> Look {
         let linked: Vec<_> = look.presets.iter().map(|used| used.preset).collect();
         for id in linked.into_iter().filter(|id| self.is_look(*id)) {
             let touches = |used: &PresetUse| {
-                used.preset == id && self.members_of(used).any(|id| taken.contains_key(&id))
+                used.preset == id
+                    && self
+                        .parts_of(used)
+                        .keys()
+                        .any(|part| taken.contains_key(part))
             };
             if look.presets.iter().any(touches) {
                 self.unlink(&mut look, id);
             }
         }
         for at in (0..look.presets.len()).rev() {
-            for (id, attributes) in self.project.coverage(&look.presets[at]) {
-                let Some(taken) = taken.get(&id).filter(|t| !t.is_disjoint(&attributes)) else {
-                    continue;
-                };
-                if self.is_look(look.presets[at].preset) {
+            let preset = look.presets[at].preset;
+            if self.is_look(preset) {
+                continue;
+            }
+            for id in look.presets[at].fixtures.clone() {
+                let fixtures = [id].into();
+                let mut fixed = Fixed::new();
+                self.lay_preset(&mut fixed, &PresetUse { preset, fixtures });
+                let mut all = fixed
+                    .iter()
+                    .flat_map(|(part, own)| own.keys().map(|a| (*part, *a)));
+                if !all.any(|(part, a)| has(taken, part, a)) {
                     continue;
                 }
                 look.presets[at].fixtures.remove(&id);
                 // The rest of the preset turns into values, unless a later preset wins.
-                let later = look.presets[at + 1..].iter();
-                let later: BTreeSet<_> = later
-                    .filter_map(|used| self.project.coverage(used).remove(&id))
-                    .flatten()
-                    .collect();
-                let values = self.preset_values(look.presets[at].preset, id);
-                for (attribute, value) in values {
-                    if !taken.contains(&attribute) && !later.contains(&attribute) {
-                        let own = look.values.entry(id).or_default();
-                        own.entry(attribute).or_insert(value);
-                    }
-                }
+                let mut gone = self.covered_by(&look.presets[at + 1..]);
+                add_reach(&mut gone, taken.clone());
+                self.gather(&mut look, &fixed, &gone);
             }
         }
         look.presets
             .retain(|used| !used.fixtures.is_empty() || self.is_look(used.preset));
-        look.values.retain(|id, values| {
-            values.retain(|a, _| !taken.get(id).is_some_and(|taken| taken.contains(a)));
-            !values.is_empty()
-        });
+        self.take_values(&mut look, taken);
         look.effects = self.let_go_of_effects(std::mem::take(&mut look.effects), taken, None);
-        self.programmer = look;
+        look
     }
 
     /// These effects without what is taken. An effect can come back in parts. `whole` stays as it is.
@@ -641,16 +795,33 @@ impl State {
             let mut kept = Vec::new();
             // Lights that lose only some curves of the effect, by the curves that they keep.
             let mut split: BTreeMap<BTreeSet<Attribute>, Vec<FixtureId>> = BTreeMap::new();
+            let mut changed = false;
             for id in &members {
                 let uses = self.uses(&effect, *id);
-                let left: BTreeSet<_> = match taken.get(id) {
-                    Some(taken) => uses.difference(taken).copied().collect(),
-                    None => uses.clone(),
-                };
-                if left == uses {
+                let mut touched = uses
+                    .iter()
+                    .flat_map(|(part, own)| own.iter().map(|a| (*part, *a)));
+                if !touched.any(|(part, a)| has(taken, part, a)) {
                     kept.push(*id);
-                } else if !left.is_empty() {
-                    split.entry(left).or_default().push(*id);
+                    continue;
+                }
+                changed = true;
+                for (part, own) in &uses {
+                    let left: BTreeSet<_> = own
+                        .iter()
+                        .copied()
+                        .filter(|a| !has(taken, *part, *a))
+                        .collect();
+                    let part = if zone_of(*id).is_none() {
+                        self.id_of_part(*part)
+                    } else {
+                        *id
+                    };
+                    if left == *own && !left.is_empty() {
+                        kept.push(part);
+                    } else if !left.is_empty() {
+                        split.entry(left).or_default().push(part);
+                    }
                 }
             }
             for (left, fixtures) in split {
@@ -661,7 +832,7 @@ impl State {
                 }
                 partly.push(part);
             }
-            if kept.len() < members.len() {
+            if changed {
                 // Lights that the effect could never move are no reason to keep it.
                 if kept.iter().all(|id| self.uses(&effect, *id).is_empty()) {
                     kept.clear();
@@ -676,42 +847,24 @@ impl State {
         look.effects
     }
 
-    /// What an effect moves on one light.
-    fn uses(&self, effect: &Effect, id: FixtureId) -> BTreeSet<Attribute> {
-        let fixture = self.project.fixture(id);
-        let Some(mode) = fixture.and_then(|f| self.project.mode_of(f)) else {
-            return BTreeSet::new();
-        };
-        let all = mode.defaults();
-        let colours = || all.keys().filter(|a| a.is_colour() || a.is_filter());
-        match &effect.kind {
-            EffectKind::Colour { .. } => colours().copied().collect(),
-            EffectKind::Curve { curves, .. } => {
-                let moved = curves.iter().map(|curve| curve.attribute);
-                moved
-                    .filter(|a| {
-                        all.contains_key(a)
-                            || (*a == Attribute::Dimmer && colours().next().is_some())
-                    })
-                    .collect()
-            }
-            EffectKind::Position { .. } => {
-                let moved = [Attribute::Pan, Attribute::Tilt].into_iter();
-                moved.filter(|a| all.contains_key(a)).collect()
-            }
-        }
+    /// What an effect moves on each part of a light or zone.
+    fn uses(&self, effect: &Effect, id: FixtureId) -> Reach {
+        let parts = self.project.parts_at(id).into_iter();
+        let moved = parts.map(|(part, values)| (part, effect.kind.moves(&values)));
+        moved.filter(|(_, moved)| !moved.is_empty()).collect()
     }
 
-    /// The lights that a preset in a look changes, with its values or its effects.
-    fn members_of<'a>(&'a self, used: &'a PresetUse) -> impl Iterator<Item = FixtureId> + 'a {
-        let effects = match self.project.preset(used.preset).map(|p| &p.kind) {
-            Some(PresetKind::Look { look }) => &look.effects[..],
-            _ => &[],
-        };
-        let moved = effects
-            .iter()
-            .flat_map(|e| self.project.members(&e.fixtures, &e.groups));
-        self.project.coverage(used).into_keys().chain(moved)
+    /// Everything that a preset in a look changes, with its values or its effects.
+    fn parts_of(&self, used: &PresetUse) -> Reach {
+        let mut all = self.covered_by(std::slice::from_ref(used));
+        if let Some(PresetKind::Look { look }) = self.project.preset(used.preset).map(|p| &p.kind) {
+            for effect in &look.effects {
+                for id in self.project.members(&effect.fixtures, &effect.groups) {
+                    add_reach(&mut all, self.uses(effect, id));
+                }
+            }
+        }
+        all
     }
 
     pub fn delete_scene(&mut self, id: SceneId) {
@@ -778,7 +931,7 @@ impl State {
                 self.link(&mut look, used);
             }
             for (fixture, values) in stored.values {
-                look.values.entry(fixture).or_default().extend(values);
+                put(&mut look, fixture, values);
             }
             for effect in stored.effects {
                 look.add_effect(effect);

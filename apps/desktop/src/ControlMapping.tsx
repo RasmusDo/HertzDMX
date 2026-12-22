@@ -5,8 +5,9 @@ import { openContextMenu } from "./ContextMenu";
 import { learn } from "./keys";
 import { actionFrom, actionValue, addLayer, addMapping, changeMapping, describe, removeLayer, removeMapping, shape, words } from "./mappings";
 import { send, showError, useApp } from "./store";
-import { nameOf } from "./touchActions";
+import { levelsOf, nameOf } from "./touchActions";
 import type { Attribute, Control, ControlMap, Mapping } from "./types";
+import { countLights, nameOfLight } from "./zones";
 
 const save = (controls: ControlMap) => send({ type: "setControls", controls });
 
@@ -57,14 +58,12 @@ function Row({ map, mapping }: { map: ControlMap; mapping: Mapping }) {
   const change = (part: Partial<Mapping>) => save(changeMapping(map, mapping.id, part));
 
   const targets = action.type === "level" ? action.fixtures : selection;
-  const attributes: Attribute[] = [...new Set(project.fixtures.filter((f) => targets.includes(f.id)).flatMap((f) =>
-    project.profiles.find((p) => p.id === f.profileId)?.modes[f.mode]?.channels.map((c) => c.attribute) ?? [],
-  ))].filter((a) => a !== "unused");
+  const attributes = levelsOf(project, targets);
   if (action.type === "level" && !attributes.includes(action.attribute)) attributes.push(action.attribute);
 
   const hasLevel = shape(action) === "level";
   const value = actionValue(action);
-  const names = targets.map((id) => project.fixtures.find((f) => f.id === id)?.name ?? "a removed light").join(", ");
+  const names = targets.map((id) => nameOfLight(project, id)).join(", ");
 
   return (
     <tr onContextMenu={(e) => openContextMenu(e, [{ label: "Delete", danger: true, run: () => save(removeMapping(map, mapping.id)) }])}>
@@ -115,7 +114,7 @@ function Row({ map, mapping }: { map: ControlMap; mapping: Mapping }) {
             <select aria-label="Function" value={action.attribute} onChange={(e) => change({ action: { ...action, attribute: e.target.value as Attribute } })}>
               {attributes.map((a) => <option key={a} value={a}>{words(a)}</option>)}
             </select>
-            <span title={names}>{targets.length} {targets.length === 1 ? "light" : "lights"}</span>
+            <span title={names}>{countLights(targets)}</span>
             <button disabled={!selection.length} onClick={() => change({ action: { ...action, fixtures: selection, groups: [] } })}>Use selection</button>
           </>
         )}

@@ -17,16 +17,20 @@ impl Stage {
             now: 0,
         };
         stage.show.advance(Duration::ZERO);
-        let library = hertz_fixtures::builtin();
         for id in profiles {
-            let id = format!("generic/{id}");
-            let profile = library.iter().find(|p| p.id == id).unwrap();
-            stage.send(json!({
-                "type": "patch", "profile": profile, "mode": 0, "name": "", "count": 1,
-                "universe": 1, "address": null,
-            }));
+            stage.patch(&format!("generic/{id}"), 0, 1);
         }
         stage
+    }
+
+    /// Adds lights from the library after the others.
+    pub fn patch(&mut self, id: &str, mode: usize, count: usize) {
+        let library = hertz_fixtures::builtin();
+        let profile = library.iter().find(|p| p.id == id).unwrap();
+        self.send(json!({
+            "type": "patch", "profile": profile, "mode": mode, "name": "", "count": count,
+            "universe": 1, "address": null,
+        }));
     }
 
     pub fn dimmers(count: usize) -> Self {

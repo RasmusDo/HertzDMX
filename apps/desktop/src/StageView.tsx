@@ -1,18 +1,19 @@
 import { PictureInPicture2 } from "lucide-react";
-import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 import { shownAccent } from "./accent";
 import { choiceAt, controlsOf } from "./attributes";
-import { arrange, ARRANGEMENTS, leftHalf, type Pick, pick, PICKS } from "./arrange";
+import { arrange, type Arrangement, ARRANGEMENTS, leftHalf, type Pick, pick, PICKS } from "./arrange";
 import { contentsOf, nameLights } from "./contents";
 import { openContextMenu } from "./ContextMenu";
 import { Groups } from "./Groups";
 import { lightMenu } from "./lightMenu";
 import { Menu } from "./Menu";
 import { select, send, useApp } from "./store";
-import { drawBeam, drawBody, extent, type Look, symbolOf } from "./symbols";
+import { drawBeam, drawBody, extent, type Look, symbolOf, zoneAt, zoneBoxes, type ZoneLook } from "./symbols";
 import { isStageWindow, openStageWindow } from "./windows";
-import type { Fixture, FixtureProfile, LiveFixture } from "./types";
+import type { Fixture, FixtureProfile, LiveFixture, LiveZone } from "./types";
 import { useTab } from "./workspace";
+import { fixtureOf, lightOf, type Place, placeOf, placesOf, swapZones, wholeLights, zoneId, zoneOf, zonesOf } from "./zones";
 
 interface View { scale: number; x: number; y: number }
 const START: View = { scale: 72, x: 56, y: 56 };
@@ -28,6 +29,8 @@ const layered = (fixtures: Fixture[]) => [...fixtures].sort((a, b) => b.size - a
 
 /** In pixels from the middle. However small a light is drawn, it can still be clicked. */
 const EASY = 9;
+/** The height that the number of a turn needs in a zone, in pixels. */
+const NUMBERED = 10;
 
 /** A view with every light in it, above the buttons along the bottom. */
 function fit(fixtures: Fixture[], width: number, room: number): View {
@@ -52,7 +55,7 @@ function goboOf(profiles: FixtureProfile[], fixture: Fixture, value: number | nu
 
 type Drag =
   | { kind: "move"; hit: number; startX: number; startY: number; dx: number; dy: number }
-  | { kind: "box"; startX: number; startY: number; x: number; y: number; keep: number[] }
+  | { kind: "box"; startX: number; startY: number; x: number; y: number; keep: number[]; /** Lights to pick zones of. */ open: number[] }
   | { kind: "pan"; moved: boolean; startX: number; startY: number; viewX: number; viewY: number };
 
 /** Cuts the middle, because the number at the end tells similar lights apart. */
@@ -65,19 +68,30 @@ function shorten(context: CanvasRenderingContext2D, name: string, width: number)
   return name.slice(-2).trimStart();
 }
 
-/** The lights to pick from: the selected ones, or all of them when none are selected. */
+/** The lights and zones to pick from: the selected ones, or all lights when none are selected. */
 function picking() {
   const { show, selection } = useApp.getState();
-  const fixtures = show?.project.fixtures ?? [];
-  const all = fixtures.map((f) => f.id);
-  const from = selection.length ? selection : all;
-  return { all, selection, from, lights: from.flatMap((id) => fixtures.filter((f) => f.id === id)) };
+  const project = show?.project ?? { fixtures: [], profiles: [] };
+  const lights = project.fixtures.map((f) => f.id);
+  // With zones selected, the others are the other zones of the same lights.
+  const all = selection.some(zoneOf) ? wholeLights(selection).flatMap((id) => (selection.includes(id) ? id : zonesOf(project, fixtureOf(project, id)))) : lights;
+  const from = selection.length ? selection : lights;
+  return { project, lights, all, selection, from };
 }
 const narrow = (how: Pick) => () => { const { from, all } = picking(); select(pick(from, all, how)); };
-const selectAll = () => select(picking().all);
+const swap = () => { const { selection, all } = picking(); select(pick(selection, all, "invert")); };
+const selectAll = () => select(picking().lights);
+/** Turns the selected lights into their zones, and back. */
+const toggleZones = () => { const { project, selection } = picking(); select(swapZones(project, selection)); };
+/** Whether zones are selected, or null when the selected lights have none. */
+const useZones = () => useApp(({ show, selection }) => {
+  if (selection.some(zoneOf)) return true;
+  return show && selection.some((id) => zonesOf(show.project, fixtureOf(show.project, id)).length > 0) ? false : null;
+});
 
 /** Picks many lights at once, above the stage. */
 function Selecting() {
+  const zones = useZones();
   const building = useTab((s) => s.tab === "control") && !isStageWindow;
   return (
     <div className="stage-select">
@@ -87,10 +101,12 @@ function Selecting() {
       <div className="joined">
         <button title="Keeps every second of the selected lights" onClick={narrow("odd")}>Every 2nd</button>
         <button title="Keeps every third of the selected lights" onClick={narrow("third")}>Every 3rd</button>
-        <button title="Keeps the selected lights on the left side" onClick={() => select(leftHalf(picking().lights))}>Left half</button>
-        <button title="Selects the lights that are not selected now" onClick={() => { const { selection, all } = picking(); select(pick(selection, all, "invert")); }}>Swap</button>
+        <button title="Keeps the selected lights on the left side" onClick={() => { const { project, from } = picking(); select(leftHalf(placesOf(project, from))); }}>Left half</button>
+        <button title="Selects the lights that are not selected now" onClick={swap}>Swap</button>
         <button onClick={() => select([])}>None</button>
       </div>
+      <button aria-pressed={zones === true} disabled={zones === null} onClick={toggleZones}
+        title={zones === null ? "For lights with several zones, such as the segments of a bar" : zones ? "Back to whole lights" : "Selects each zone of these lights, such as the segments of a bar. A click then picks one of them."}>Zones</button>
       <Menu label="Order" title="In which order the lights are selected" items={PICKS.filter(([how]) => how === "reverse" || how === "shuffle").map(([how, label]) => ({ label, run: narrow(how) }))} />
     </div>
   );
@@ -106,22 +122,33 @@ function Selected() {
 /** Lines up the selected lights. */
 function Arranging() {
   const none = useApp((s) => !s.selection.length);
-  return <Menu up label="Arrange" disabled={none} items={ARRANGEMENTS.map(([how, label]) => ({ label, run: () => send({ type: "placeFixtures", positions: arrange(picking().lights, how) }) }))} />;
+  const place = (how: Arrangement) => {
+    const { project, selection } = picking();
+    send({ type: "placeFixtures", positions: arrange(wholeLights(selection).flatMap((id) => fixtureOf(project, id) ?? []), how) });
+  };
+  return <Menu up label="Arrange" disabled={none} items={ARRANGEMENTS.map(([how, label]) => ({ label, run: () => place(how) }))} />;
 }
 
 /** On the Touch page there is room for one row. */
 function TouchSelecting() {
   const none = useApp((s) => !s.selection.length);
+  const zones = useZones();
   return (
     <>
       <div className="joined">
         <button onClick={selectAll}>All</button>
+        <button aria-pressed={zones === true} disabled={zones === null} onClick={toggleZones}>Zones</button>
         <Menu up label="Select" disabled={none} items={PICKS.map(([how, label]) => ({ label, run: () => { const { selection, all } = picking(); select(pick(selection, all, how)); } }))} />
       </div>
       <Groups touch />
     </>
   );
 }
+
+/** The colors for the drawing, which are dark between two flashes. */
+const seen = ({ colour, intensity, strobe }: LiveZone, now: number) => ({
+  colour: colour.map((c) => Math.round(c * 255)) as Look["colour"], level: flash(strobe, now) ? intensity : 0,
+});
 
 const OFF: LiveFixture = { id: 0, colour: [0, 0, 0], intensity: 0, pan: null, tilt: null, strobe: 0, gobo: null };
 
@@ -153,7 +180,7 @@ export function StageView({ touch = false }: { touch?: boolean }) {
       const now = performance.now();
       const accent = shownAccent();
       const states = new Map(live?.fixtures.map((f) => [f.id, f]));
-      const flashes = live?.fixtures.map((f) => (flash(f.strobe, now) ? 1 : 0)).join("");
+      const flashes = live?.fixtures.flatMap((f) => [f, ...(f.zones ?? [])]).map((f) => (flash(f.strobe, now) ? 1 : 0)).join("");
       // Nothing is drawn again until something changes. A drag changes in place, so it always counts.
       const state = [show?.project, live, selection, order, pointed, accent, width, height, ratio, scale, left, top, flashes, drag.current ? now : 0];
       if (state.every((part, i) => part === drawn[i])) return;
@@ -172,20 +199,19 @@ export function StageView({ touch = false }: { touch?: boolean }) {
 
       const moving = drag.current?.kind === "move" ? drag.current : null;
       const picked = new Set(selection);
+      /** Also the lights with only some zones selected. They move as a whole. */
+      const held = new Set(selection.map(lightOf));
       const lights = layered(fixtures).map((fixture) => {
         const selected = picked.has(fixture.id);
         const state = states.get(fixture.id) ?? OFF;
-        const look: Look = {
-          colour: state.colour.map((c) => Math.round(c * 255)) as Look["colour"],
-          level: flash(state.strobe, now) ? state.intensity : 0,
-          pan: state.pan,
-          tilt: state.tilt,
-          gobo: goboOf(show!.project.profiles, fixture, state.gobo),
-        };
+        const look: Look = { ...seen(state, now), pan: state.pan, tilt: state.tilt, gobo: goboOf(show!.project.profiles, fixture, state.gobo) };
+        const symbol = symbolOf(show!.project.profiles, fixture);
+        const zones = zoneBoxes(symbol).map(({ lit }, i): ZoneLook => ({ ...seen((lit && state.zones?.[i]) || state, now), selected: picked.has(zoneId(fixture.id, i + 1)) }));
+        const moved = moving && held.has(fixture.id);
         return {
-          fixture, selected, look, size: scale * fixture.size, symbol: symbolOf(show!.project.profiles, fixture),
-          x: left + (fixture.x + (moving && selected ? moving.dx : 0)) * scale,
-          y: top + (fixture.y + (moving && selected ? moving.dy : 0)) * scale,
+          fixture, selected, look, zones, size: scale * fixture.size, symbol,
+          x: left + (fixture.x + (moved ? moving.dx : 0)) * scale,
+          y: top + (fixture.y + (moved ? moving.dy : 0)) * scale,
         };
       }).filter(({ x, y, fixture }) => {
         const room = scale * 3 * around(fixture);
@@ -193,7 +219,7 @@ export function StageView({ touch = false }: { touch?: boolean }) {
       });
 
       for (const { symbol, look, x, y, size } of lights) drawBeam(context, symbol, look, x, y, size);
-      for (const { symbol, look, selected, x, y, size } of lights) drawBody(context, symbol, look, selected ? accent : null, x, y, size);
+      for (const { symbol, look, zones, selected, x, y, size } of lights) drawBody(context, symbol, look, zones, selected, accent, x, y, size);
 
       context.textAlign = "center";
       context.font = `${scale < 60 ? 11 : 12}px system-ui, sans-serif`;
@@ -216,17 +242,25 @@ export function StageView({ touch = false }: { touch?: boolean }) {
         context.textBaseline = "middle";
         context.lineWidth = 4;
         context.fillStyle = "#ffffff";
-        for (const { fixture, x, y } of lights) {
-          const turn = order.get(fixture.id);
-          if (turn === undefined) continue;
+        const number = (turn: number | undefined, x: number, y: number) => {
+          if (turn === undefined) return;
           context.strokeText(String(turn), x, y);
           context.fillText(String(turn), x, y);
+        };
+        for (const { fixture, x, y } of lights) number(order.get(fixture.id), x, y);
+        context.font = "700 10px system-ui, sans-serif";
+        context.lineWidth = 3;
+        const widest = context.measureText(String(Math.max(...order.values()))).width + 1;
+        for (const { fixture, symbol, x, y, size } of lights) {
+          const boxes = zoneBoxes(symbol);
+          if (boxes.some((box) => 2 * box.width * size < widest || 2 * box.height * size < NUMBERED)) continue;
+          boxes.forEach((box, i) => number(order.get(zoneId(fixture.id, i + 1)), x + box.x * size, y + box.y * size));
         }
         context.textBaseline = "alphabetic";
       }
       const scene = show?.project.scenes.find((s) => s.id === pointed);
       if (scene) {
-        const inside = new Set(contentsOf(show!.project, scene.steps.map((s) => s.look)).lights);
+        const inside = new Set(contentsOf(show!.project, scene.steps.map((s) => s.look)).lights.map(lightOf));
         context.strokeStyle = "#f2c063";
         context.lineWidth = 2;
         context.setLineDash([6, 4]);
@@ -270,7 +304,7 @@ export function StageView({ touch = false }: { touch?: boolean }) {
     };
   }, [place]);
 
-  const screen = (f: Fixture) => ({
+  const screen = (f: Place) => ({
     x: view.current.x + f.x * view.current.scale,
     y: view.current.y + f.y * view.current.scale,
   });
@@ -281,6 +315,19 @@ export function StageView({ touch = false }: { touch?: boolean }) {
     return Math.abs(at.x - x) <= width && Math.abs(at.y - y) <= height;
   });
 
+  /** The light there, or its zone when zones of that light are selected. */
+  const hitAt = (x: number, y: number): number | undefined => {
+    const fixture = lightAt(x, y);
+    const open = fixture && useApp.getState().selection.some((id) => zoneOf(id) && lightOf(id) === fixture.id);
+    return open ? zoneOn(fixture, x, y) : fixture?.id;
+  };
+  const zoneOn = (fixture: Fixture, x: number, y: number): number => {
+    const { project } = useApp.getState().show!;
+    const at = screen(fixture);
+    const size = fixture.size * view.current.scale;
+    return zonesOf(project, fixture)[zoneAt(symbolOf(project.profiles, fixture), (x - at.x) / size, (y - at.y) / size)] ?? fixture.id;
+  };
+
   const down = (event: PointerEvent<HTMLCanvasElement>) => {
     const { offsetX: x, offsetY: y } = event.nativeEvent;
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -289,19 +336,19 @@ export function StageView({ touch = false }: { touch?: boolean }) {
       return;
     }
     const { selection } = useApp.getState();
-    const hit = lightAt(x, y);
+    const hit = hitAt(x, y);
     const adding = touch || event.shiftKey || event.ctrlKey || event.metaKey;
-    if (!hit) {
+    if (hit === undefined) {
       if (!adding) select([]);
-      drag.current = { kind: "box", startX: x, startY: y, x, y, keep: adding ? selection : [] };
+      drag.current = { kind: "box", startX: x, startY: y, x, y, keep: adding ? selection : [], open: selection.filter(zoneOf).map(lightOf) };
       return;
     }
     if (adding) {
-      select(selection.includes(hit.id) ? selection.filter((id) => id !== hit.id) : [...selection, hit.id]);
+      select(selection.includes(hit) ? selection.filter((id) => id !== hit) : [...selection, hit]);
       return;
     }
-    if (!selection.includes(hit.id)) select([hit.id]);
-    drag.current = { kind: "move", hit: hit.id, startX: x, startY: y, dx: 0, dy: 0 };
+    if (!selection.includes(hit)) select([hit]);
+    drag.current = { kind: "move", hit, startX: x, startY: y, dx: 0, dy: 0 };
   };
 
   const move = (event: PointerEvent) => {
@@ -318,12 +365,14 @@ export function StageView({ touch = false }: { touch?: boolean }) {
     } else if (current?.kind === "box") {
       current.x = x;
       current.y = y;
-      const inside = (useApp.getState().show?.project.fixtures ?? []).filter((f) => {
-        const at = screen(f);
+      const project = useApp.getState().show!.project;
+      const zones = project.fixtures.flatMap((f) => (current.open.includes(f.id) ? zonesOf(project, f) : [f.id]));
+      const inside = zones.filter((id) => {
+        const at = screen(placeOf(project, id)!);
         return at.x >= Math.min(x, current.startX) && at.x <= Math.max(x, current.startX)
           && at.y >= Math.min(y, current.startY) && at.y <= Math.max(y, current.startY);
       });
-      select([...new Set([...current.keep, ...inside.map((f) => f.id)])]);
+      select([...new Set([...current.keep, ...inside])]);
     }
   };
 
@@ -333,8 +382,8 @@ export function StageView({ touch = false }: { touch?: boolean }) {
     drag.current = null;
     // Dragging with the right button moves the view, so the menu waits for the button to go up.
     if (current?.kind === "pan" && !current.moved && event.button === 2) {
-      const hit = lightAt(current.startX, current.startY);
-      openContextMenu(event, hit && !touch ? lightMenu(hit.id) : [{ label: "Select all", run: selectAll }, { label: "Show all lights", run: reset }]);
+      const hit = hitAt(current.startX, current.startY);
+      openContextMenu(event, hit !== undefined && !touch ? lightMenu(hit) : [{ label: "Select all", run: selectAll }, { label: "Show all lights", run: reset }]);
     }
     if (touch && current?.kind === "box" && Math.hypot(current.x - current.startX, current.y - current.startY) < 6) select([]);
     // A click on one of several selected lights picks only that one. A drag moves them all.
@@ -342,15 +391,22 @@ export function StageView({ touch = false }: { touch?: boolean }) {
     if (current?.kind === "move" && (current.dx || current.dy)) {
       // Otherwise the stage would move away under the light that was just put down.
       views.set(place, view.current);
-      send({ type: "moveFixtures", fixtures: useApp.getState().selection, dx: current.dx, dy: current.dy });
+      send({ type: "moveFixtures", fixtures: wholeLights(useApp.getState().selection), dx: current.dx, dy: current.dy });
     }
+  };
+
+  /** Goes into a light with zones, and picks the one under the pointer. */
+  const enter = (event: MouseEvent) => {
+    const { offsetX: x, offsetY: y } = event.nativeEvent;
+    const hit = touch || event.shiftKey || event.ctrlKey || event.metaKey ? undefined : lightAt(x, y);
+    if (hit) select([zoneOn(hit, x, y)]);
   };
 
   return (
     <div className="stage">
       {!touch && <Selecting />}
       <div className="stage-view">
-        <canvas ref={canvas} aria-label="Stage view" onPointerDown={down} onPointerMove={move} onPointerUp={up}
+        <canvas ref={canvas} aria-label="Stage view" onPointerDown={down} onPointerMove={move} onPointerUp={up} onDoubleClick={enter}
           onPointerCancel={() => { drag.current = null; }} onContextMenu={(e) => e.preventDefault()} />
         {empty && <p className="hint">Lights you add appear here.</p>}
         <div className="stage-tools" ref={tools}>

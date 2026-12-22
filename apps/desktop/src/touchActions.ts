@@ -1,10 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
-import { controlsOf } from "./attributes";
 import { shape, words } from "./mappings";
 import { applyPreset } from "./Presets";
-import { programmed } from "./programmer";
+import { levelsAt } from "./programmer";
 import { send, showError, useApp } from "./store";
 import type { Action, Attribute, LiveFrame, Snapshot } from "./types";
+import { controlsAt, covers } from "./zones";
 
 // The same as `Mapper` in hertz-control does for MIDI, so that a touch button and a MIDI button never differ.
 
@@ -34,7 +34,7 @@ export function valueOf(action: Action, now: Now): number | null {
       const lights = lightsOf(action, now);
       if (kind === "selection") return 0;
       if (kind === "values" && !lights.length) return null;
-      return Number(show.programmerPresets.some((u) => u.preset === action.preset && (kind === "look" || lights.every((id) => u.fixtures.includes(id)))));
+      return Number(show.programmerPresets.some((u) => u.preset === action.preset && (kind === "look" || lights.every((id) => covers(u.fixtures, id)))));
     }
     case "scene": return Number(!!running(live, action.scene));
     case "pauseScene": { const scene = running(live, action.scene); return scene ? Number(scene.paused) : null; }
@@ -47,12 +47,9 @@ export function valueOf(action: Action, now: Now): number | null {
     // As a speed, not as a place on the fader.
     case "speed": return show.speeds[action.master] ?? 1;
     case "level": {
-      const { project } = show;
       for (const id of lightsOf(action, now)) {
-        const fixture = project.fixtures.find((f) => f.id === id);
-        const mode = project.profiles.find((p) => p.id === fixture?.profileId)?.modes[fixture?.mode ?? 0];
-        const control = mode && controlsOf(mode).find((c) => c.attribute === action.attribute);
-        if (control) return programmed(show, id)[action.attribute] ?? control.default;
+        const level = levelsAt(show, id).find(({ control }) => control.attribute === action.attribute);
+        if (level) return level.value;
       }
       return null;
     }
@@ -131,12 +128,7 @@ export function nameOf(action: Action, project: Snapshot["project"]): string {
 
 /** Everything a fader can set on at least one of these lights. */
 export function levelsOf(project: Snapshot["project"], fixtures: number[]): Attribute[] {
-  const found = new Set<Attribute>();
-  for (const fixture of project.fixtures.filter((f) => fixtures.includes(f.id))) {
-    const mode = project.profiles.find((p) => p.id === fixture.profileId)?.modes[fixture.mode];
-    for (const control of mode ? controlsOf(mode) : []) found.add(control.attribute);
-  }
-  return [...found];
+  return [...new Set(fixtures.flatMap((id) => controlsAt(project, id).map((c) => c.attribute)))];
 }
 
 export const isFader = (action: Action) => shape(action) === "level";

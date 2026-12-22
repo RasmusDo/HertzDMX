@@ -833,6 +833,7 @@ fn find_pixels(
         label: part.join(" "),
         x: step.map_or(i as f32, |step| round((x[i] - left) / step)),
         y: step.map_or(0.0, |step| round((top - y[i]) / step)),
+        ..Pixel::default()
     });
     let index = found.iter().zip(0u16..);
     (
@@ -1033,8 +1034,7 @@ fn ranges(attribute: Attribute, parts: &[Part]) -> Vec<Range> {
             label: part.label.clone(),
             level: None,
             colours: part.colour.iter().cloned().collect(),
-            gobo: None,
-            moves: false,
+            ..Range::default()
         };
         index += 1;
         let [from, to] = part.physical;
@@ -1118,6 +1118,7 @@ fn ranges(attribute: Attribute, parts: &[Part]) -> Vec<Range> {
                 let last = &parts[index - 1];
                 range.to = last.to;
                 let to = last.physical[1];
+                range.hertz = hertz([from, to]);
                 if index > start {
                     range.label = "Strobe".into();
                 }
@@ -1145,7 +1146,9 @@ fn ranges(attribute: Attribute, parts: &[Part]) -> Vec<Range> {
         }
     }
     if let [Range {
-        level: Some(only), ..
+        level: Some(only),
+        hertz: None,
+        ..
     }] = &ranges[..]
     {
         // One plain fader needs no range.
@@ -1155,6 +1158,12 @@ fn ranges(attribute: Attribute, parts: &[Part]) -> Vec<Range> {
     }
     keep_in_reach(attribute, &mut ranges);
     ranges
+}
+
+/// The physical values of a strobe are flashes per second. Files that leave them out have 0 and 1.
+fn hertz([from, to]: [f32; 2]) -> Option<[f32; 2]> {
+    let (low, high) = (from.min(to), from.max(to));
+    (low >= 0.0 && high > 1.0 && high <= 100.0).then_some([from, to])
 }
 
 /// "Gobo1PosRotate" without its number is "GoboPosRotate".
@@ -1477,6 +1486,7 @@ mod tests {
         ];
         let mode = one_mode(&[channel(r#"Offset="1""#, "Body", &functions.concat())]);
         assert_eq!(mode.channels[0].attribute, Dimmer);
+        assert_eq!(mode.channels[0].ranges[2].hertz, Some([1.0, 25.0]));
         assert_eq!(send(&mode, &[(Dimmer, 0.0)], 1.0), [0]);
         assert_eq!(send(&mode, &[(Dimmer, 1.0)], 1.0), [134]);
         assert_eq!(send(&mode, &[(Dimmer, 1.0), (Strobe, 1.0)], 1.0), [239]);

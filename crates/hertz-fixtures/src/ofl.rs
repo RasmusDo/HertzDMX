@@ -579,7 +579,7 @@ impl Found<'_> {
         };
         // One range without a level says nothing that the attribute does not say.
         if let [range] = &channel.ranges[..] {
-            if range.level.is_none() {
+            if range.level.is_none() && range.hertz.is_none() {
                 channel.ranges.clear();
             }
         }
@@ -882,7 +882,23 @@ impl Capability {
             colours,
             gobo: gobo.map(|r| r.trim_start_matches("gobos/").to_owned()),
             moves: self.moves(),
+            hertz: self.hertz(),
         }
+    }
+
+    /// The speed of a strobe, when the file gives it as a number.
+    fn hertz(&self) -> Option<[f32; 2]> {
+        if !matches!(self.kind.as_str(), "ShutterStrobe" | "StrobeSpeed") {
+            return None;
+        }
+        let read = |name: &str| {
+            let text = self.text(name).or(self.text("speed"))?;
+            match text.strip_suffix("bpm") {
+                Some(bpm) => Some(bpm.parse::<f32>().ok()? / 60.0),
+                None => text.strip_suffix("Hz")?.parse().ok(),
+            }
+        };
+        Some([read("speedStart")?, read("speedEnd")?])
     }
 
     /// True for programs that run by themselves or with the sound.
@@ -1164,17 +1180,27 @@ impl Pixels<'_> {
             return None;
         }
         let (mut x, mut y) = (0.0, 0.0);
+        let (mut first, mut last) = ([f32::MAX; 2], [f32::MIN; 2]);
         for member in members {
             let place = matrix.places.get(member)?;
-            x += (place[0] - 1) as f32;
             // Layers behind each other are drawn below each other.
-            y += (place[1] - 1 + (place[2] - 1) * (matrix.height + 1)) as f32;
+            let down = place[1] - 1 + (place[2] - 1) * (matrix.height + 1);
+            let place = [(place[0] - 1) as f32, down as f32];
+            x += place[0];
+            y += place[1];
+            for side in 0..2 {
+                first[side] = first[side].min(place[side]);
+                last[side] = last[side].max(place[side]);
+            }
         }
         let count = members.len() as f32;
         let pixel = Pixel {
             label: key.to_owned(),
             x: x / count,
             y: y / count,
+            width: last[0] - first[0] + 1.0,
+            height: last[1] - first[1] + 1.0,
+            ..Pixel::default()
         };
         self.used.push((key.to_owned(), pixel));
         Some((self.used.len() - 1) as u16)
@@ -1231,6 +1257,30 @@ mod tests {
         let groups = layout(&light("perPixel", json!("eachPixelGroup")));
         let reds: Vec<_> = groups.iter().step_by(2).map(|(_, place)| *place).collect();
         assert_eq!(reds, [None, Some((0.0, 0.5)), Some((0.5, 0.0))]);
+    }
+
+    #[test]
+    fn a_strobe_knows_its_speed() {
+        let profile = load(json!({
+            "name": "Strobe",
+            "availableChannels": {
+                "Strobe": { "capabilities": [
+                    { "dmxRange": [0, 9], "type": "ShutterStrobe", "shutterEffect": "Open" },
+                    { "dmxRange": [10, 255], "type": "ShutterStrobe", "shutterEffect": "Strobe",
+                      "speedStart": "2Hz", "speedEnd": "25Hz" }
+                ] },
+                "Speed": { "capability": { "type": "StrobeSpeed", "speedStart": "60bpm", "speedEnd": "600bpm" } },
+                "Vague": { "capability": { "type": "StrobeSpeed", "speedStart": "slow", "speedEnd": "fast" } }
+            },
+            "modes": [{ "name": "3", "channels": ["Strobe", "Speed", "Vague"] }]
+        }));
+        let hertz = |channel: usize| {
+            let ranges = profile.modes[0].channels[channel].ranges.iter();
+            ranges.map(|r| r.hertz).collect::<Vec<_>>()
+        };
+        assert_eq!(hertz(0), [None, Some([2.0, 25.0])]);
+        assert_eq!(hertz(1), [Some([1.0, 10.0])]);
+        assert_eq!(hertz(2), []);
     }
 
     #[test]

@@ -28,7 +28,7 @@ test("while an effect is dragged, only its newest shape waits, and other effects
   const queue = createQueue(async (command) => { sent.push(command); await Promise.resolve(); }, () => {});
   const effect = (id: number, start: number, gesture?: number, step?: StepPlace): Command => ({
     type: "saveEffect", gesture, step,
-    effect: { id, fixtures: [1], groups: [], phase: { start, spread: 0 }, pattern: { direction: "picked", mirror: false, together: 1, repeat: 0 }, beatMaster: null, speedMaster: null, kind: { type: "colour", colours: [], delay: { unit: "ms", value: 0 }, fade: { unit: "ms", value: 0 } } },
+    effect: { id, fixtures: [1], groups: [], zones: false, phase: { start, spread: 0 }, pattern: { direction: "picked", mirror: false, together: 1, repeat: 0 }, beatMaster: null, speedMaster: null, kind: { type: "colour", colours: [], delay: { unit: "ms", value: 0 }, fade: { unit: "ms", value: 0 } } },
   });
   // Two new effects are never the same one, even within one gesture.
   const commands = [effect(1, 0, 1), effect(1, 1, 1), effect(1, 2, 1), effect(2, 3, 1), effect(0, 4, 1), effect(0, 5, 1), effect(2, 6), effect(2, 7),

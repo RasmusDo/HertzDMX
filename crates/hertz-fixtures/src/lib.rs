@@ -8,6 +8,7 @@ mod library;
 mod ofl;
 mod share;
 mod shehds;
+mod varytec;
 
 pub use builtin::builtin;
 pub use library::{Imported, Library, LibraryError, ModeSummary, Summary};

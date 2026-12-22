@@ -1,0 +1,26 @@
+{
+  "mode": {
+    "name": "A white tube above two color zones that share a dimmer",
+    "channels": [
+      {"attribute": "white", "default": 1, "pixel": 0}, {"attribute": "dimmer", "default": 0},
+      {"attribute": "red", "default": 1, "pixel": 1}, {"attribute": "green", "default": 1, "pixel": 1}, {"attribute": "blue", "default": 1, "pixel": 1},
+      {"attribute": "red", "default": 1, "pixel": 2}, {"attribute": "green", "default": 1, "pixel": 2}, {"attribute": "blue", "default": 1, "pixel": 2}
+    ],
+    "pixels": [{"label": "Tube", "x": 0.5, "y": 0, "width": 2, "apart": true}, {"label": "", "x": 0, "y": 2, "height": 3}, {"label": "", "x": 1, "y": 2, "height": 3}]
+  },
+  "body": [0.1925, 0.385],
+  "zones": [
+    {"place": [0, -0.28875], "half": [0.1925, 0.09625], "resting": {"dimmer": 0, "white": 1}},
+    {"place": [-0.09625, 0.09625], "half": [0.09625, 0.28875], "resting": {"dimmer": 0, "red": 1, "green": 1, "blue": 1}},
+    {"place": [0.09625, 0.09625], "half": [0.09625, 0.28875], "resting": {"dimmer": 0, "red": 1, "green": 1, "blue": 1}}
+  ],
+  "lights": [[1, [0, 0], 1], [2, [3, 1], 2]],
+  "casts": [
+    {"name": "whole lights", "fixtures": [1, 65538], "zones": false, "moves": "dimmer", "closeness": 1, "units": [[1, [0, 0]], [2, [3, 1]]]},
+    {"name": "every zone", "fixtures": [2, 65537], "zones": true, "moves": "dimmer", "closeness": 0.1925,
+      "units": [[65538, [3, 0.4225]], [131074, [2.8075, 1.1925]], [196610, [3.1925, 1.1925]], [65537, [0, -0.28875]]]},
+    {"name": "only zones that can do it", "fixtures": [1, 131074], "zones": true, "moves": "red", "closeness": 0.1925,
+      "units": [[131073, [-0.09625, 0.09625]], [196609, [0.09625, 0.09625]], [131074, [2.8075, 1.1925]]]},
+    {"name": "no zone can do it", "fixtures": [1], "zones": true, "moves": "pan", "closeness": 0.1925, "units": [[1, [0, 0]]]}
+  ]
+}

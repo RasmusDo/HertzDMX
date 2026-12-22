@@ -1,6 +1,6 @@
 //! Groups, presets, scenes and masters.
 
-use crate::{Attribute, Effect, FixtureId, Project, Values};
+use crate::{fixture_of, is_among, zone_of, Attribute, Effect, FixtureId, Project, Values};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -214,13 +214,28 @@ pub enum MasterKind {
 }
 
 impl Preset {
-    /// The value this preset gives one fixture, for each attribute it sets.
+    /// The value this preset gives one light or zone, for each attribute it sets. A zone has what its
+    /// light has, unless the preset has something else for it.
     pub fn values_for(&self, fixture: FixtureId) -> Values {
         let PresetKind::Values { values, own } = &self.kind else {
             return Values::new();
         };
         let mut result = values.clone();
-        result.extend(own.get(&fixture).into_iter().flatten());
+        for id in [fixture_of(fixture), fixture] {
+            result.extend(own.get(&id).into_iter().flatten());
+        }
+        result
+    }
+
+    /// Everything this preset sets when it is used on a light or zone, in the order to apply it.
+    pub fn values_on(&self, id: FixtureId) -> Vec<(FixtureId, Values)> {
+        let mut result = vec![(id, self.values_for(id))];
+        if let (PresetKind::Values { own, .. }, None) = (&self.kind, zone_of(id)) {
+            let zones = own
+                .iter()
+                .filter(|(zone, _)| fixture_of(**zone) == id && **zone != id);
+            result.extend(zones.map(|(zone, values)| (*zone, values.clone())));
+        }
         result
     }
 }
@@ -236,13 +251,14 @@ impl Look {
         self.effects.push(effect);
     }
 
+    /// Without a light, its zones are gone too.
     pub fn forget_fixtures(&mut self, gone: &BTreeSet<FixtureId>) {
-        self.values.retain(|id, _| !gone.contains(id));
+        self.values.retain(|id, _| !is_among(*id, gone));
         for used in &mut self.presets {
-            used.fixtures.retain(|id| !gone.contains(id));
+            used.fixtures.retain(|id| !is_among(*id, gone));
         }
         for effect in &mut self.effects {
-            effect.fixtures.retain(|id| !gone.contains(id));
+            effect.fixtures.retain(|id| !is_among(*id, gone));
         }
     }
 }
@@ -304,7 +320,9 @@ impl Project {
             PresetKind::Selection { .. } => {}
             PresetKind::Values { .. } => {
                 for id in &used.fixtures {
-                    result.insert(*id, preset.values_for(*id).into_keys().collect());
+                    for (id, values) in preset.values_on(*id) {
+                        result.entry(id).or_default().extend(values.into_keys());
+                    }
                 }
             }
             PresetKind::Look { look } => {

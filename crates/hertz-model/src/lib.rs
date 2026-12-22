@@ -12,6 +12,7 @@ mod shared;
 mod tempo;
 mod timeline;
 mod touch;
+mod zone;
 
 pub use control::*;
 pub use effect::*;
@@ -28,13 +29,14 @@ use std::collections::{BTreeMap, BTreeSet};
 pub use tempo::*;
 pub use timeline::*;
 pub use touch::*;
+pub use zone::*;
 
 pub const UNIVERSE_SIZE: u16 = 512;
 pub const MAX_UNIVERSE: u16 = 256;
 /// Raise this in every build that saves something new, even when old projects still open. An older
 /// Hertz would otherwise open the project, drop what it does not know and lose it on the next save.
 /// Each new version needs an upgrade step in `hertz-project`.
-pub const PROJECT_VERSION: u32 = 9;
+pub const PROJECT_VERSION: u32 = 10;
 
 /// The smallest and largest that a light can be drawn, so that it can always be seen and clicked.
 pub const STAGE_SIZES: std::ops::RangeInclusive<f32> = 0.5..=4.0;
@@ -167,6 +169,8 @@ pub enum ModelError {
     Universe,
     #[error("\"{0}\" does not fit in its universe at address {1}.")]
     Address(String, u16),
+    #[error("The project has too many fixtures.")]
+    TooMany,
     #[error("Two fixtures share the ID {0}.")]
     DuplicateId(FixtureId),
     #[error("Two {0} share a number, or one has none.")]
@@ -220,6 +224,9 @@ impl Project {
         }
         let mut ids = BTreeSet::new();
         for fixture in &self.fixtures {
+            if fixture.id > MAX_FIXTURE_ID {
+                return Err(ModelError::TooMany);
+            }
             if !ids.insert(fixture.id) {
                 return Err(ModelError::DuplicateId(fixture.id));
             }

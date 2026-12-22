@@ -1,5 +1,5 @@
 use crate::clock::{Clocks, LiveBeat, Origin, Passed};
-use crate::edit::{NewLane, NewLooks, ScenePlace};
+use crate::edit::{put, NewLane, NewLooks, ScenePlace};
 use crate::effects::{cycles, places, Masters};
 use crate::lasers::LaserSlots;
 use crate::layers::{blend, cover, mark, render_look, EffectKey, Frame, Layer, Source, Sources};
@@ -7,11 +7,12 @@ use crate::patch::Place;
 use crate::playback::{LiveScene, Player, Reach};
 use crate::timeline::{LiveTimeline, Timelines};
 use hertz_model::{
-    next_id, Attribute, Clip, ClipId, ControlMap, Effect, EffectId, EffectKind, Fixture, FixtureId,
-    FixtureProfile, Group, GroupId, Lane, LaneId, LaserLimits, Look, Master, MasterId, MasterKind,
-    MediaFile, Mode, Orientation, OutsideBeat, Palette, PaletteId, Preset, PresetId, PresetKind,
-    PresetUse, Project, SceneId, SceneSettings, SoundOutput, StepId, StepTiming, Time, TimelineId,
-    TimelineSettings, TouchPage, TouchPageId, Universe, Values, MAIN_MASTER, UNIVERSE_SIZE,
+    fixture_of, is_among, next_id, zone_id, zone_of, Attribute, Channel, Clip, ClipId, ControlMap,
+    Effect, EffectId, EffectKind, Fixture, FixtureId, FixtureProfile, Group, GroupId, Lane, LaneId,
+    LaserLimits, Look, Master, MasterId, MasterKind, MediaFile, Mode, Orientation, OutsideBeat,
+    Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Project, SceneId, SceneSettings,
+    SoundOutput, StepId, StepTiming, Time, TimelineId, TimelineSettings, TouchPage, TouchPageId,
+    Universe, Values, MAIN_MASTER, UNIVERSE_SIZE,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -513,6 +514,17 @@ pub struct LiveFixture {
     /// 0.0 is steady light. Above that, slow to fast.
     pub strobe: f32,
     pub gobo: Option<f32>,
+    /// Each zone by itself, in the order of the pixels of the mode. The rest of this is then what all
+    /// of them look like together.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub zones: Vec<LiveZone>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct LiveZone {
+    pub colour: [f32; 3],
+    pub intensity: f32,
+    pub strobe: f32,
 }
 
 /// Where an effect in the programmer is, for the effect editor.
@@ -522,7 +534,8 @@ pub struct LiveEffect {
     pub effect: EffectId,
     /// Counts up. The fraction is how far the first fixture is into its round, before its phase.
     pub cycles: f64,
-    /// Only for random effects: how far each light is along the curve. 1.0 waits for its turn.
+    /// Only for random effects: how far each light, or each zone in an effect with `zones`, is along
+    /// the curve. 1.0 waits for its turn.
     pub places: Vec<f32>,
 }
 
@@ -943,7 +956,7 @@ impl Show {
             master.is_some_and(|m| matches!(m.kind, MasterKind::Group { .. }))
         };
         for (_, fixtures, _) in &mut self.held_values {
-            fixtures.retain(|id| project.fixture(*id).is_some());
+            fixtures.retain(|id| project.light_of(*id).is_some());
         }
         self.group_masters.retain(|id, _| is_group(id));
         self.held_masters
@@ -1027,7 +1040,8 @@ impl Show {
         }
     }
 
-    /// The part of the light each fixture may give, after every master.
+    /// The part of the light each fixture may give, after every master. A zone is here when masters
+    /// have the zone without the rest of its light.
     fn master_levels(&self) -> BTreeMap<FixtureId, f32> {
         let held = |id| self.held_masters.get(&id).copied();
         let grand = if self.blackout {
@@ -1039,10 +1053,21 @@ impl Show {
         let mut levels: BTreeMap<_, _> = project.fixtures.iter().map(|f| (f.id, grand)).collect();
         for (id, fixtures, groups) in self.group_masters() {
             let value = held(id).or(self.group_masters.get(&id).copied());
-            for fixture in project.members(fixtures, groups) {
-                if let Some(level) = levels.get_mut(&fixture) {
-                    *level *= value.unwrap_or(1.0);
+            let mut zones = BTreeSet::new();
+            let members: BTreeSet<_> = project.members(fixtures, groups).into_iter().collect();
+            for fixture in &members {
+                match levels.get_mut(fixture) {
+                    Some(level) if zone_of(*fixture).is_none() => *level *= value.unwrap_or(1.0),
+                    _ => {
+                        zones.insert(*fixture);
+                    }
                 }
+            }
+            for zone in zones
+                .into_iter()
+                .filter(|zone| !members.contains(&fixture_of(*zone)))
+            {
+                *levels.entry(zone).or_insert(1.0) *= value.unwrap_or(1.0);
             }
         }
         levels
@@ -1078,7 +1103,8 @@ impl Show {
     /// A value set by hand is there at once, even while a preset fades in.
     fn skip_fades(&mut self, fixtures: &BTreeSet<FixtureId>, values: &Values) {
         for fade in &mut self.fades {
-            let from = fade.from.iter_mut().filter(|(id, _)| fixtures.contains(id));
+            let from = fade.from.iter_mut();
+            let from = from.filter(|(id, _)| is_among(**id, fixtures));
             for (_, from) in from {
                 from.retain(|attribute, _| !values.contains_key(attribute));
             }
@@ -1136,12 +1162,12 @@ impl Show {
         effects
             .map(|effect| {
                 let origin = self.origins.get(&(None, effect.id)).unwrap_or(&start);
-                let fixtures = self.state.project.members(&effect.fixtures, &effect.groups);
+                let cast = self.state.project.cast(effect);
                 let masters = Masters::default();
                 LiveEffect {
                     effect: effect.id,
                     cycles: cycles(effect, &self.clocks, origin, masters),
-                    places: places(effect, &fixtures, &self.clocks, origin, masters),
+                    places: places(effect, &cast, &self.clocks, origin, masters),
                 }
             })
             .collect()
@@ -1172,6 +1198,10 @@ impl Show {
             let Some(mode) = self.state.project.mode_of(fixture) else {
                 continue;
             };
+            if self.state.project.zone_count(fixture) > 0 {
+                self.render_zones(fixture, mode, &mut looks, &sources, &masters, &mut rendered);
+                continue;
+            }
             let mut values = looks.remove(&fixture.id).unwrap_or_default();
             if self.highlight.contains(&fixture.id) {
                 mode.highlight(&mut values);
@@ -1233,9 +1263,7 @@ impl Show {
             let universe = rendered.sources.entry(fixture.universe);
             let slots = &mut universe.or_insert([0; UNIVERSE_SIZE as usize])[start..];
             for (slot, channel) in slots.iter_mut().zip(&mode.channels) {
-                let levels = channel.ranges.iter().filter_map(|r| r.level.as_ref());
-                let does = levels.map(|l| l.attribute).chain([channel.attribute]);
-                let source = does.filter_map(|a| marks?.get(&a).copied()).max();
+                let source = source_of(channel, marks);
                 let held = highlighted.then_some(Source::Held);
                 *slot = held.or(source).map_or(0, |source| source as u8);
             }
@@ -1248,22 +1276,110 @@ impl Show {
         }
         rendered
     }
-}
 
-/// Every light at its defaults, with everything that can be set on it.
-fn resting(project: &Project) -> Frame {
-    let lights = project.fixtures.iter().filter_map(|fixture| {
-        let mut values = project.mode_of(fixture)?.defaults();
-        if values.keys().any(|a| a.is_colour() || a.is_filter()) {
-            // Lets dimmer effects work on lights that only have colours.
-            values.entry(Attribute::Dimmer).or_insert(1.0);
+    /// Adds a light with zones to the frame. The other lights stay as fast and simple as they are.
+    fn render_zones(
+        &self,
+        fixture: &Fixture,
+        mode: &Mode,
+        looks: &mut Frame,
+        sources: &Sources,
+        masters: &BTreeMap<FixtureId, f32>,
+        rendered: &mut Rendered,
+    ) {
+        let ids: Vec<_> = (1..=mode.zone_count())
+            .map(|zone| zone_id(fixture.id, zone))
+            .collect();
+        let is_lit = |id: &FixtureId| is_among(*id, &self.highlight);
+        let any_lit = ids.iter().any(is_lit);
+        let mut light = looks.remove(&fixture.id).unwrap_or_default();
+        let zones = ids.iter().map(|id| looks.remove(id).unwrap_or_default());
+        let mut zones: Vec<_> = zones.collect();
+        for (id, values) in ids.iter().zip(&mut zones).filter(|(id, _)| is_lit(id)) {
+            mode.highlight_in(zone_of(*id), values);
         }
-        Some((fixture.id, values))
-    });
-    lights.collect()
+        if any_lit {
+            // The zones that are highlighted need an open shutter too.
+            let mut all = light.clone();
+            mode.highlight_in(None, &mut all);
+            let whole = self.highlight.contains(&fixture.id);
+            let gives_light =
+                |a: Attribute| a.is_colour() || a.is_filter() || a == Attribute::Dimmer;
+            all.retain(|a, _| whole || !gives_light(*a));
+            light.extend(all);
+        }
+
+        let level = |id: &FixtureId, lit: bool| {
+            let level = masters.get(id).copied().unwrap_or(1.0);
+            if self.lowlight && !self.highlight.is_empty() && !lit {
+                level * LOWLIGHT
+            } else {
+                level
+            }
+        };
+        let levels: Vec<_> = ids.iter().map(|id| level(id, is_lit(id))).collect();
+        // Lowlight is already in the zones, and only what is in no zone still needs it.
+        let master = masters.get(&fixture.id).copied().unwrap_or(1.0);
+        let rest =
+            level(&fixture.id, self.highlight.contains(&fixture.id)) / master.max(f32::EPSILON);
+        if let Some(dimmer) = light.get_mut(&Attribute::Dimmer) {
+            *dimmer *= rest.min(1.0);
+        }
+        rendered.fixtures.push(live_zones(
+            fixture.id, mode, &light, &zones, master, &levels,
+        ));
+
+        mode.settle(&mut light, &mut zones, master, &levels);
+        for values in zones.iter_mut().chain([&mut light]) {
+            fixture.orientation.apply(values);
+        }
+        let bytes = mode.encode_zones(&light, &zones);
+        let start = usize::from(fixture.address) - 1;
+        let universe = rendered.universes.entry(fixture.universe);
+        let universe = universe.or_insert([0; UNIVERSE_SIZE as usize]);
+        universe[start..start + bytes.len()].copy_from_slice(&bytes);
+
+        let universe = rendered.sources.entry(fixture.universe);
+        let slots = &mut universe.or_insert([0; UNIVERSE_SIZE as usize])[start..];
+        for (slot, channel) in slots.iter_mut().zip(&mode.channels) {
+            let zone = channel.pixel.and_then(|pixel| ids.get(usize::from(pixel)));
+            let source = match zone {
+                Some(zone) => source_of(channel, sources.get(zone)),
+                // The zones decide about a dimmer that they share.
+                None if channel.attribute == Attribute::Dimmer => {
+                    let all = ids.iter().chain([&fixture.id]);
+                    all.filter_map(|id| source_of(channel, sources.get(id)))
+                        .max()
+                }
+                None => source_of(channel, sources.get(&fixture.id)),
+            };
+            let held = zone.map_or(any_lit, is_lit).then_some(Source::Held);
+            *slot = held.or(source).map_or(0, |source| source as u8);
+        }
+    }
 }
 
-/// Everything that a scene sets in any of its steps.
+/// Every light and zone at its defaults, with everything that can be set on it.
+fn resting(project: &Project) -> Frame {
+    let mut frame = Frame::new();
+    for fixture in &project.fixtures {
+        if let Some(parts) = project.parts_of(fixture) {
+            let zones = parts.zones.into_iter().zip(1..);
+            frame.extend(zones.map(|(values, zone)| (zone_id(fixture.id, zone), values)));
+            frame.insert(fixture.id, parts.rest);
+        }
+    }
+    frame
+}
+
+/// The last source to set anything that a channel does.
+fn source_of(channel: &Channel, marks: Option<&BTreeMap<Attribute, Source>>) -> Option<Source> {
+    let levels = channel.ranges.iter().filter_map(|r| r.level.as_ref());
+    let does = levels.map(|l| l.attribute).chain([channel.attribute]);
+    does.filter_map(|a| marks?.get(&a).copied()).max()
+}
+
+/// Everything that a scene sets in any of its steps, for each zone by itself.
 fn reach_of_scene(project: &Project, clocks: &Clocks, id: SceneId) -> Reach {
     let steps = project.scene(id).map(|s| &s.steps[..]).unwrap_or_default();
     let resting = resting(project);
@@ -1306,19 +1422,69 @@ fn live(id: FixtureId, mode: &Mode, values: &Values, master: f32) -> LiveFixture
         tilt: get(Attribute::Tilt),
         strobe: get(Attribute::Strobe).unwrap_or(0.0),
         gobo: get(Attribute::Gobo),
+        zones: Vec::new(),
+    }
+}
+
+/// What each zone looks like, and all of them together: the brightest one, in the average colour.
+fn live_zones(
+    id: FixtureId,
+    mode: &Mode,
+    light: &Values,
+    zones: &[Values],
+    master: f32,
+    masters: &[f32],
+) -> LiveFixture {
+    let get = |values: &Values, a| values.get(&a).copied();
+    let part = |pixel: Option<u16>, values: &Values, master: f32| {
+        let shared = |a| get(values, a).or(get(light, a));
+        let open = get(values, Attribute::Shutter).unwrap_or(1.0)
+            * get(light, Attribute::Shutter)
+                .filter(|_| pixel.is_some())
+                .unwrap_or(1.0);
+        LiveZone {
+            colour: mode.colour_in(pixel, values),
+            intensity: get(values, Attribute::Dimmer).unwrap_or(0.0) * open * master,
+            strobe: shared(Attribute::Strobe).unwrap_or(0.0),
+        }
+    };
+    let parts = zones.iter().zip(masters).zip(0..);
+    let parts: Vec<_> = parts
+        .map(|((values, own), pixel)| part(Some(pixel), values, master * own))
+        .collect();
+    let rest = part(None, light, master);
+    let all = || parts.iter().chain([&rest]);
+    let sum: f32 = all().map(|p| p.intensity).sum();
+    let brightest = all().max_by(|a, b| a.intensity.total_cmp(&b.intensity));
+    let any = |a| get(light, a).or(zones.iter().find_map(|values| get(values, a)));
+    LiveFixture {
+        id,
+        colour: if sum > 0.0 {
+            std::array::from_fn(|i| all().map(|p| p.colour[i] * p.intensity).sum::<f32>() / sum)
+        } else {
+            parts.first().map_or([0.0; 3], |p| p.colour)
+        },
+        intensity: brightest.map_or(0.0, |p| p.intensity),
+        pan: any(Attribute::Pan),
+        tilt: any(Attribute::Tilt),
+        strobe: brightest.map_or(0.0, |p| p.strobe),
+        gobo: any(Attribute::Gobo),
+        zones: parts,
     }
 }
 
 impl State {
     fn set_values(&mut self, id: FixtureId, values: &Values) {
-        let fixture = self.project.fixture(id);
-        let Some(mode) = fixture.and_then(|f| self.project.mode_of(f)) else {
+        let Some(fixture) = self.project.light_of(id) else {
             return;
         };
-        for (attribute, value) in values.iter().filter(|(a, _)| mode.has(**a)) {
-            let own = self.programmer.values.entry(id).or_default();
-            own.insert(*attribute, value.clamp(0.0, 1.0));
-        }
+        let zoned = self.project.zone_count(fixture) > 0;
+        let known = self.project.resting(id).unwrap_or_default();
+        let mode = self.project.mode_of(fixture);
+        let has = |a| known.contains_key(&a) && (zoned || mode.is_some_and(|mode| mode.has(a)));
+        let values = values.iter().filter(|(a, _)| has(**a));
+        let values: Values = values.map(|(a, v)| (*a, v.clamp(0.0, 1.0))).collect();
+        put(&mut self.programmer, id, values);
     }
 
     pub fn edit(&mut self, command: Command) -> Result<(), String> {
@@ -1340,7 +1506,9 @@ impl State {
             Command::SetFolder { fixtures, folder } => self.set_folder(&fixtures, &folder)?,
             Command::PlaceFixtures { positions } => self.place_on_stage(&positions)?,
             Command::SetSize { fixtures, size, .. } => self.set_size(&fixtures, size)?,
-            Command::Unpatch { fixtures } => {
+            Command::Unpatch { mut fixtures } => {
+                // One zone cannot go without its light.
+                fixtures.retain(|id| zone_of(*id).is_none());
                 self.project.fixtures.retain(|f| !fixtures.contains(&f.id));
                 self.forget_fixtures(&fixtures);
                 let project = &mut self.project;

@@ -267,7 +267,7 @@ impl Action {
 
     pub(crate) fn forget_fixtures(&mut self, gone: &BTreeSet<FixtureId>) {
         if let Some((fixtures, _)) = self.lights() {
-            fixtures.retain(|id| !gone.contains(id));
+            fixtures.retain(|id| !crate::is_among(*id, gone));
         }
     }
 
