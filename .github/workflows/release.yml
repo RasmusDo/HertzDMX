@@ -1,0 +1,40 @@
+name: Publish release
+
+# Publishes the installers of an earlier "Check and build" run, so nothing is built twice.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Number of a run that passed on Windows and macOS
+        required: true
+      tag:
+        description: Version, such as v0.1.0-alpha.1
+        required: true
+      notes:
+        description: What is new, in Markdown
+        required: true
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ inputs.run }}
+      TAG: ${{ inputs.tag }}
+      NOTES: ${{ inputs.notes }}
+    steps:
+      - name: Check that the run passed
+        run: |
+          result=$(gh run view "$RUN" --json conclusion,workflowName --jq '.workflowName + " " + .conclusion')
+          test "$result" = "Check and build success"
+      - run: gh run download "$RUN" --dir installers
+      - run: |
+          commit=$(gh run view "$RUN" --json headSha --jq .headSha)
+          find installers -type f
+          gh release create "$TAG" --prerelease --target "$commit" --title "Hertz ${TAG#v}" --notes "$NOTES" \
+            installers/hertz-windows-latest/nsis/*.exe installers/hertz-macos-latest/dmg/*.dmg
