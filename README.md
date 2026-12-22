@@ -5,12 +5,9 @@
 [![Downloads](https://img.shields.io/github/downloads/RasmusDo/HertzDMX/total)](https://github.com/RasmusDo/HertzDMX/releases)
 [![Licence: GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-blue)](LICENSE)
 
-Hertz is a free, open-source DMX lighting control program for Windows and macOS. Patch your lights, build scenes and
-effects in step with the music, and run the whole show from touch pages, a keyboard or MIDI controllers.
-
-> [!NOTE]
-> Hertz is in early development. Features and project files can still change, and parts of it have not been tried with
-> real hardware yet. Automatic backups and undo help, but always try everything well before the show.
+Hertz is a free, open-source DMX lighting control program for Windows and macOS. It is in early development: features and
+project files can still change, and much of it has not been tried with real hardware yet. Automatic backups and undo help,
+but try everything before the show.
 
 <!-- SCREENSHOTS — capture them, save them in docs/screenshots/, then remove the tips and this comment.
 
@@ -28,24 +25,15 @@ effects in step with the music, and run the whole show from touch pages, a keybo
 </table>
 -->
 
-## Get Hertz
+## Download
 
-No programming knowledge and no build tools needed — just download the ready-made installer.
+Download the installer from the [latest release](https://github.com/RasmusDo/HertzDMX/releases/latest): the `.exe` for
+Windows, the `.dmg` for macOS. The installers are not signed. Windows answers with **Windows protected your PC**: choose
+**More info** and then **Run anyway**. On a Mac, right-click Hertz in **Applications** the first time and choose **Open**.
 
-1. Go to the [latest release](https://github.com/RasmusDo/HertzDMX/releases/latest).
-2. Download the file for your system:
-   - **Windows:** the `.exe` installer
-   - **macOS:** the `.dmg` image
-3. Open what you downloaded and follow the setup.
+Press `F1` for the manual. It starts with **Your first show**, which you can follow without lights connected.
 
-> [!IMPORTANT]
-> The installers are not signed yet. Windows may show **Windows protected your PC**: choose **More info** and then
-> **Run anyway**. On a Mac, right-click Hertz in **Applications** the first time and choose **Open**.
-
-When Hertz starts, press `F1` and open **Your first show**. It takes you from an empty project to a scene on a large
-button, and needs no lights: a generic *Dimmer + RGB* fixture is enough to try everything on the stage view.
-
-## What Hertz can do
+## What works today
 
 **Patch and control**
 
@@ -77,7 +65,7 @@ button, and needs no lights: a generic *Dimmer + RGB* fixture is enough to try e
 - Send up to 256 universes over Art-Net and sACN, 40 times a second, with a status for every output.
 - Follow the beat of a DJ on CDJs or an XDJ-AZ over PRO DJ LINK.
 
-**Projects and backups**
+**Files and backups**
 
 - Save and open `.hertz` project files. Each one holds everything the show needs, so a show made on Windows opens on
   macOS.
@@ -85,19 +73,18 @@ button, and needs no lights: a generic *Dimmer + RGB* fixture is enough to try e
 - A dark look with an accent color you choose under **File > Accent color**. It starts out green.
 - The manual inside the app, also without the internet.
 
-## Learn Hertz
+## Guides
 
-Every feature has its own guide inside the app: press `F1` or open the Help menu. The same pages live in this repository,
-in [`apps/desktop/src/help/pages`](apps/desktop/src/help/pages):
+Every topic has a page inside the app, also without the internet: press `F1` or open the Help menu. The same pages stand
+in this repository, in [`apps/desktop/src/help/pages`](apps/desktop/src/help/pages):
 
-- [Your first show](apps/desktop/src/help/pages/first-show.md) — from an empty project to a scene on a large button, no
-  lights needed.
+- [Your first show](apps/desktop/src/help/pages/first-show.md) — from an empty project to a scene on a large button.
 - [Connect your lights](apps/desktop/src/help/pages/output.md) — Art-Net and sACN step by step, and what the status under
   each output means.
 - [Autoscript](apps/desktop/src/help/pages/autoscript.md) — looks made from your lights and where they stand, also along a
-  whole song.
+  song.
 - [Follow a DJ](apps/desktop/src/help/pages/dj.md) — CDJs and the XDJ-AZ over PRO DJ LINK.
-- [Lasers](apps/desktop/src/help/pages/lasers.md) — safety, limits, and how Hertz cuts them.
+- [Lasers](apps/desktop/src/help/pages/lasers.md) — safety, limits, and when a laser gives no light.
 - [Keyboard shortcuts](apps/desktop/src/help/pages/shortcuts.md) — every key in one place.
 
 ## Fixture libraries
@@ -114,10 +101,10 @@ save it.
 A laser can injure eyes. Hertz helps, but it never replaces the key switch, the interlock, an emergency stop or a safe
 installation, and a laser must never point at people.
 
-Lasers stay off whenever a show opens, and **Cut lasers** turns every one of them off at any moment. **Properties** holds
-the limits of each laser — the largest size, the area its patterns may move in, the highest brightness and whether its own
-programs may run. The limits are applied to the finished DMX values, so no scene, effect, flash button or controller gets
-past them. The rest stands in the [built-in guide to lasers](apps/desktop/src/help/pages/lasers.md).
+Lasers are off whenever a show opens; hold **Lasers off** for a moment to let them give light, and press **Cut lasers**
+to turn all of them off. **Properties** holds the limits of each laser — the largest size, the area its patterns may move
+in, the highest brightness — applied to the finished DMX values, so that no scene, effect, flash button or controller
+gets past them. The [laser guide](apps/desktop/src/help/pages/lasers.md) has the rest, and where each setting stands.
 
 ## Build from source
 
@@ -136,25 +123,22 @@ The first start takes a few minutes, because Rust builds everything once. `npm r
 
 ## Contributing
 
-Hertz is in early development, and help is welcome — you do not need to write Rust or React to make it better.
+Hertz is in early development, and help is welcome, with code and without.
 
-- **Try it with real lights.** Much of Hertz has never been tried with real hardware. A report of what works and what
-  does not, with the lights, the version and what you saw, is worth a lot — see
-  [what has not been tried yet](apps/desktop/src/help/pages/untested.md).
-- **Report bugs and rough edges** in [the issue tracker](https://github.com/RasmusDo/HertzDMX/issues). Say what you did,
-  what you saw and what you expected; a screenshot of the problem often says more than words.
+- **Test it with real hardware.** Much of Hertz has never been tried with real lights; see
+  [what has not been tried yet](apps/desktop/src/help/pages/untested.md). Say what worked, what did not, and with which
+  fixture and version.
+- **Report bugs and rough edges** in [the issue tracker](https://github.com/RasmusDo/HertzDMX/issues): what you did, what
+  you saw, what you expected.
 - **Improve the manual.** The help pages are plain Markdown in
-  [`apps/desktop/src/help/pages`](apps/desktop/src/help/pages). A topic that is missing, a sentence that is wrong —
-  everything helps.
-- **Add or fix a fixture.** The fixture library comes from the
-  [Open Fixture Library](https://open-fixture-library.org), so new and corrected profiles belong there, under the MIT
-  licence, and Hertz picks them up.
-- **Write code.** Look through [the issues](https://github.com/RasmusDo/HertzDMX/issues) for something to pick up, and
-  open an issue first for something bigger, so no work is wasted. Then read [Build from source](#build-from-source) and
-  [How the code is arranged](#how-the-code-is-arranged).
+  [`apps/desktop/src/help/pages`](apps/desktop/src/help/pages).
+- **Fix a fixture** in the [Open Fixture Library](https://open-fixture-library.org), under the MIT licence; Hertz bundles
+  its fixtures from there.
+- **Write code.** Pick an issue, and open one first for anything bigger, so no work is wasted. Then read
+  [Build from source](#build-from-source) and [How the code is arranged](#how-the-code-is-arranged).
 
-Before you send a pull request, run the checks: `cargo test`, `cargo clippy --all-targets -- -D warnings` and
-`cargo fmt --all --check`, and in `apps/desktop` `npm test` and `npm run build`.
+Before a pull request, run `cargo test`, `cargo clippy --all-targets -- -D warnings` and `cargo fmt --all --check`, and
+in `apps/desktop` `npm test` and `npm run build`.
 
 ## How the code is arranged
 
