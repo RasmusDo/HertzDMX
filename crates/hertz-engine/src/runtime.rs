@@ -117,6 +117,7 @@ impl Engine {
 }
 
 fn run(inbox: Receiver<Message>, events: Sender<Event>, preview_waiting: Arc<AtomicBool>) {
+    ask_for_exact_timing();
     let mut show = Show::default();
     let mut outputs: Vec<Box<dyn DmxOutput>> = Vec::new();
     let mut next_frame = Instant::now();
@@ -158,13 +159,32 @@ fn run(inbox: Receiver<Message>, events: Sender<Event>, preview_waiting: Arc<Ato
         }
         frame = frame.wrapping_add(1);
 
-        next_frame += FRAME;
-        // After a long pause, such as the computer sleeping, carry on instead of catching up.
-        if next_frame < Instant::now() {
-            next_frame = Instant::now() + FRAME;
-        }
+        next_frame = after(next_frame, Instant::now());
     }
 }
+
+/// The next frame time that has not passed yet. Late frames are skipped, but the rhythm stays the
+/// same, so one late frame does not delay the ones after it.
+fn after(frame: Instant, now: Instant) -> Instant {
+    let missed = now.saturating_duration_since(frame).as_nanos() / FRAME.as_nanos();
+    // A pause this long means that the computer was asleep, so a new rhythm can start.
+    match u32::try_from(missed) {
+        Ok(missed) if missed < 1000 => frame + FRAME * (missed + 1),
+        _ => now + FRAME,
+    }
+}
+
+/// macOS delays the timers of ordinary threads to save power, which would make lights stutter.
+#[cfg(target_os = "macos")]
+fn ask_for_exact_timing() {
+    // SAFETY: only changes the scheduling class of the calling thread.
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0);
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn ask_for_exact_timing() {}
 
 /// Returns true when the interface needs a new snapshot.
 fn handle(message: Message, show: &mut Show, outputs: &mut Vec<Box<dyn DmxOutput>>) -> bool {
@@ -248,6 +268,25 @@ mod tests {
         let sent = sent.lock().unwrap();
         assert_eq!(sent.last().unwrap().1, 255);
         // 40 are expected. The wide range keeps the test reliable on busy build machines.
-        assert!((25..=45).contains(&sent.len()), "{} frames", sent.len());
+        let gaps: Vec<_> = sent
+            .windows(2)
+            .map(|pair| (pair[1].0 - pair[0].0).as_millis())
+            .collect();
+        assert!(
+            (25..=45).contains(&sent.len()),
+            "{} frames, milliseconds between them: {gaps:?}",
+            sent.len()
+        );
+    }
+
+    #[test]
+    fn late_frames_are_skipped_without_losing_the_rhythm() {
+        let start = Instant::now();
+        let late = |ms| after(start, start + Duration::from_millis(ms)) - start;
+        assert_eq!(late(1), FRAME);
+        assert_eq!(late(30), FRAME * 2);
+        assert_eq!(late(60), FRAME * 3);
+        let hour = Duration::from_secs(3600);
+        assert_eq!(after(start, start + hour) - start, hour + FRAME);
     }
 }

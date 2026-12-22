@@ -17,3 +17,6 @@ hertz-project.workspace = true
 serde_json.workspace = true
 tauri = "2"
 tauri-plugin-dialog = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3", features = ["NSObject", "NSProcessInfo", "NSString"] }

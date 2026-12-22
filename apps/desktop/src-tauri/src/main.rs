@@ -87,7 +87,24 @@ fn start_outputs(engine: &Engine, configs: &[ArtNetConfig]) -> Result<(), String
     engine.set_outputs(outputs)
 }
 
+/// macOS slows down apps in the background and lets an idle computer sleep. Neither may happen
+/// while Hertz controls lights.
+#[cfg(target_os = "macos")]
+fn stay_awake() {
+    use objc2_foundation::{ns_string, NSActivityOptions, NSProcessInfo};
+    let activity = NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+        NSActivityOptions::UserInitiated | NSActivityOptions::LatencyCritical,
+        ns_string!("Controlling lights"),
+    );
+    // The activity ends when it is released, so it is kept until Hertz closes.
+    std::mem::forget(activity);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn stay_awake() {}
+
 fn main() {
+    stay_awake();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
