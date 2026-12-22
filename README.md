@@ -7,6 +7,7 @@ What works today:
 - Patch generic fixtures and see which addresses are in use or clash.
 - Control lights with faders, a color picker and a pan/tilt pad, with undo and redo.
 - Arrange lights on a stage view that shows their live color.
+- Scenes with steps, linked presets, effects, masters and tap tempo. The engine plays them, and their panels come next.
 - Send DMX over Art-Net, 40 times a second.
 - Save and open `.hertz` project files. They work the same on Windows and macOS.
 
@@ -38,9 +39,9 @@ The first start takes a few minutes, because Rust builds everything once. `npm r
 
 | Folder | What it does |
 | --- | --- |
-| `crates/hertz-model` | Shared types: fixtures, patch, project |
+| `crates/hertz-model` | Shared types: fixtures, patch, presets, scenes, effects, project |
 | `crates/hertz-fixtures` | Fixture library |
-| `crates/hertz-engine` | Owns the show, applies commands and renders DMX on its own thread |
+| `crates/hertz-engine` | Owns the show, plays scenes and effects and renders DMX on its own thread |
 | `crates/hertz-output` | Art-Net |
 | `crates/hertz-project` | Saves and opens `.hertz` files |
 | `apps/desktop/src-tauri` | Desktop app that connects the engine and the interface |
