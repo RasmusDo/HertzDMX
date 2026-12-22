@@ -780,7 +780,7 @@ impl<'a> Maker<'a> {
 }
 
 /// From calm to wild, as they appear in the scene list.
-const RECIPES: [(&str, Energy); 12] = [
+pub(crate) const RECIPES: [(&str, Energy); 12] = [
     ("wash", Energy::Calm),
     ("drift", Energy::Calm),
     ("breathe", Energy::Calm),

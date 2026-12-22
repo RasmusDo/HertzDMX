@@ -63,7 +63,7 @@ fn choices(names: &[&str]) -> Choices {
 fn add(show: &mut Show, choices: &Choices) -> Script {
     let made = script(show.project(), choices).unwrap();
     let looks = made.looks.clone();
-    show.apply(Command::AddLooks { looks }).unwrap();
+    show.apply(Command::AddLooks { looks, lane: None }).unwrap();
     made
 }
 

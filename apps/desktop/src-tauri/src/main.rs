@@ -167,6 +167,7 @@ fn main() {
             autoscript::autoscript_schemes,
             autoscript::autoscript_plan,
             autoscript::autoscript_preview,
+            autoscript::autoscript_song,
             autoscript::autoscript_add,
             sound::import_sound,
             sound::waveform,

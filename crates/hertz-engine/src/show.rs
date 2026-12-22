@@ -1,5 +1,5 @@
 use crate::clock::{Clocks, LiveBeat, Origin, Passed};
-use crate::edit::NewLooks;
+use crate::edit::{NewLane, NewLooks};
 use crate::effects::{cycles, Masters};
 use crate::layers::{blend, cover, mark, render_look, EffectKey, Frame, Layer, Source, Sources};
 use crate::patch::Place;
@@ -119,6 +119,9 @@ pub enum Command {
     /// Adds finished looks in one undo step, or none of them when something does not fit.
     AddLooks {
         looks: NewLooks,
+        /// Places scenes on a timeline in the same step. They can be new ones.
+        #[serde(default)]
+        lane: Option<NewLane>,
     },
     SavePalette {
         palette: Palette,
@@ -1082,7 +1085,12 @@ impl State {
                 controls.validate().map_err(|e| e.to_string())?;
                 self.project.controls = controls;
             }
-            Command::AddLooks { looks } => self.add_looks(looks)?,
+            Command::AddLooks { looks, lane } => {
+                self.add_looks(looks)?;
+                if let Some(lane) = lane {
+                    self.add_lane(lane)?;
+                }
+            }
             Command::SavePalette { palette } => self.save_palette(palette)?,
             Command::DeletePalette { palette } => self.delete_palette(palette),
             Command::SaveGroup { group } => self.save_group(group)?,
