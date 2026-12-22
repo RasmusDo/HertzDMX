@@ -1,34 +1,125 @@
 # Hertz
 
-Hertz is a DMX lighting control program for Windows and macOS. It is in early development.
+[![Check and build](https://github.com/RasmusDo/HertzDMX/actions/workflows/check.yml/badge.svg)](https://github.com/RasmusDo/HertzDMX/actions/workflows/check.yml)
+[![Latest release](https://img.shields.io/github/v/release/RasmusDo/HertzDMX?include_prereleases&label=release)](https://github.com/RasmusDo/HertzDMX/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/RasmusDo/HertzDMX/total)](https://github.com/RasmusDo/HertzDMX/releases)
+[![Licence: GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-blue)](LICENSE)
 
-What works today:
+Hertz is a free, open-source DMX lighting control program for Windows and macOS. Patch your lights, build scenes and
+effects in step with the music, and run the whole show from touch pages, a keyboard or MIDI controllers.
+
+> [!NOTE]
+> Hertz is in early development. Features and project files can still change, and parts of it have not been tried with
+> real hardware yet. Automatic backups and undo help, but always try everything well before the show.
+
+<!-- SCREENSHOTS — capture them, save them in docs/screenshots/, then remove the tips and this comment.
+
+     Windows: Win+Shift+S for stills, ScreenToGif (https://www.screentogif.com) for GIFs.
+     macOS: Cmd+Shift+5 for stills and recordings, Kap (https://getkap.co) for GIFs.
+     Keep each GIF a few seconds and below about 10 MB, and crop to the Hertz window.
+
+<h2>Screenshots</h2>
+
+<table>
+  <tr><td><img src="docs/screenshots/control.png" alt="The Control tab, with the stage view and an effect" width="420"></td>
+       <td><img src="docs/screenshots/touch.gif" alt="A Touch page, with a scene started from a large button" width="420"></td></tr>
+  <tr><td><img src="docs/screenshots/autoscript.png" alt="Autoscript, with looks it made from the patched lights" width="420"></td>
+       <td><img src="docs/screenshots/dj-sync.png" alt="DJ sync, following the tempo of an XDJ-AZ" width="420"></td></tr>
+</table>
+-->
+
+## Get Hertz
+
+No programming knowledge and no build tools needed — just download the ready-made installer.
+
+1. Go to the [latest release](https://github.com/RasmusDo/HertzDMX/releases/latest).
+2. Download the file for your system:
+   - **Windows:** the `.exe` installer
+   - **macOS:** the `.dmg` image
+3. Open what you downloaded and follow the setup.
+
+> [!IMPORTANT]
+> The installers are not signed yet. Windows may show **Windows protected your PC**: choose **More info** and then
+> **Run anyway**. On a Mac, right-click Hertz in **Applications** the first time and choose **Open**.
+
+When Hertz starts, press `F1` and open **Your first show**. It takes you from an empty project to a scene on a large
+button, and needs no lights: a generic *Dimmer + RGB* fixture is enough to try everything on the stage view.
+
+## What Hertz can do
+
+**Patch and control**
 
 - Patch generic fixtures and see which addresses are in use or clash.
 - Control lights with faders, a color picker and a pan/tilt pad, with undo and redo.
-- Three tabs along the top: Setup for the patch, Control for scenes and effects, and Touch with large buttons and faders
-  for running the show.
-- Touch pages of your own: start from a ready-made page, then drag scenes, faders and the stage view where you want them
-- Effects on one timeline in beats: select lights on the stage, paint colors on the beats, pick how it moves across the
-  lights, and save it as a scene
-- A pressed scene takes over the lights and functions it sets, and leaves the rest running
-- Scenes in folders, sorted by dragging
-- The stage view in a window of its own, for a second screen
-- Keys and MIDI buttons and faders for anything on a Touch page: right-click it, then press the key or move the fader
 - Arrange lights on a stage view that draws each kind of light, with its live color and where it points.
+
+**Scenes, effects and timelines**
+
+- Scenes in folders, sorted by dragging. A pressed scene takes over the lights and functions it sets, and leaves the rest
+  running.
 - Scenes with steps, linked presets, effects, masters and tap tempo.
-- Follow the beat of a DJ on CDJs or an XDJ-AZ over PRO DJ LINK.
-- Autoscripting: Hertz makes groups, presets, scenes and effect loops from what your lights can do and where they stand on
-  the stage view, for you to change. See [Make looks automatically](#make-looks-automatically).
+- Effects on one timeline in beats: select lights on the stage, paint colors on the beats, pick how it moves across the
+  lights, and save it as a scene.
 - Timelines that hold scenes and sound, with the lights in step with what comes out of the speakers.
+
+**Touch**
+
+- Three tabs along the top: **Setup** for the patch, **Control** for scenes and effects, and **Touch** with large buttons
+  and faders for running the show.
+- Touch pages of your own: start from a ready-made page, then drag scenes, faders and the stage view where you want them.
+- The stage view in a window of its own, for a second screen.
+- Keys and MIDI buttons and faders for anything on a Touch page: right-click it, then press the key or move the fader.
+
+**Automation, output and sync**
+
+- Autoscripting: Hertz makes groups, presets, scenes and effect loops from what your lights can do and where they stand
+  on the stage view, for you to change.
 - Send up to 256 universes over Art-Net and sACN, 40 times a second, with a status for every output.
+- Follow the beat of a DJ on CDJs or an XDJ-AZ over PRO DJ LINK.
+
+**Projects and backups**
+
 - Save and open `.hertz` project files. Each one holds everything the show needs, so a show made on Windows opens on
   macOS.
-- A dark look with an accent color you choose under **File > Accent color**. It starts out green.
-- Help inside the app, also without the internet: press `F1` or open the Help menu.
 - Automatic backups. After a crash, Hertz offers the changes that were not saved, up to the last 10 seconds.
+- A dark look with an accent color you choose under **File > Accent color**. It starts out green.
+- The manual inside the app, also without the internet.
 
-## Run it
+## Learn Hertz
+
+Every feature has its own guide inside the app: press `F1` or open the Help menu. The same pages live in this repository,
+in [`apps/desktop/src/help/pages`](apps/desktop/src/help/pages):
+
+- [Your first show](apps/desktop/src/help/pages/first-show.md) — from an empty project to a scene on a large button, no
+  lights needed.
+- [Connect your lights](apps/desktop/src/help/pages/output.md) — Art-Net and sACN step by step, and what the status under
+  each output means.
+- [Autoscript](apps/desktop/src/help/pages/autoscript.md) — looks made from your lights and where they stand, also along a
+  whole song.
+- [Follow a DJ](apps/desktop/src/help/pages/dj.md) — CDJs and the XDJ-AZ over PRO DJ LINK.
+- [Lasers](apps/desktop/src/help/pages/lasers.md) — safety, limits, and how Hertz cuts them.
+- [Keyboard shortcuts](apps/desktop/src/help/pages/shortcuts.md) — every key in one place.
+
+## Fixture libraries
+
+Hertz comes with the fixtures of the [Open Fixture Library](https://open-fixture-library.org), which many people
+made together under the MIT licence. It also reads GDTF files, and can search [GDTF Share](https://gdtf-share.com)
+for more. That needs a free GDTF Share account of your own. Hertz sends your password only to GDTF Share and does not
+save it.
+
+<img src="apps/desktop/src/assets/gdtf.svg" alt="GDTF" width="48"> Powered by GDTF
+
+## Lasers
+
+A laser can injure eyes. Hertz helps, but it never replaces the key switch, the interlock, an emergency stop or a safe
+installation, and a laser must never point at people.
+
+Lasers stay off whenever a show opens, and **Cut lasers** turns every one of them off at any moment. **Properties** holds
+the limits of each laser — the largest size, the area its patterns may move in, the highest brightness and whether its own
+programs may run. The limits are applied to the finished DMX values, so no scene, effect, flash button or controller gets
+past them. The rest stands in the [built-in guide to lasers](apps/desktop/src/help/pages/lasers.md).
+
+## Build from source
 
 You need [Node.js](https://nodejs.org) 22 or newer, [Rust](https://rustup.rs) and the
 [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system. On Windows that is the
@@ -43,103 +134,27 @@ npm run app
 
 The first start takes a few minutes, because Rust builds everything once. `npm run package` makes an installer.
 
-## Make looks automatically
+## Contributing
 
-1. Add your lights and place them on the stage view as they stand in the room. The top is the back of the stage.
-2. Open **Window > Autoscript** and choose color schemes and how wild the looks may be.
-3. Press a look to see it on the small stage. Nothing reaches your lights or your show yet. Another variation gives other
-   patterns, and the same number always gives the same ones.
-4. Press **Add to the show**. One undo takes everything away again.
+Hertz is in early development, and help is welcome — you do not need to write Rust or React to make it better.
 
-The results are ordinary groups, presets, palettes and scenes. All looks link to the position presets **Forward**,
-**Fan out**, **Cross** and **Straight up**, so aim those at your real stage first and every look follows. The scenes in the
-folder **Loops** only move the lights or change the dimmer, to play on top of other scenes. Lasers and smoke machines are
-left out. Lights with several pixels get one color for the whole light.
+- **Try it with real lights.** Much of Hertz has never been tried with real hardware. A report of what works and what
+  does not, with the lights, the version and what you saw, is worth a lot — see
+  [what has not been tried yet](apps/desktop/src/help/pages/untested.md).
+- **Report bugs and rough edges** in [the issue tracker](https://github.com/RasmusDo/HertzDMX/issues). Say what you did,
+  what you saw and what you expected; a screenshot of the problem often says more than words.
+- **Improve the manual.** The help pages are plain Markdown in
+  [`apps/desktop/src/help/pages`](apps/desktop/src/help/pages). A topic that is missing, a sentence that is wrong —
+  everything helps.
+- **Add or fix a fixture.** The fixture library comes from the
+  [Open Fixture Library](https://open-fixture-library.org), so new and corrected profiles belong there, under the MIT
+  licence, and Hertz picks them up.
+- **Write code.** Look through [the issues](https://github.com/RasmusDo/HertzDMX/issues) for something to pick up, and
+  open an issue first for something bigger, so no work is wasted. Then read [Build from source](#build-from-source) and
+  [How the code is arranged](#how-the-code-is-arranged).
 
-### Along a song
-
-1. Add a sound file to a new timeline. Hertz finds the tempo and the first bar by itself, for music with a steady beat.
-   If it counts wrong, correct it under **Along a song** in Autoscript: half or double the tempo, or start the
-   bars one beat later. You can also type the tempo or tap along on the timeline.
-2. In **Autoscript**, choose the timeline under **Along a song**. Hertz listens for the quiet and the loud parts and
-   chooses calm, groove or peak looks for each.
-3. Press a part to give it another energy, or a look below it to see it. A strobe leads into the loud parts only when you
-   chose **Strobe**.
-4. Press **Add to the timeline**. The looks go on a new lane at the top, as ordinary clips, and nothing else changes.
-
-With **Looks in the show**, Hertz places the looks you added before, with your changes. It finds them by their names.
-
-## Connect an Art-Net device
-
-1. Connect the device and the computer to the same network.
-2. Set the device to receive Art-Net and send DMX. On a PKNIGHT CR011R that is the "Artnet -> dmx" mode in its menu.
-3. In Hertz, choose **DMX output** and press **Find devices**. Press **Use** next to your device, then **Save**. Hertz sends
-   no DMX to it before that.
-
-If your device is not in the list, enter its IP address and Art-Net universe yourself. The computer needs an address in the
-same range. Art-Net counts universes from 0. If the device has a subnet setting, the number is subnet x 16 + universe.
-
-The status under each output shows whether the device answers, and warns when it is set to another universe. If
-Windows asks whether Hertz may use the network, allow it. On a Mac, allow Hertz under **Privacy & Security > Local
-Network**.
-
-Art-Net™ Designed by and Copyright Artistic Licence.
-
-## Connect an sACN device
-
-1. Connect the device and the computer to the same network, and set the device to an sACN universe. sACN counts
-   universes from 1.
-2. In Hertz, choose **DMX output**, set the protocol to **sACN** and enter that universe.
-
-Hertz sends to every network the computer is connected to. If one of them is slow, such as Wi-Fi, choose the right one
-under **Send to**. For a device on a network that does not pass on multicast, choose **One device** and enter its IP
-address. When several consoles send the same universe, the device follows the one with the highest priority. sACN devices
-do not report back, so the status only shows that Hertz is sending.
-
-## Follow a DJ
-
-The main tempo can follow players with PRO DJ LINK. It was built from the messages of an XDJ-AZ that plays from USB.
-CDJs should work the same way, but nobody has tried them yet.
-
-1. Connect the player and the computer to the same router with network cables. If the player shows an address that
-   starts with 169.254, restart it with its cable plugged in.
-2. On an XDJ-AZ, turn on **PRO DJ LINK mode** in the UTILITY screen. This turns off decks 3 and 4. Without it, Hertz only
-   gets beats and tempo, and not the position, the master deck or what is on air.
-3. Close rekordbox on the computer, because it uses the same network ports.
-4. In Hertz, choose **DJ sync** next to the tempo and turn on **Follow the DJ**.
-
-Hertz follows the master deck, or the deck you choose. When the music stops, the last tempo goes on. **÷2** and **×2** in
-the Masters panel make the lights run at half or double the tempo of the DJ. Tracks need a beat grid from rekordbox.
-While this is on, Hertz shows up on the network of the players as an extra player. It never controls them.
-
-The **DJ decks** panel, in the Window menu, shows the title, the artist, the waveform and the phrases of each track. Hertz
-reads them from the player, which has them from rekordbox. Phrases need the phrase analysis of rekordbox. This part was
-built from descriptions of the protocol and has not been tried with a real player yet.
-
-## Fixture libraries
-
-Hertz comes with the fixtures of the [Open Fixture Library](https://open-fixture-library.org), which many people
-made together under the MIT licence. It also reads GDTF files, and can search [GDTF Share](https://gdtf-share.com)
-for more. That needs a free GDTF Share account of your own. Hertz sends your password only to GDTF Share and does not
-save it.
-
-<img src="apps/desktop/src/assets/gdtf.svg" alt="GDTF" width="48"> Powered by GDTF
-
-## Lasers
-
-A laser can injure eyes. Hertz helps, but it never replaces the key switch, the interlock, an emergency stop or a safe
-installation, and a laser must never point at people. When the DMX signal is lost, the laser itself decides what it does.
-
-- Lasers are off whenever a show opens. Hold **Lasers off** for a moment to let them give light, and press **Cut lasers**
-  to turn all of them off. **Blackout** and **Stop all** do that too.
-- Hertz also turns them off when it closes, and before an output stops or goes somewhere else. Removing a laser, or
-  changing its address or mode, cuts all lasers. None of this works if the computer or the network fails.
-- **Functions** says why a laser gives no light, and its faders stop where the limits do. A position and the movement on
-  the same channel share one card. **Size** stays locked until you choose in the limits which end of it is larger.
-- **Properties** holds the limits of each laser: the largest size, the area its patterns may move in, the highest
-  brightness where the laser can be dimmed, and whether its own programs may run. They are applied to the finished DMX
-  values, so no scene, effect, flash button or controller gets past them. Undo leaves them alone.
-- If the library does not know that a light is a laser, tick **Treat as a laser**.
+Before you send a pull request, run the checks: `cargo test`, `cargo clippy --all-targets -- -D warnings` and
+`cargo fmt --all --check`, and in `apps/desktop` `npm test` and `npm run build`.
 
 ## How the code is arranged
 
@@ -162,5 +177,9 @@ page too. Names in **bold** are what stands on the screen, and a test fails when
 
 The engine is the only owner of show state. The interface sends commands and draws the snapshots it gets back.
 
-Run the checks with `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --all --check` and, in
-`apps/desktop`, `npm test` and `npm run build`.
+## Licence
+
+Hertz is free software under the [GNU General Public Licence, version 3](LICENSE). The fixture definitions it ships with
+come from the [Open Fixture Library](https://open-fixture-library.org), under the MIT licence.
+
+Art-Net™ Designed by and Copyright Artistic Licence.
