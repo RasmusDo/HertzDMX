@@ -37,10 +37,14 @@ impl<'a> Layer<'a> {
         }
     }
 
-    fn set_all(&mut self, fixture: FixtureId, values: &Values) {
+    pub fn set_all(&mut self, fixture: FixtureId, values: &Values) {
         for (attribute, value) in values {
             self.set(fixture, *attribute, *value);
         }
+    }
+
+    pub fn finish(self) -> Frame {
+        self.set
     }
 
     /// Turns the other colours off, so the light shows this colour alone. Lights that cannot mix

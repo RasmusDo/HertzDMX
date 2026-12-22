@@ -565,6 +565,30 @@ fn presets_fade_in_from_the_stage_and_a_hand_on_a_fader_wins_at_once() {
 }
 
 #[test]
+fn held_values_leave_the_programmer_and_undo_alone() {
+    let mut stage = Stage::new(&["dimmer-rgb"]);
+    let hold = |key: u32, values: Value| json!({ "type": "holdValues", "key": key, "fixtures": [1], "values": values });
+    let release = |key: u32| json!({ "type": "releaseValues", "key": key });
+    stage.set(1, json!({ "dimmer": 0.4, "green": 0.0 }));
+    let programmer = stage.show.snapshot().programmer;
+    stage.send(hold(1, json!({ "dimmer": 1.0 })));
+    stage.send(hold(2, json!({ "dimmer": 0.2, "blue": 0.0 })));
+    assert_eq!(stage.dmx(), [51, 255, 0, 0]);
+    // Buttons can be let go in any order.
+    stage.send(release(2));
+    assert_eq!(stage.dmx(), [255, 255, 0, 255]);
+    stage.send(json!({ "type": "setGrandMaster", "value": 0.5 }));
+    assert_eq!(stage.dmx(), [128, 255, 0, 255]);
+    stage.send(json!({ "type": "setGrandMaster", "value": 1.0 }));
+    stage.send(release(1));
+    assert_eq!(stage.dmx(), [102, 255, 0, 255]);
+    assert_eq!(stage.show.snapshot().programmer, programmer);
+    stage.send(hold(1, json!({ "dimmer": 1.0 })));
+    stage.send(json!({ "type": "stopAll" }));
+    assert_eq!(stage.dmx(), [102, 255, 0, 255]);
+}
+
+#[test]
 fn group_masters_follow_their_group_and_can_be_held() {
     let mut stage = Stage::dimmers(3);
     let group = |id: u32, fixtures: Value| {

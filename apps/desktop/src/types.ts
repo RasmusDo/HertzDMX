@@ -268,6 +268,9 @@ export type Command =
   | { type: "stopAll" }
   | { type: "setSceneLevel"; scene: number; value: number }
   | { type: "restartEffect"; effect: number }
+  // For flash buttons: on top of the programmer until released by the same key.
+  | { type: "holdValues"; key: number; fixtures: number[]; values: Values }
+  | { type: "releaseValues"; key: number }
   | { type: "setBlind"; on: boolean }
   | { type: "setGroupMaster"; master: number; value: number }
   | { type: "holdMaster"; master?: number; value: number | null }

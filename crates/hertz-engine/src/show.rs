@@ -1,6 +1,6 @@
 use crate::clock::{Clocks, LiveBeat, Origin, Passed};
 use crate::effects::Masters;
-use crate::layers::{blend, cover, render_look, EffectKey, Frame};
+use crate::layers::{blend, cover, render_look, EffectKey, Frame, Layer};
 use crate::playback::{LiveScene, Player};
 use hertz_model::{
     Attribute, Effect, EffectId, Fixture, FixtureId, FixtureProfile, Group, GroupId, Look, Master,
@@ -198,6 +198,7 @@ pub enum Command {
     Stop {
         scene: SceneId,
     },
+    /// Stops every scene and releases every held value.
     StopAll,
     SetSceneLevel {
         scene: SceneId,
@@ -206,6 +207,17 @@ pub enum Command {
     /// Plays an effect in the programmer from its start.
     RestartEffect {
         effect: EffectId,
+    },
+    /// Puts values on top of everything but highlight and the masters until they are released,
+    /// for flash buttons. The programmer stays as it is.
+    HoldValues {
+        /// Chosen by the sender. Holding the same key again replaces its values.
+        key: u64,
+        fixtures: BTreeSet<FixtureId>,
+        values: Values,
+    },
+    ReleaseValues {
+        key: u64,
     },
     /// Keeps the programmer out of the output.
     SetBlind {
@@ -323,6 +335,8 @@ pub struct Show {
     /// When each effect in the programmer started.
     origins: BTreeMap<EffectKey, Origin>,
     fades: Vec<LiveFade>,
+    /// Values held by flash buttons, the latest last.
+    held_values: Vec<(u64, BTreeSet<FixtureId>, Values)>,
     blind: bool,
     group_masters: BTreeMap<MasterId, f32>,
     held_masters: BTreeMap<MasterId, f32>,
@@ -354,6 +368,7 @@ impl Show {
             player: Player::default(),
             origins: BTreeMap::new(),
             fades: Vec::new(),
+            held_values: Vec::new(),
             blind: false,
             group_masters: BTreeMap::new(),
             held_masters: BTreeMap::new(),
@@ -436,7 +451,19 @@ impl Show {
             }
             Command::Pause { scene } => self.player.pause(scene)?,
             Command::Stop { scene } => self.player.stop(scene),
-            Command::StopAll => self.player.stop_all(),
+            Command::StopAll => {
+                self.player.stop_all();
+                self.held_values.clear();
+            }
+            Command::HoldValues {
+                key,
+                fixtures,
+                values,
+            } => {
+                self.held_values.retain(|held| held.0 != key);
+                self.held_values.push((key, fixtures, values));
+            }
+            Command::ReleaseValues { key } => self.held_values.retain(|held| held.0 != key),
             Command::SetSceneLevel { scene, value } => self.player.set_level(scene, value)?,
             Command::RestartEffect { effect } => {
                 self.origins.insert((None, effect), self.clocks.start());
@@ -534,6 +561,9 @@ impl Show {
             let master = project.master(*id);
             master.is_some_and(|m| matches!(m.kind, MasterKind::Group { .. }))
         };
+        for (_, fixtures, _) in &mut self.held_values {
+            fixtures.retain(|id| project.fixture(*id).is_some());
+        }
         self.group_masters.retain(|id, _| is_group(id));
         self.held_masters
             .retain(|id, _| *id == MAIN_MASTER || is_group(id));
@@ -665,9 +695,17 @@ impl Show {
         frame
     }
 
-    /// Builds one frame: the show, then highlight, then masters.
+    /// Builds one frame: the show, then held values, highlight and masters.
     pub fn render(&self) -> Rendered {
         let mut looks = self.compose(true);
+        for (_, fixtures, values) in &self.held_values {
+            let mut layer = Layer::new(&looks);
+            for id in fixtures {
+                layer.set_all(*id, values);
+            }
+            let held = layer.finish();
+            cover(&mut looks, held, 1.0);
+        }
         let masters = self.master_levels();
         let mut rendered = Rendered {
             scenes: self.player.live(&self.state.project, &self.clocks),
@@ -831,6 +869,8 @@ impl State {
             | Command::StopAll
             | Command::SetSceneLevel { .. }
             | Command::RestartEffect { .. }
+            | Command::HoldValues { .. }
+            | Command::ReleaseValues { .. }
             | Command::SetBlind { .. }
             | Command::SetGroupMaster { .. }
             | Command::HoldMaster { .. }
