@@ -6,10 +6,23 @@ import { Groups } from "./Groups";
 import { lightMenu } from "./lightMenu";
 import { Menu } from "./Menu";
 import { select, send, useApp } from "./store";
-import type { Fixture, FixtureProfile } from "./types";
+import { drawBeam, drawBody, extent, type Look, symbolOf } from "./symbols";
+import type { Fixture, FixtureProfile, LiveFixture } from "./types";
 
-const LAMP = 0.24;
-const START = { scale: 72, x: 56, y: 56 };
+interface View { scale: number; x: number; y: number }
+const START: View = { scale: 72, x: 56, y: 56 };
+
+/** Views that the user zoomed or moved. They stay when another tab opens. Any other view shows every light by itself. */
+const views = new Map<string, View>();
+
+/** A view with every light in it, above the buttons along the bottom. */
+function fit(fixtures: Fixture[], width: number, room: number): View {
+  if (!fixtures.length || !width || room < 1) return { ...START };
+  const [left, right] = [Math.min(...fixtures.map((f) => f.x)) - 0.6, Math.max(...fixtures.map((f) => f.x)) + 0.6];
+  const [top, bottom] = [Math.min(...fixtures.map((f) => f.y)) - 0.5, Math.max(...fixtures.map((f) => f.y)) + 0.6];
+  const scale = Math.min(80, Math.max(20, Math.min(width / (right - left), room / (bottom - top))));
+  return { scale, x: (width - (left + right) * scale) / 2, y: (room - (top + bottom) * scale) / 2 };
+}
 
 /** Fast flashing can be harmful to look at, so the screen shows a fast strobe as at most 3 flashes a second. */
 const flash = (strobe: number, now: number) => strobe <= 0 || (now / 1000 * (1 + 2 * strobe)) % 1 < 0.5;
@@ -39,7 +52,7 @@ function shorten(context: CanvasRenderingContext2D, name: string, width: number)
 }
 
 /** Menus that change the selection or line up the selected lights. */
-function Helpers() {
+function Helpers({ touch }: { touch: boolean }) {
   const none = useApp((s) => !s.selection.length);
   const state = () => {
     const { show, selection } = useApp.getState();
@@ -51,16 +64,21 @@ function Helpers() {
       <Menu up label="Select" disabled={none} items={PICKS.map(([how, label]) => ({
         label, run: () => { const { selection, all } = state(); select(pick(selection, all, how)); },
       }))} />
-      <Menu up label="Arrange" disabled={none} items={ARRANGEMENTS.map(([how, label]) => ({
+      {!touch && <Menu up label="Arrange" disabled={none} items={ARRANGEMENTS.map(([how, label]) => ({
         label, run: () => send({ type: "placeFixtures", positions: arrange(state().picked, how) }),
-      }))} />
+      }))} />}
     </>
   );
 }
 
-export function StageView() {
+const OFF: LiveFixture = { id: 0, colour: [0, 0, 0], intensity: 0, pan: null, tilt: null, strobe: 0, gobo: null };
+
+/** On the Touch page a tap adds a light or takes it away, and nothing can be moved or deleted. */
+export function StageView({ touch = false }: { touch?: boolean }) {
+  const place = touch ? "touch" : "panel";
   const canvas = useRef<HTMLCanvasElement>(null);
-  const view = useRef({ ...START });
+  const tools = useRef<HTMLDivElement>(null);
+  const view = useRef<View>(views.get(place) ?? { ...START });
   const drag = useRef<Drag | null>(null);
   const [empty, setEmpty] = useState(true);
 
@@ -70,81 +88,70 @@ export function StageView() {
     const element = canvas.current!;
     const context = element.getContext("2d")!;
     let request = 0;
+    let drawn: unknown[] = [];
     const draw = () => {
       request = requestAnimationFrame(draw);
       const { clientWidth: width, clientHeight: height } = element;
       const ratio = window.devicePixelRatio;
+      const { show, live, selection } = useApp.getState();
+      const fixtures = show?.project.fixtures ?? [];
+      view.current = views.get(place) ?? fit(fixtures, width, height - tools.current!.offsetHeight - 12);
+      const { scale, x: left, y: top } = view.current;
+
+      const now = performance.now();
+      const states = new Map(live?.fixtures.map((f) => [f.id, f]));
+      const flashes = live?.fixtures.map((f) => (flash(f.strobe, now) ? 1 : 0)).join("");
+      // Nothing is drawn again until something changes. A drag changes in place, so it always counts.
+      const state = [show?.project, live, selection, width, height, ratio, scale, left, top, flashes, drag.current ? now : 0];
+      if (state.every((part, i) => part === drawn[i])) return;
+      drawn = state;
+
       if (element.width !== Math.round(width * ratio) || element.height !== Math.round(height * ratio)) {
         element.width = Math.round(width * ratio);
         element.height = Math.round(height * ratio);
       }
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       context.clearRect(0, 0, width, height);
-      const { scale, x: left, y: top } = view.current;
 
-      context.fillStyle = "#4a4f59";
-      for (let x = left % scale; x < width; x += scale) {
-        for (let y = top % scale; y < height; y += scale) context.fillRect(x - 1, y - 1, 2, 2);
-      }
+      context.fillStyle = "#2b2f36";
+      for (let x = ((left % scale) + scale) % scale; x < width; x += scale) context.fillRect(Math.round(x), 0, 1, height);
+      for (let y = ((top % scale) + scale) % scale; y < height; y += scale) context.fillRect(0, Math.round(y), width, 1);
 
-      const { show, live, selection } = useApp.getState();
       const moving = drag.current?.kind === "move" ? drag.current : null;
+      const picked = new Set(selection);
+      const lights = fixtures.map((fixture) => {
+        const selected = picked.has(fixture.id);
+        const state = states.get(fixture.id) ?? OFF;
+        const look: Look = {
+          colour: state.colour.map((c) => Math.round(c * 255)) as Look["colour"],
+          level: flash(state.strobe, now) ? state.intensity : 0,
+          pan: state.pan,
+          tilt: state.tilt,
+          gobo: goboOf(show!.project.profiles, fixture, state.gobo),
+        };
+        return {
+          fixture, selected, look, symbol: symbolOf(show!.project.profiles, fixture),
+          x: left + (fixture.x + (moving && selected ? moving.dx : 0)) * scale,
+          y: top + (fixture.y + (moving && selected ? moving.dy : 0)) * scale,
+        };
+      }).filter(({ x, y }) => x > -scale * 3 && y > -scale * 3 && x < width + scale * 3 && y < height + scale * 3);
+
+      for (const { symbol, look, x, y } of lights) drawBeam(context, symbol, look, x, y, scale);
+      for (const { symbol, look, selected, x, y } of lights) drawBody(context, symbol, look, selected, x, y, scale);
+
       context.textAlign = "center";
-      context.font = "12px system-ui, sans-serif";
-      for (const fixture of show?.project.fixtures ?? []) {
-        const selected = selection.includes(fixture.id);
-        const x = left + (fixture.x + (moving && selected ? moving.dx : 0)) * scale;
-        const y = top + (fixture.y + (moving && selected ? moving.dy : 0)) * scale;
-        const state = live?.fixtures.find((f) => f.id === fixture.id);
-        const [r, g, b] = (state?.colour ?? [0, 0, 0]).map((c) => Math.round(c * 255));
-        const radius = LAMP * scale;
-
-        const tile = radius * 1.3;
-        context.fillStyle = selected ? "#28518c" : "#000";
-        context.fillRect(x - tile, y - tile, tile * 2, tile * 2);
-        if (selected) {
-          context.lineWidth = 2;
-          context.strokeStyle = "#6aa8ff";
-          context.strokeRect(x - tile, y - tile, tile * 2, tile * 2);
-        }
-
-        context.beginPath();
-        context.arc(x, y, radius, 0, Math.PI * 2);
-        context.globalAlpha = state && flash(state.strobe, performance.now()) ? state.intensity : 0;
-        context.fillStyle = `rgb(${r} ${g} ${b})`;
-        context.fill();
-        const gobo = goboOf(show!.project.profiles, fixture, state?.gobo ?? null);
-        if (gobo) {
-          // A ring of spots. Different gobos have a different number of them.
-          context.beginPath();
-          const spots = 2 + (gobo % 7);
-          for (let i = 0; i < spots; i++) {
-            const angle = (i / spots) * Math.PI * 2;
-            const [sx, sy] = [x + Math.cos(angle) * radius * 0.65, y + Math.sin(angle) * radius * 0.65];
-            context.moveTo(sx + radius * 0.16, sy);
-            context.arc(sx, sy, radius * 0.16, 0, Math.PI * 2);
-          }
-          context.fillStyle = "#000";
-          context.fill();
-        }
-        context.globalAlpha = 1;
-        context.lineWidth = 1.5;
-        context.strokeStyle = "#dfe3e8";
-        context.stroke();
-
-        if (state && state.pan !== null && state.tilt !== null) {
-          context.beginPath();
-          context.arc(x + (state.pan - 0.5) * radius * 1.4, y + (state.tilt - 0.5) * radius * 1.4, 4, 0, Math.PI * 2);
-          context.fillStyle = "#fff";
-          context.fill();
-          context.lineWidth = 1.5;
-          context.strokeStyle = "#000";
-          context.stroke();
-        }
-        if (scale > 45) {
-          context.fillStyle = "#d6dae0";
-          context.fillText(shorten(context, fixture.name, scale * 0.95), x, y + tile + 13);
-        }
+      context.font = `${scale < 60 ? 11 : 12}px system-ui, sans-serif`;
+      context.lineWidth = 3;
+      context.lineJoin = "round";
+      context.strokeStyle = "rgb(20 22 26 / 0.85)";
+      for (const { fixture, symbol, selected, x, y } of lights) {
+        if (scale <= 45) continue;
+        const name = shorten(context, fixture.name, scale * 0.98);
+        const below = y + extent(symbol)[1] * scale + (selected ? 18 : 14);
+        // An outline keeps the name readable on top of a beam.
+        context.strokeText(name, x, below);
+        context.fillStyle = "#d6dae0";
+        context.fillText(name, x, below);
       }
 
       if (drag.current?.kind === "box") {
@@ -161,20 +168,21 @@ export function StageView() {
     const zoom = (event: WheelEvent) => {
       event.preventDefault();
       const { scale, x, y } = view.current;
-      const next = Math.min(200, Math.max(20, scale * Math.exp(-event.deltaY / 500)));
+      const next = Math.min(200, Math.max(16, scale * Math.exp(-event.deltaY / 500)));
       const factor = next / scale;
       view.current = {
         scale: next,
         x: event.offsetX - (event.offsetX - x) * factor,
         y: event.offsetY - (event.offsetY - y) * factor,
       };
+      views.set(place, view.current);
     };
     element.addEventListener("wheel", zoom, { passive: false });
     return () => {
       cancelAnimationFrame(request);
       element.removeEventListener("wheel", zoom);
     };
-  }, []);
+  }, [place]);
 
   const screen = (f: Fixture) => ({
     x: view.current.x + f.x * view.current.scale,
@@ -183,7 +191,8 @@ export function StageView() {
 
   const lightAt = (x: number, y: number) => useApp.getState().show?.project.fixtures.findLast((f) => {
     const at = screen(f);
-    return Math.hypot(at.x - x, at.y - y) <= LAMP * 1.4 * view.current.scale;
+    const [width, height] = extent(symbolOf(useApp.getState().show!.project.profiles, f));
+    return Math.abs(at.x - x) <= (width + 0.05) * view.current.scale && Math.abs(at.y - y) <= (height + 0.05) * view.current.scale;
   });
 
   const down = (event: PointerEvent<HTMLCanvasElement>) => {
@@ -195,7 +204,7 @@ export function StageView() {
     }
     const { selection } = useApp.getState();
     const hit = lightAt(x, y);
-    const adding = event.shiftKey || event.ctrlKey || event.metaKey;
+    const adding = touch || event.shiftKey || event.ctrlKey || event.metaKey;
     if (!hit) {
       if (!adding) select([]);
       drag.current = { kind: "box", startX: x, startY: y, x, y, keep: adding ? selection : [] };
@@ -217,8 +226,9 @@ export function StageView() {
       current.dy = Math.round((y - current.startY) / view.current.scale);
     } else if (current?.kind === "pan") {
       current.moved ||= Math.hypot(x - current.startX, y - current.startY) > 4;
-      view.current.x = current.viewX + x - current.startX;
-      view.current.y = current.viewY + y - current.startY;
+      if (!current.moved) return;
+      view.current = { ...view.current, x: current.viewX + x - current.startX, y: current.viewY + y - current.startY };
+      views.set(place, view.current);
     } else if (current?.kind === "box") {
       current.x = x;
       current.y = y;
@@ -232,18 +242,21 @@ export function StageView() {
   };
 
   const all = () => select(useApp.getState().show?.project.fixtures.map((f) => f.id) ?? []);
-  const reset = () => { view.current = { ...START }; };
+  const reset = () => { views.delete(place); };
   const up = (event: PointerEvent<HTMLCanvasElement>) => {
     const current = drag.current;
     drag.current = null;
     // Dragging with the right button moves the view, so the menu waits for the button to go up.
     if (current?.kind === "pan" && !current.moved && event.button === 2) {
       const hit = lightAt(current.startX, current.startY);
-      openContextMenu(event, hit ? lightMenu(hit.id) : [{ label: "Select all", run: all }, { label: "Reset view", run: reset }]);
+      openContextMenu(event, hit && !touch ? lightMenu(hit.id) : [{ label: "Select all", run: all }, { label: "Show all lights", run: reset }]);
     }
+    if (touch && current?.kind === "box" && Math.hypot(current.x - current.startX, current.y - current.startY) < 6) select([]);
     // A click on one of several selected lights picks only that one. A drag moves them all.
     if (current?.kind === "move" && !current.dx && !current.dy) select([current.hit]);
     if (current?.kind === "move" && (current.dx || current.dy)) {
+      // Otherwise the stage would move away under the light that was just put down.
+      views.set(place, view.current);
       send({ type: "moveFixtures", fixtures: useApp.getState().selection, dx: current.dx, dy: current.dy });
     }
   };
@@ -253,11 +266,11 @@ export function StageView() {
       <canvas ref={canvas} aria-label="Stage view" onPointerDown={down} onPointerMove={move} onPointerUp={up}
         onPointerCancel={() => { drag.current = null; }} onContextMenu={(e) => e.preventDefault()} />
       {empty && <p className="hint">Lights you add appear here.</p>}
-      <div className="stage-tools">
+      <div className="stage-tools" ref={tools}>
         <button onClick={all}>All</button>
-        <Helpers />
-        <Groups />
-        <button onClick={reset}>Reset view</button>
+        <Helpers touch={touch} />
+        <Groups touch={touch} />
+        <button title="Zooms so that every light is in view" onClick={reset}>Fit</button>
       </div>
     </div>
   );
