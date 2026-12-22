@@ -130,6 +130,10 @@ function Editor({ timeline, project }: { timeline: Timeline; project: Project })
     setCursor(ms);
     if (runOf(id)) send({ type: "seekTimeline", timeline: id, positionMs: ms });
   };
+  const toStart = () => {
+    seek(0);
+    scroll.current!.scrollLeft = 0;
+  };
   const playOrPause = () => {
     const run = runOf(id);
     if (run && !run.paused) send({ type: "pauseTimeline" });
@@ -253,7 +257,7 @@ function Editor({ timeline, project }: { timeline: Timeline; project: Project })
       playOrPause();
     } else if (key === "delete" || key === "backspace") remove();
     else if (key === "escape") setPicked([]);
-    else if (key === "home") seek(0);
+    else if (key === "home") toStart();
     else if (key === "s") split();
     else return;
     event.preventDefault();
@@ -303,7 +307,7 @@ function Editor({ timeline, project }: { timeline: Timeline; project: Project })
           { label: "Sound settings", run: () => setSoundOpen(true) },
           { label: "Delete timeline", danger: true, run: () => send({ type: "deleteTimeline", timeline: id }) },
         ]} />
-        <button aria-label="Go to the start" title="Go to the start" onClick={() => seek(0)}><SkipBack size={13} /></button>
+        <button aria-label="Go to the start" title="Go to the start" onClick={toStart}><SkipBack size={13} /></button>
         <button className="primary" title="Space" disabled={!timeline.clips.length} onClick={playOrPause}>
           {state === "playing" ? <Pause size={13} /> : <Play size={13} />} {state === "playing" ? "Pause" : "Play"}
         </button>

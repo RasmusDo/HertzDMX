@@ -1,139 +1,100 @@
-import { Plus, Trash2 } from "lucide-react";
-import { useRef } from "react";
-import { controlsOf } from "./attributes";
-import { NumberField, TimeField } from "./fields";
-import { MasterChoice } from "./Masters";
-import { newGesture, send, useApp } from "./store";
-import type { Attribute, Curve, Effect, EffectKind } from "./types";
+import { ChevronDown, ChevronRight, Copy, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type ContextItem, openContextMenu } from "./ContextMenu";
+import { ColourEditor } from "./effects/ColourEditor";
+import { CurveEditor } from "./effects/CurveEditor";
+import { useDraft } from "./effects/draft";
+import { Gallery } from "./effects/Gallery";
+import { Lights } from "./effects/Lights";
+import { functionsOf, Preview, titleOf } from "./effects/parts";
+import { PathEditor } from "./effects/PathEditor";
+import { Settings } from "./effects/Settings";
+import { members } from "./effects/shapes";
+import "./effects/effects.css";
+import { select, send, useApp } from "./store";
+import type { Effect, EffectKind, Snapshot } from "./types";
 
-const TITLES: [EffectKind["type"], string][] = [["colour", "Color"], ["curve", "Curve"], ["position", "Position"]];
+const NONE: Effect[] = [];
+const remove = (effect: Effect) => send({ type: "deleteEffect", effect: effect.id });
+const duplicate = (effect: Effect) => send({ type: "saveEffect", effect: { ...effect, id: 0 } });
+const restart = (effect: Effect) => send({ type: "restartEffect", effect: effect.id });
 
-const toHex = (colour: number[]) => `#${colour.map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}`;
-const fromHex = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255) as [number, number, number];
-
-/** What lights need for this effect to show. */
-const NEEDS: Record<EffectKind["type"], Attribute[]> = { colour: ["red", "cyan"], curve: [], position: ["pan", "tilt"] };
-
-/** Which function a curve moves, and between which values. */
-function CurveTarget({ effect, curve, onChange }: { effect: Effect; curve: Curve; onChange: (curve: Curve) => void }) {
-  const project = useApp((s) => s.show?.project);
-  const lights = project?.fixtures.filter((f) => effect.fixtures.includes(f.id)) ?? [];
-  const controls = new Map(lights.flatMap((f) => {
-    const mode = project?.profiles.find((p) => p.id === f.profileId)?.modes[f.mode];
-    return (mode ? controlsOf(mode) : []).map((c) => [c.attribute, c.label] as const);
-  }));
-  // Lights without a dimmer can still be dimmed by an effect.
-  if (!controls.has("dimmer")) controls.set("dimmer", "Dimmer");
-  const heights = curve.points.map((p) => p.y);
-  const low = Math.min(...heights);
-  const high = Math.max(...heights);
-  const stretch = (to: [number, number]) => onChange({
-    ...curve, points: curve.points.map((p) => ({ ...p, y: high === low ? to[1] : to[0] + ((p.y - low) / (high - low)) * (to[1] - to[0]) })),
-  });
-  return (
-    <>
-      <select aria-label="Function" value={curve.attribute} onChange={(e) => onChange({ ...curve, attribute: e.target.value as Attribute })}>
-        {[...controls].map(([attribute, label]) => <option key={attribute} value={attribute}>{label}</option>)}
-      </select>
-      <span className="hint">from</span>
-      <NumberField label="Lowest, in percent" value={low * 100} min={0} max={Math.max(0, high * 100 - 1)} onChange={(v) => stretch([v / 100, high])} />
-      <span className="hint">to</span>
-      <NumberField label="Highest, in percent" value={high * 100} min={Math.min(100, low * 100 + 1)} max={100} onChange={(v) => stretch([low, v / 100])} />
-      <span className="hint">%</span>
-    </>
-  );
+/** Which effect is open. A new one opens by itself, and null shows the gallery. */
+function useOpen(effects: Effect[]) {
+  const [open, setOpen] = useState<number | null>(effects[0]?.id ?? null);
+  const known = useRef(effects.map((e) => e.id));
+  useEffect(() => {
+    const ids = effects.map((e) => e.id);
+    const added = ids.filter((id) => !known.current.includes(id));
+    // Several at once come from a scene step or from undo.
+    if (added.length) setOpen(added.length === 1 ? added[0]! : ids[0]!);
+    else setOpen((old) => (old === null || ids.includes(old) ? old : ids.at(-1) ?? null));
+    known.current = ids;
+  }, [effects]);
+  return [effects.find((e) => e.id === open) ?? null, setOpen] as const;
 }
 
-function Editor({ effect }: { effect: Effect }) {
-  const gesture = useRef(0);
+function Editor({ effect: saved, project }: { effect: Effect; project: Snapshot["project"] }) {
+  const [effect, change] = useDraft(saved);
+  const [choosing, setChoosing] = useState(false);
   const { kind } = effect;
-  const save = (part: Partial<Effect>, id = newGesture()) => send({ type: "saveEffect", effect: { ...effect, ...part }, gesture: id });
-  const change = (part: Partial<EffectKind>, id?: number) => save({ kind: { ...kind, ...part } as EffectKind }, id);
-  const count = effect.fixtures.length;
+  const lights = members(effect, project.groups).filter((id) => project.fixtures.some((f) => f.id === id));
+  const edit = (part: Partial<EffectKind>, gesture?: number) => change({ kind: { ...kind, ...part } as EffectKind }, gesture);
+  const shared = { effect, lights: lights.length, onChange: edit };
   return (
-    <section className="effect">
+    <div className={`editor ${kind.type}`}>
       <div className="bar">
-        {kind.type !== "curve" && <strong>{TITLES.find(([t]) => t === kind.type)?.[1]}</strong>}
-        {kind.type === "curve" && kind.curves.map((curve, i) => (
-          <CurveTarget key={i} effect={effect} curve={curve} onChange={(next) => change({ curves: kind.curves.map((c, at) => (at === i ? next : c)) })} />
-        ))}
-        <span className="hint">{count} {count === 1 ? "light" : "lights"}</span>
+        <button aria-expanded={choosing} className={lights.length ? undefined : "empty"} title="Choose the lights and their order" onClick={() => setChoosing(!choosing)}>
+          {choosing ? <ChevronDown size={14} /> : <ChevronRight size={14} />}{lights.length ? `${lights.length} ${lights.length === 1 ? "light" : "lights"}` : "No lights"}
+        </button>
         <span className="space" />
-        <button aria-label="Remove effect" title="Remove" onClick={() => send({ type: "deleteEffect", effect: effect.id })}><Trash2 size={12} /></button>
+        <button title="Plays the effect from its start" onClick={() => restart(effect)}><RotateCcw size={14} /> Restart</button>
+        <button title="Adds a copy of this effect" onClick={() => duplicate(effect)}><Copy size={14} /> Duplicate</button>
+        <button title="Deletes this effect" onClick={() => remove(effect)}><Trash2 size={14} /> Delete</button>
       </div>
-      {kind.type === "colour" ? (
-        <>
-          <div className="bar swatches">
-            {kind.colours.map((colour, i) => (
-              <input key={i} type="color" aria-label={`Color ${i + 1}`} title="Alt-click removes the color" value={toHex(colour)}
-                onClick={(e) => {
-                  if (!e.altKey) return;
-                  e.preventDefault();
-                  if (kind.colours.length > 1) change({ colours: kind.colours.filter((_, at) => at !== i) });
-                }}
-                onFocus={() => { gesture.current = newGesture(); }}
-                onChange={(e) => change({ colours: kind.colours.map((c, at) => (at === i ? fromHex(e.target.value) : c)) }, gesture.current)} />
-            ))}
-            <button aria-label="Add color" onClick={() => change({ colours: [...kind.colours, [1, 1, 1]] })}><Plus size={12} /></button>
-          </div>
-          <div className="bar">
-            <span className="hint">Hold</span><TimeField label="Hold" value={kind.delay} onChange={(delay) => change({ delay })} />
-            <span className="hint">Fade</span><TimeField label="Fade" value={kind.fade} onChange={(fade) => change({ fade })} />
-          </div>
-        </>
-      ) : (
-        <div className="bar">
-          <span className="hint">One round</span><TimeField label="One round" value={kind.duration} onChange={(duration) => change({ duration })} />
-          {kind.type === "position" && (
-            <>
-              <span className="hint">Size</span>
-              <NumberField label="Size, in percent" value={kind.path.size[0] * 100} min={0} max={100}
-                onChange={(size) => change({ path: { ...kind.path, size: [size / 100, size / 100] } })} />
-              <span className="hint">%</span>
-            </>
-          )}
-        </div>
-      )}
-      <label className="spread" title="0 moves all lights together. 360 spreads one round over them.">
-        Spread
-        <input type="range" min={0} max={360} step={5} value={effect.phase.spread}
-          onPointerDown={() => { gesture.current = newGesture(); }} onKeyDown={(e) => { if (!e.repeat) gesture.current = newGesture(); }}
-          onChange={(e) => save({ phase: { ...effect.phase, spread: e.target.valueAsNumber } }, gesture.current)} />
-        <output>{Math.round(effect.phase.spread)}°</output>
-      </label>
-      <div className="bar">
-        <MasterChoice type="beat" value={effect.beatMaster} onChange={(beatMaster) => save({ beatMaster })} />
-        <MasterChoice type="speed" value={effect.speedMaster} onChange={(speedMaster) => save({ speedMaster })} />
+      {choosing && <Lights effect={effect} lights={lights} onChange={change} />}
+      <div className="columns">
+        {kind.type === "colour" && <ColourEditor kind={kind} {...shared} />}
+        {kind.type === "curve" && <CurveEditor kind={kind} functions={functionsOf(project, lights)} {...shared} />}
+        {kind.type === "position" && <PathEditor kind={kind} {...shared} />}
+        <Settings effect={effect} lights={lights.length} onChange={change} />
       </div>
-    </section>
+    </div>
   );
 }
 
 export function Effects() {
-  const show = useApp((s) => s.show);
-  const templates = useApp((s) => s.templates);
-  const selection = useApp((s) => s.selection);
-  if (!show) return null;
-  const has = (type: EffectKind["type"]) =>
-    !NEEDS[type].length ? selection.length > 0 : show.project.fixtures.some((f) => selection.includes(f.id) &&
-      show.project.profiles.find((p) => p.id === f.profileId)?.modes[f.mode]?.channels.some((c) => NEEDS[type].includes(c.attribute)));
-  const add = (kind: EffectKind) => send({
-    type: "saveEffect",
-    effect: { id: 0, fixtures: selection, groups: [], phase: { start: 0, spread: selection.length > 1 ? 360 : 0 }, beatMaster: null, speedMaster: null, kind },
-  });
+  const project = useApp((s) => s.show?.project);
+  const effects = useApp((s) => s.show?.programmerEffects ?? NONE);
+  const [open, setOpen] = useOpen(effects);
+  if (!project) return null;
+  const menu = (effect: Effect): ContextItem[] => [
+    { label: "Restart", run: () => restart(effect) },
+    { label: "Duplicate", run: () => duplicate(effect) },
+    { label: "Select its lights", run: () => select(members(effect, project.groups)) },
+    null,
+    { label: "Delete", shortcut: "Del", danger: true, run: () => remove(effect) },
+  ];
+  // Without this, Delete would also delete the lights that are selected on the stage. The tabIndex keeps
+  // the focus in this panel after a click between its controls.
+  const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Delete") event.stopPropagation(); };
   return (
-    <div className="panel effects">
-      {!selection.length && <p className="hint">Select lights, then choose an effect.</p>}
-      {TITLES.map(([type, title]) => (
-        <div className="templates" key={type}>
-          <span className="hint">{title}</span>
-          {templates.filter((t) => t.kind.type === type).map((t) => (
-            <button key={t.name} disabled={!has(type)} onClick={() => add(t.kind)}>{t.name.replace("Colour", "Color")}</button>
+    <div className="effects" tabIndex={-1} onKeyDown={onKeyDown}>
+      {effects.length > 0 && (
+        <div className="effect-tabs" role="group" aria-label="Effects in the programmer">
+          {effects.map((effect, i) => (
+            <div key={effect.id} className={`${effect.kind.type} ${open === effect ? "open" : ""}`} tabIndex={-1} onKeyDown={(e) => { if (e.key === "Delete") remove(effect); }}
+              onContextMenu={(e) => openContextMenu(e, menu(effect))}>
+              <button aria-pressed={open === effect} onClick={() => setOpen(effect.id)}>
+                <Preview kind={effect.kind} /><span>{i + 1}. {titleOf(effect.kind, functionsOf(project, effect.fixtures))}</span>
+              </button>
+              <button className="close" aria-label={`Delete effect ${i + 1}`} title="Delete" onClick={() => remove(effect)}><X size={13} /></button>
+            </div>
           ))}
+          <button className="add-effect" aria-pressed={!open} onClick={() => setOpen(null)}><Plus size={14} /> Add</button>
         </div>
-      ))}
-      {show.programmerEffects.length > 0 && <h3>In the programmer</h3>}
-      {show.programmerEffects.map((e) => <Editor key={e.id} effect={e} />)}
+      )}
+      {open ? <Editor key={open.id} effect={open} project={project} /> : <Gallery />}
     </div>
   );
 }

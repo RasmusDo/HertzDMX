@@ -236,12 +236,7 @@ input.number { width: 52px; padding-inline: 6px; }
 .scene td button { padding: 3px 6px; margin-right: 3px; }
 .scene .active { background: linear-gradient(to right, #24734a var(--level), #2b4637 var(--level)); }
 
-.templates { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.templates .hint { width: 60px; }
 .effect { display: grid; gap: 8px; padding: 8px; background: var(--header); border: 1px solid var(--line); border-radius: 4px; }
-.swatches input { width: 34px; height: 26px; padding: 2px; }
-.spread { display: flex; align-items: center; gap: 8px; }
-.spread input { flex: 1; padding: 0; accent-color: var(--accent); }
 
 .tempo { display: flex; align-items: center; gap: 6px; margin-right: 10px; }
 .tempo label { display: flex; align-items: center; gap: 4px; }

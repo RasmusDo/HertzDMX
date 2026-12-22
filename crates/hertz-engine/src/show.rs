@@ -1,5 +1,5 @@
 use crate::clock::{Clocks, LiveBeat, Origin, Passed};
-use crate::effects::Masters;
+use crate::effects::{cycles, Masters};
 use crate::layers::{blend, cover, mark, render_look, EffectKey, Frame, Layer, Source, Sources};
 use crate::patch::Place;
 use crate::playback::{LiveScene, Player};
@@ -426,6 +426,15 @@ pub struct LiveFixture {
     pub gobo: Option<f32>,
 }
 
+/// Where an effect in the programmer is, for the effect editor.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveEffect {
+    pub effect: EffectId,
+    /// Counts up. The fraction is how far the first fixture is into its round, before its phase.
+    pub cycles: f64,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Rendered {
     pub universes: BTreeMap<u16, Universe>,
@@ -433,6 +442,7 @@ pub struct Rendered {
     pub sources: BTreeMap<u16, Universe>,
     pub fixtures: Vec<LiveFixture>,
     pub scenes: Vec<LiveScene>,
+    pub effects: Vec<LiveEffect>,
     pub beats: Vec<LiveBeat>,
     pub timelines: Vec<LiveTimeline>,
 }
@@ -873,6 +883,20 @@ impl Show {
         (frame, sources)
     }
 
+    fn live_effects(&self) -> Vec<LiveEffect> {
+        let start = Origin::default();
+        let effects = self.state.programmer.effects.iter();
+        effects
+            .map(|effect| {
+                let origin = self.origins.get(&(None, effect.id)).unwrap_or(&start);
+                LiveEffect {
+                    effect: effect.id,
+                    cycles: cycles(effect, &self.clocks, origin, Masters::default()),
+                }
+            })
+            .collect()
+    }
+
     /// Builds one frame: the show, then held values, highlight and masters.
     pub fn render(&self) -> Rendered {
         let (mut looks, mut sources) = self.compose(true);
@@ -888,6 +912,7 @@ impl Show {
         let masters = self.master_levels();
         let mut rendered = Rendered {
             scenes: self.player.live(&self.state.project, &self.clocks),
+            effects: self.live_effects(),
             beats: self.clocks.live(),
             timelines: self.timelines.live(),
             ..Rendered::default()
