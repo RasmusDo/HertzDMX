@@ -10,7 +10,8 @@ use serde::Serialize;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-const FRAMES_PER_SECOND: u32 = 20;
+/// As often as the lights get new values, so that a fast strobe looks the same.
+const FRAMES_PER_SECOND: u32 = 40;
 const BEATS: f32 = 16.0;
 
 /// Frames for the interface to play in a loop.
@@ -76,7 +77,7 @@ pub fn preview(
 
     let seconds = BEATS * 60.0 / bpm.max(1.0);
     // Slow tempos would make the preview long to wait for and large to send.
-    let count = ((seconds * FRAMES_PER_SECOND as f32).round() as u32).clamp(1, 320);
+    let count = ((seconds * FRAMES_PER_SECOND as f32).round() as u32).clamp(1, 640);
     let mut preview = Preview {
         frames_per_second: FRAMES_PER_SECOND,
         fixtures: show.project().fixtures.iter().map(|f| f.id).collect(),

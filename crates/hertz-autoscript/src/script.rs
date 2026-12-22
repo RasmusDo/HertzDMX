@@ -52,7 +52,7 @@ pub struct Choices {
     pub energies: BTreeSet<Energy>,
     /// Also makes movements and dimmer effects to play on top of any look.
     pub loops: bool,
-    /// Flashes per second. No strobe is faster than this, at any tempo.
+    /// Flashes per second. Every strobe is this fast, and nothing flashes faster at any tempo.
     pub strobe_limit: f32,
 }
 

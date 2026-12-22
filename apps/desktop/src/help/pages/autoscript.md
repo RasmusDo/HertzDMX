@@ -29,14 +29,16 @@ does what suits it:
 
 To play them by hand, start the build-up on the first beat of a bar and press the drop when the music drops.
 
-## Strobe limit
+## Strobe speed
+
+Under **Strobe speed**, choose **Gentle**, **Medium**, **Fast** or **Fastest**, or type how often the lights flash in a second.
+Fast is about four flashes per beat of drum and bass.
 
 > Fast flashing can trigger seizures in people with photosensitive epilepsy. Four flashes per second or slower is the usual advice
-> for an audience. Warn people at the door when you use strobes.
+> for an audience. Warn people at the door when you use faster strobes.
 
-**Strobe limit** is how often the lights may flash in a second. All new looks stay below it at any tempo up to 180 beats per
-minute, although the first hit after a strobe can come a little sooner. Looks that are already in the show keep their speed. The
-[speed master](help:masters) makes strobes faster too, so do not raise it for them.
+The speed stays the same at any tempo. Looks that are already in the show keep the speed they were made with. The
+[speed master](help:masters) makes strobes faster too.
 
 ## Along a song
 

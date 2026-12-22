@@ -254,17 +254,17 @@ fn a_wave_runs_from_left_to_right() {
     let show = club();
     let made = script(show.project(), &choices(&["Ocean"])).unwrap();
     let preview = play(show.project(), &made, "Dimmer wave");
-    // 4 beats at 120 BPM and 20 frames per second are 40 frames.
+    // The brightest moment lasts a few frames. 4 beats at 120 BPM and 40 frames per second are 80 frames.
     let peak = |id| {
-        let round = track(&preview, id)[40..80].to_vec();
-        (0..40).max_by_key(|i| round[*i].0).unwrap() as i32
+        let round = track(&preview, id)[80..160].to_vec();
+        (0..80).max_by_key(|i| round[*i].0).unwrap() as i32
     };
-    let later = |a, b| (peak(b) - peak(a)).rem_euclid(40);
+    let later = |a, b| (peak(b) - peak(a)).rem_euclid(80);
     for (a, b) in [(9, 8), (8, 7), (7, 6), (6, 5)] {
-        assert_eq!(later(a, b), 8, "{a} and {b}");
+        assert!(later(a, b).abs_diff(16) <= 2, "{a} and {b}");
     }
     for (a, b) in [(4, 3), (3, 2), (2, 1)] {
-        assert_eq!(later(a, b), 10, "{a} and {b}");
+        assert!(later(a, b).abs_diff(20) <= 2, "{a} and {b}");
     }
 }
 
@@ -512,7 +512,13 @@ fn busiest(jumps: &[usize]) -> usize {
 #[test]
 fn the_stage_never_flashes_faster_than_the_limit() {
     for show in [festival(), club()] {
-        for (limit, bpm) in [(3.0, 90.0), (4.0, 128.0), (4.0, 174.0), (8.0, 140.0)] {
+        for (limit, bpm) in [
+            (3.0, 90.0),
+            (4.0, 128.0),
+            (4.0, 174.0),
+            (8.0, 140.0),
+            (15.0, 174.0),
+        ] {
             let choices = Choices {
                 strobe_limit: limit,
                 ..choices(&["Ocean"])
