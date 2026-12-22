@@ -1,5 +1,6 @@
 import { categoryOf } from "../attributes";
 import type { Attribute, Curve, Effect, EffectKind, Group, Pattern, Random, Time } from "../types";
+import { touch, zoneOf } from "../zones";
 import { IN_ORDER } from "./pattern";
 import { colourRound, colourTimes, holdPart, members, type Rgb, round } from "./shapes";
 
@@ -16,11 +17,10 @@ export function slotOf(kind: EffectKind): Slot | "other" {
   return kind.curves.some((c) => c.attribute === "dimmer") ? "dimmer" : "other";
 }
 
-/** The effects that move any of these lights, or all of them when no light is selected. */
+/** The effects that move any of these lights or zones, or all of them when no light is selected. */
 export function tracksOf(effects: Effect[], groups: Group[], lights: number[]): Effect[] {
-  const wanted = new Set(lights);
   const order = [...SLOTS.map(([slot]) => slot), "other"];
-  return effects.filter((e) => !lights.length || members(e, groups).some((id) => wanted.has(id)))
+  return effects.filter((e) => !lights.length || touch(members(e, groups), lights))
     .sort((a, b) => order.indexOf(slotOf(a.kind)) - order.indexOf(slotOf(b.kind)));
 }
 
@@ -163,7 +163,7 @@ export const STARTS: Start[] = [
 
 /** An effect that is not saved yet. */
 export const fresh = (kind: EffectKind, fixtures: number[], pattern: Partial<Pattern>): Effect => ({
-  id: 0, fixtures, groups: [], phase: { start: 0, spread: 360 }, pattern: { ...IN_ORDER, ...pattern }, beatMaster: null, speedMaster: null, kind,
+  id: 0, fixtures, groups: [], zones: fixtures.some((id) => zoneOf(id) > 0), phase: { start: 0, spread: 360 }, pattern: { ...IN_ORDER, ...pattern }, beatMaster: null, speedMaster: null, kind,
 });
 
 /** The functions an effect moves, for saving them as a scene. */

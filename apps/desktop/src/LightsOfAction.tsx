@@ -1,5 +1,6 @@
 import { useApp } from "./store";
 import type { Action } from "./types";
+import { countLights } from "./zones";
 
 /** Chooses the lights of a preset or a level. `fixed` when they must be known before it is pressed. */
 export function LightsOfAction({ action, fixed, onChange }: { action: Action & { type: "level" | "preset" }; fixed?: boolean; onChange: (action: Action) => void }) {
@@ -18,9 +19,9 @@ export function LightsOfAction({ action, fixed, onChange }: { action: Action & {
         else if (what === "now") onChange({ ...action, fixtures: selection, groups: [] });
       }}>
         {action.type === "preset" && <option value="selected" disabled={fixed}>{fixed ? "Choose the lights" : "Lights selected when it is pressed"}</option>}
-        {value === "own" && <option value="own">{count === 1 ? "1 light" : `${count} lights`}</option>}
+        {value === "own" && <option value="own">{countLights(action.fixtures)}</option>}
         {groups.map((g) => <option key={g.id} value={`group ${g.id}`}>Group {g.name}</option>)}
-        <option value="now" disabled={!selection.length}>The {selection.length} lights selected now</option>
+        <option value="now" disabled={!selection.length}>The {countLights(selection)} selected now</option>
       </select>
     </label>
   );

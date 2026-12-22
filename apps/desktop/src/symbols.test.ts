@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { aim, extent, symbolOf } from "./symbols";
+import { aim, extent, symbolOf, zoneAt, zoneBoxes } from "./symbols";
 import type { Attribute, Fixture, FixtureProfile } from "./types";
 
 const kind = (attributes: Attribute[], categories: string[] = [], pixels?: { x: number; y: number }[], name = "Light") => {
@@ -26,9 +26,17 @@ test("uses the category for the rest", () => {
   expect(kind(RGB, [], undefined, "LED Bar 240").kind).toBe("cells");
 });
 
-test("draws pixels where they are, but only when they fill a grid", () => {
-  expect(kind(RGB, [], [0, 1, 2, 3].map((x) => ({ x, y: 0 })))).toEqual({ kind: "cells", columns: 4, rows: 1 });
-  expect(kind(RGB, [], [{ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 2 }]).kind).toBe("par");
+test("draws zones where they are, and finds the one under the pointer", () => {
+  const bar = kind(RGB, [], [0, 1, 2, 3].map((x) => ({ x, y: 0 })));
+  expect(bar.kind).toBe("zones");
+  expect(zoneBoxes(bar)).toHaveLength(4);
+  expect([[-9, 0], [-0.05, 0.1], [0.05, 0], [0.4, -1]].map(([x, y]) => zoneAt(bar, x!, y!))).toEqual([0, 1, 2, 3]);
+  expect(extent(bar)[0]).toBeGreaterThan(extent(bar)[1]);
+  expect(zoneBoxes(kind(RGB))).toEqual([]);
+  // A moving head shows them in its lens.
+  const ring = kind(["pan", "tilt", ...RGB], [], [{ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 2 }]);
+  expect(ring.kind).toBe("head");
+  for (const { x, y, width, height } of zoneBoxes(ring)) expect(Math.hypot(Math.abs(x) + width, Math.abs(y) + height)).toBeLessThan(0.16);
   expect(extent({ kind: "cells", columns: 1, rows: 6 })[0]).toBeLessThan(extent({ kind: "cells", columns: 1, rows: 6 })[1]);
 });
 

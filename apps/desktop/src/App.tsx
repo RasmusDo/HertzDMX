@@ -15,12 +15,13 @@ import { Menu } from "./Menu";
 import { OutputDialog } from "./OutputDialog";
 import { summarize } from "./outputs";
 import { SaveBar } from "./SaveBar";
-import { attempt, fadeOutProgrammer, fileName, isProgrammerEmpty, newProject, openProject, saveProject, select, send, SNEAK_MS, startSaving, useApp } from "./store";
+import { attempt, deleteSelected, fadeOutProgrammer, fileName, isProgrammerEmpty, newProject, openProject, saveProject, select, send, SNEAK_MS, startSaving, useApp } from "./store";
 import { Touch } from "./Touch";
 import type { Snapshot } from "./types";
 import { LayoutsDialog } from "./LayoutsDialog";
 import { openStageWindow } from "./windows";
 import { applyLayout, LAYOUTS, type LayoutName, layoutsOf, openLayout, openTab, ownLayouts, PANELS, type PanelId, showPanel, TABS, useTab, Workspace } from "./workspace";
+import { countLights, zoneOf } from "./zones";
 
 const selectAll = () => select(useApp.getState().show?.project.fixtures.map((f) => f.id) ?? []);
 
@@ -41,6 +42,7 @@ const SHOWS_LIGHTS = ".dv-content-container .stage, .patch-list, .universe";
 function useShortcuts() {
   useEffect(() => {
     let atLights = false;
+    // The key goes to the panel around the lights, or to the whole window.
     const onPress = (event: PointerEvent) => { atLights = !!(event.target as Element).closest(SHOWS_LIGHTS); };
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
@@ -66,8 +68,8 @@ function useShortcuts() {
         event.preventDefault();
       } else if (!typing && event.key === "Escape") {
         select([]);
-      } else if (!typing && event.key === "Delete" && selection.length && (target.closest(SHOWS_LIGHTS) || (atLights && target === document.body))) {
-        send({ type: "unpatch", fixtures: selection });
+      } else if (!typing && event.key === "Delete" && selection.length && (target.closest(SHOWS_LIGHTS) || (atLights && target.querySelector(SHOWS_LIGHTS)))) {
+        deleteSelected();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -112,7 +114,7 @@ function TopBar({ onOutputs, onDj, onBackups, onAccent, onAbout, onLayouts }: { 
           { label: "Redo", shortcut: `${MOD}Y`, disabled: !show?.canRedo, run: () => send({ type: "redo" }) },
           { label: "Select all lights", shortcut: `${MOD}A`, run: selectAll },
           { label: show?.lowlight ? "Highlight without dimming the others" : "Highlight and dim the others", run: () => send({ type: "setLowlight", on: !show?.lowlight }) },
-          { label: "Delete selected lights", shortcut: "Delete", disabled: !selection.length, run: () => send({ type: "unpatch", fixtures: selection }) },
+          { label: "Delete selected lights", shortcut: "Delete", disabled: !selection.length, run: deleteSelected },
         ]} />
         <Menu label="Layout" items={[
           ...(Object.keys(LAYOUTS) as LayoutName[]).map((name) => ({ label: name, run: () => applyLayout(name) })),
@@ -237,7 +239,7 @@ function StatusBar({ onOutputs }: { onOutputs: () => void }) {
   const output = useApp((s) => summarize(s.live?.outputs ?? []).text);
   const outputState = useApp((s) => summarize(s.live?.outputs ?? []).state);
   const lights = useApp((s) => s.show?.project.fixtures.length ?? 0);
-  const selected = useApp((s) => s.selection.length);
+  const selected = useApp((s) => (s.selection.some(zoneOf) ? countLights(s.selection) : s.selection.length));
   const [time, setTime] = useState(() => new Date());
   useEffect(() => {
     const timer = setInterval(() => setTime(new Date()), 5000);

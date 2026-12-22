@@ -53,11 +53,28 @@ function named(ranges: Range[], attribute: Attribute): Range[] {
   return found.length && found.every((r) => r.from > 0) ? [{ from: 0, to: 0, label: "Off" }, ...found] : found;
 }
 
-const cache = new WeakMap<Mode, Control[]>();
+const GIVES = new Set<Attribute>([
+  "red", "green", "blue", "white", "warmWhite", "coldWhite", "amber", "uv", "lime", "indigo", "addCyan", "addMagenta", "addYellow", "cyan", "magenta", "yellow",
+]);
+/** True for a color of the light or a filter in front of it. */
+export const gives = (attribute: Attribute) => GIVES.has(attribute);
 
-/** Everything that can be set on a light in this mode. */
-export function controlsOf(mode: Mode): Control[] {
-  const known = cache.get(mode);
+/** What the dimmer of a light with zones, or of one of them, is at when nobody has set it. The same as `Mode::resting_parts` in hertz-model. */
+function restingDimmer({ channels, pixels = [] }: Mode, zone: number, controls: Control[]): number {
+  const own = controls.find((c) => c.attribute === "dimmer")?.default;
+  const shared = zone && !pixels[zone - 1]?.apart ? channels.find((c) => c.pixel === undefined && c.attribute === "dimmer" && !c.fine)?.default : undefined;
+  if (shared !== undefined) return Math.min(own ?? 1, shared);
+  // Must not light up before anyone asks for it.
+  return own ?? (controls.some((c) => gives(c.attribute) && c.default > 0) ? 0 : 1);
+}
+
+const cache = new WeakMap<Mode, Control[][]>();
+
+/** Everything that can be set on a light in this mode, or on one of its zones, counted from 1. */
+export function controlsOf(mode: Mode, zone = 0): Control[] {
+  const all = cache.get(mode) ?? [];
+  cache.set(mode, all);
+  const known = all[zone];
   if (known) return known;
   const found = new Map<Attribute, Control>();
   const add = (attribute: Attribute, value: number, channel: Channel, choices: Range[]) => {
@@ -72,17 +89,26 @@ export function controlsOf(mode: Mode): Control[] {
     // What turns a laser on belongs with the dimmers of other lights.
     found.set(attribute, { attribute, label, category: category === "Other" && choices.some(isOff) ? "Dimmer" : category, default: value, choices, degrees: channel.attribute === attribute ? channel.degrees : undefined, sharesWith: attribute.startsWith("other") && channel.attribute !== attribute ? channel.attribute : undefined });
   };
-  const visit = (channel: Channel) => {
-    if (channel.fine) return;
+  const read = (channel: Channel) => {
     const ranges = channel.ranges ?? [];
     add(channel.attribute, channel.default, channel, ranges.filter((r) => !r.level && r.label));
     // A part of the channel can control something else, such as strobe above the dimmer.
     for (const { level } of ranges) if (level) add(level.attribute, 0, channel, level.attribute === channel.attribute ? [] : named(ranges, level.attribute));
+  };
+  const visit = (channel: Channel) => {
+    if (channel.fine) return;
+    if (!zone || channel.pixel === zone - 1) read(channel);
     for (const alternative of channel.alternatives ?? []) visit(alternative.channel);
   };
   mode.channels.forEach(visit);
+  // A zone can be dimmed through its colors, or with the dimmer that it shares.
+  if ((mode.pixels?.length ?? 0) > 1 && [...found.keys()].some((a) => gives(a) || a === "dimmer")) {
+    const resting = restingDimmer(mode, zone, [...found.values()]);
+    const own = found.get("dimmer") ?? { attribute: "dimmer", label: "Dimmer", category: "Dimmer", choices: [], default: 0 };
+    found.set("dimmer", { ...own, default: resting });
+  }
   const controls = [...found.values()].sort((a, b) => place(a.attribute) - place(b.attribute));
-  cache.set(mode, controls);
+  all[zone] = controls;
   return controls;
 }
 

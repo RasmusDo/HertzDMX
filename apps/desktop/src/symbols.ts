@@ -1,10 +1,15 @@
 import { controlsOf } from "./attributes";
 import type { Fixture, FixtureProfile, Mode } from "./types";
+import { type Box, type Layout, layoutOf } from "./zones";
 
 /** How a light is drawn on the stage. */
 export type Symbol =
-  | { kind: "head" | "par" | "lamp" | "blinder" | "strobe" | "laser" | "smoke" | "effect" }
-  /** A bar or panel, with its pixels in columns and rows. */
+  | { kind: "par" | "lamp" | "blinder" | "strobe" | "laser" | "smoke" | "effect" }
+  /** Shows the zones in its lens, if it has any. */
+  | { kind: "head"; layout?: Layout }
+  /** Each zone where it is. */
+  | { kind: "zones"; layout: Layout }
+  /** A bar or panel that is known to have pixels, but not how it is controlled. */
   | { kind: "cells"; columns: number; rows: number };
 
 const COLOURS = ["red", "cyan", "colourWheel", "colourPreset", "addCyan"];
@@ -15,14 +20,12 @@ function work(profile: FixtureProfile, mode: Mode): Symbol {
   const is = (...names: string[]) => names.some((name) => categories.includes(name));
   // Lasers often move their beam on channels called pan and tilt.
   if (categories[0] === "Laser") return { kind: "laser" };
-  if (can.has("pan") && can.has("tilt")) return { kind: "head" };
+  const layout = layoutOf(mode);
+  if (can.has("pan") && can.has("tilt")) return { kind: "head", layout };
+  if (layout) return { kind: "zones", layout };
   if (is("Smoke", "Hazer") || can.has("fog")) return { kind: "smoke" };
   if (is("Flower", "Barrel Scanner") || categories[0] === "Effect") return { kind: "effect" };
   if (is("Laser")) return { kind: "laser" };
-  const columns = new Set(mode.pixels?.map((p) => p.x)).size;
-  const rows = new Set(mode.pixels?.map((p) => p.y)).size;
-  // Only pixels that fill a grid. Rings and other shapes look better as one lamp.
-  if (columns * rows > 1 && columns * rows === mode.pixels?.length) return { kind: "cells", columns: Math.min(16, columns), rows: Math.min(16, rows) };
   if (is("Pixel Bar")) return { kind: "cells", columns: 8, rows: 1 };
   if (is("Matrix")) return { kind: "cells", columns: 4, rows: 4 };
   if (is("Blinder")) return { kind: "blinder" };
@@ -44,14 +47,38 @@ export function symbolOf(profiles: FixtureProfile[], fixture: Fixture): Symbol {
   return found;
 }
 
+/** The edge of the body around its zones. */
+const FRAME = 0.02;
+/** The lens of a moving head. */
+const LENS = 0.155;
+
 /** Half the width and height, where 1 is the distance between two grid lines. */
 export function extent(symbol: Symbol): [number, number] {
+  if (symbol.kind === "zones") return [symbol.layout.width + FRAME, symbol.layout.height + FRAME];
   if (symbol.kind === "cells") return symbol.rows === 1 ? [0.45, 0.13] : symbol.columns === 1 ? [0.13, 0.36] : [0.32, 0.32];
   if (symbol.kind === "strobe") return [0.36, 0.2];
   if (symbol.kind === "blinder") return [0.38, 0.22];
   if (symbol.kind === "laser" || symbol.kind === "smoke") return [0.3, 0.24];
   return [0.3, 0.3];
 }
+
+/** Where the zones are drawn, from the middle of the light. Empty for a symbol that does not show them. */
+export function zoneBoxes(symbol: Symbol): Layout["zones"] {
+  if (symbol.kind === "zones") return symbol.layout.zones;
+  if (symbol.kind !== "head" || !symbol.layout) return [];
+  const { width, height, zones } = symbol.layout;
+  const small = LENS / Math.hypot(width, height);
+  return zones.map((z) => ({ ...z, x: z.x * small, y: z.y * small, width: z.width * small, height: z.height * small }));
+}
+
+/** The zone at a place, or the nearest one. Counted from 0. */
+export function zoneAt(symbol: Symbol, x: number, y: number): number {
+  const far = zoneBoxes(symbol).map((z) => Math.hypot(Math.max(0, Math.abs(x - z.x) - z.width), Math.max(0, Math.abs(y - z.y) - z.height)));
+  return far.indexOf(Math.min(...far));
+}
+
+/** How one zone of a light looks now. */
+export interface ZoneLook extends Pick<Look, "colour" | "level"> { selected: boolean }
 
 export interface Look {
   /** Red, green and blue from 0 to 255. */
@@ -71,7 +98,7 @@ const DARK = "#08090b";
 
 type Context = CanvasRenderingContext2D;
 
-const paint = ({ colour: [r, g, b] }: Look, alpha: number) => `rgb(${r} ${g} ${b} / ${alpha})`;
+const paint = ({ colour: [r, g, b] }: Pick<Look, "colour">, alpha: number) => `rgb(${r} ${g} ${b} / ${alpha})`;
 
 /** From the middle of the light to where it points, at most 1 long. */
 export function aim({ pan, tilt }: Pick<Look, "pan" | "tilt">): [number, number] {
@@ -154,13 +181,50 @@ function ring(context: Context, count: number, distance: number, radius: number)
   }
 }
 
-/** With an accent, the light is marked as selected in that color. */
-export function drawBody(context: Context, symbol: Symbol, look: Look, accent: string | null, x: number, y: number, scale: number) {
-  const edge = accent ? "#ffffff" : EDGE;
+/** Half of the smallest zone with room for an outline, in pixels. */
+const SMALL = 2.5;
+
+/** Each zone in its own color. A selected one gets an outline. */
+function drawZones(context: Context, boxes: Box[], zones: ZoneLook[], accent: string, scale: number) {
+  const outline = (box: Box, gap: number) => {
+    const [width, height] = [Math.max(0.5, box.width * scale - gap), Math.max(0.5, box.height * scale - gap)];
+    return [box.x * scale - width, box.y * scale - height, width * 2, height * 2] as const;
+  };
+  const least = Math.min(...boxes.flatMap((b) => [b.width, b.height])) * scale;
+  const gap = Math.min(scale * 0.0125, least * 0.3);
+  boxes.forEach((box, i) => {
+    const { colour, level } = zones[i]!;
+    context.fillStyle = DARK;
+    context.fillRect(...outline(box, gap));
+    context.fillStyle = paint({ colour }, level);
+    context.fillRect(...outline(box, gap));
+  });
+  if (least < SMALL) {
+    // An outline would hide the color, so only the ends are marked.
+    context.fillStyle = accent;
+    boxes.forEach((box, i) => {
+      if (!zones[i]!.selected) return;
+      const [left, top, width, height] = outline(box, 0);
+      const wide = width > height;
+      for (const end of [0, 1]) context.fillRect(left + (wide ? end * (width - 2) : 0), top + (wide ? 0 : end * (height - 2)), wide ? 2 : width, wide ? height : 2);
+    });
+    return;
+  }
+  context.lineWidth = Math.min(2, least * 0.5);
+  // Two colors, so that it shows on every light.
+  for (const [color, by] of [["#ffffff", 0], [accent, context.lineWidth]] as const) {
+    context.strokeStyle = color;
+    boxes.forEach((box, i) => { if (zones[i]!.selected) context.strokeRect(...outline(box, -by / 2)); });
+  }
+}
+
+/** With `selected`, the light is marked in the accent color. `zones` are its zones as they look now, for a symbol that shows them. */
+export function drawBody(context: Context, symbol: Symbol, look: Look, zones: ZoneLook[], selected: boolean, accent: string, x: number, y: number, scale: number) {
+  const edge = selected ? "#ffffff" : EDGE;
   const [width, height] = extent(symbol).map((half) => half * scale) as [number, number];
   context.save();
   context.translate(x, y);
-  if (accent) {
+  if (selected) {
     context.beginPath();
     context.roundRect(-width - 5, -height - 5, width * 2 + 10, height * 2 + 10, 6);
     context.fillStyle = accent;
@@ -185,8 +249,13 @@ export function drawBody(context: Context, symbol: Symbol, look: Look, accent: s
       const [dx, dy] = aim(look);
       circle(context, dx * scale * 0.04, dy * scale * 0.04, scale * 0.215);
       body(context, edge);
-      circle(context, dx * scale * 0.075, dy * scale * 0.075, scale * 0.155);
-      glass(context, look);
+      circle(context, dx * scale * 0.075, dy * scale * 0.075, scale * LENS);
+      glass(context, zones.length ? { ...look, level: 0 } : look);
+      if (zones.length) {
+        context.translate(dx * scale * 0.075, dy * scale * 0.075);
+        drawZones(context, zoneBoxes(symbol), zones, accent, scale);
+        break;
+      }
       if (look.gobo) {
         // A ring of spots. Different gobos have a different number of them.
         context.translate(dx * scale * 0.075, dy * scale * 0.075);
@@ -220,6 +289,11 @@ export function drawBody(context: Context, symbol: Symbol, look: Look, accent: s
       body(context, edge);
       ring(context, 8, width * 0.66, width * 0.2);
       glass(context, look);
+      break;
+    case "zones":
+      box(context, width, height, scale * 0.04);
+      body(context, edge);
+      drawZones(context, zoneBoxes(symbol), zones, accent, scale);
       break;
     case "cells": {
       box(context, width, height, scale * 0.04);

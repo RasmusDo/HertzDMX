@@ -5,6 +5,7 @@ import { hueOf } from "./lightColor";
 import { lightMenu } from "./lightMenu";
 import { select, useApp } from "./store";
 import type { Fixture } from "./types";
+import { lightOf, wholeLights } from "./zones";
 
 const pad = (n: number) => String(n).padStart(3, "0");
 type Column = "ID" | "Name" | "Address" | "Mode";
@@ -19,6 +20,8 @@ const compare: Record<Column, (a: Fixture, b: Fixture) => number> = {
 export function PatchList() {
   const show = useApp((s) => s.show);
   const selection = useApp((s) => s.selection);
+  /** Lights with a selected zone count too. */
+  const picked = wholeLights(selection);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<{ column: Column; down: boolean }>({ column: "ID", down: false });
   const { isClosed, toggle } = useClosed();
@@ -36,7 +39,7 @@ export function PatchList() {
   const fixtures = folders.flatMap(([folder, inside]) => (isClosed(folder) ? [] : inside));
 
   const choose = (event: MouseEvent, id: number) => {
-    const last = selection.at(-1);
+    const last = picked.at(-1);
     const from = fixtures.findIndex((f) => f.id === last);
     if (event.shiftKey && from >= 0) {
       const to = fixtures.findIndex((f) => f.id === id);
@@ -44,7 +47,7 @@ export function PatchList() {
       if (from > to) range.reverse();
       select([...new Set([...selection, ...range])]);
     } else if (event.ctrlKey || event.metaKey) {
-      select(selection.includes(id) ? selection.filter((i) => i !== id) : [...selection, id]);
+      select(picked.includes(id) ? selection.filter((i) => lightOf(i) !== id) : [...selection, id]);
     } else {
       select([id]);
     }
@@ -81,10 +84,10 @@ export function PatchList() {
                 const channels = mode?.channels.length ?? 1;
                 const conflict = show.conflicts.includes(f.id);
                 return (
-                  <tr key={f.id} className={selection.includes(f.id) ? "selected" : ""} onClick={(e) => choose(e, f.id)}
+                  <tr key={f.id} className={picked.includes(f.id) ? "selected" : ""} onClick={(e) => choose(e, f.id)}
                     onContextMenu={(e) => openContextMenu(e, lightMenu(f.id))}>
                     <td>{f.id}</td>
-                    <td><button aria-pressed={selection.includes(f.id)}><i className="light-color" style={{ "--hue": hueOf(f.id) } as React.CSSProperties} />{f.name}</button></td>
+                    <td><button aria-pressed={picked.includes(f.id)}><i className="light-color" style={{ "--hue": hueOf(f.id) } as React.CSSProperties} />{f.name}</button></td>
                     <td className={conflict ? "conflict" : ""} title={conflict ? "Shares channels with another fixture" : undefined}>
                       {f.universe}.{pad(f.address)}{channels > 1 && ` to ${pad(f.address + channels - 1)}`}
                     </td>

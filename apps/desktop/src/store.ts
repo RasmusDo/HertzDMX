@@ -7,13 +7,14 @@ import { createQueue } from "./queue";
 import type { Category } from "./attributes";
 import { contentsOf } from "./contents";
 import type { Attribute, Backup, ControlStatus, EffectTemplate, LiveFrame, Look, Planned, Scene, ShowUpdate, Snapshot, SoundStatus, StepPlace, SyncStatus } from "./types";
+import { fixtureOf, without, zoneOf } from "./zones";
 
 interface AppState {
   show: Snapshot | null;
   live: LiveFrame | null;
   templates: EffectTemplate[];
   controls: ControlStatus | null;
-  /** In the order the fixtures were picked. */
+  /** Lights and zones, in the order they were picked. */
   selection: number[];
   /** The scene open in the Scene panel. */
   scene: number | null;
@@ -51,7 +52,14 @@ export const useApp = create<AppState>(() => ({
 const set = useApp.setState;
 
 export const showError = (error: unknown) => set({ error: String(error) });
-export const select = (selection: number[]) => set({ selection });
+export const select = (selection: number[]) => set({ selection: without(selection) });
+/** Deletes the selected lights. A zone is only a part of one, so it never takes its light along. */
+export function deleteSelected() {
+  const { selection } = useApp.getState();
+  const lights = selection.filter((id) => !zoneOf(id));
+  if (lights.length) send({ type: "unpatch", fixtures: lights });
+  else if (selection.length) showError("A zone is part of its light. Select the whole light to delete it.");
+}
 export const send = createQueue((command) => invoke("apply", { command }), showError);
 
 export const isProgrammerEmpty = (show: Snapshot) =>
@@ -125,7 +133,6 @@ function receive(update: ShowUpdate) {
   // Only before the first complete show, which is on its way.
   if (!project) return;
   const show = { ...update, project };
-  const ids = new Set(show.project.fixtures.map((f) => f.id));
   set((old) => {
     const before = old.show?.project;
     const scene = stillOpen(old.scene, before?.scenes, show.project.scenes);
@@ -141,7 +148,7 @@ function receive(update: ShowUpdate) {
     const changing = old.changing && stepAt(show, old.changing) && (wasEmpty || !empty) ? old.changing : null;
     const adding = show.project.scenes.some((s) => s.id === old.adding) && (wasEmpty || !empty) ? old.adding : null;
     const editing = old.editing && stepAt(show, old.editing.place) ? old.editing : null;
-    return { show, scene, saved, saving: empty ? null : old.saving, changing, adding, editing, timeline, selection: old.selection.filter((id) => ids.has(id)) };
+    return { show, scene, saved, saving: empty ? null : old.saving, changing, adding, editing, timeline, selection: before === show.project ? old.selection : old.selection.filter((id) => fixtureOf(show.project, id)) };
   });
 }
 

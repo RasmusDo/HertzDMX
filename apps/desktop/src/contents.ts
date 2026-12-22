@@ -1,14 +1,15 @@
 import { type Category, categoryOf } from "./attributes";
 import type { Attribute, Effect, Look, Scene, Snapshot } from "./types";
+import { countLights, tidy } from "./zones";
 
-type Project = Pick<Snapshot["project"], "fixtures" | "groups" | "presets">;
+type Project = Pick<Snapshot["project"], "fixtures" | "groups" | "presets" | "profiles">;
 
 const ORDER: Category[] = ["Dimmer", "Color", "Position", "Beam", "Other"];
 
 const attributesOf = ({ kind }: Effect): Attribute[] =>
   kind.type === "colour" ? ["red"] : kind.type === "position" ? ["pan"] : kind.curves.map((c) => c.attribute);
 
-/** Which lights the looks control, and what of them. Presets count with what they hold. `only` leaves out all other functions. */
+/** Which lights and zones the looks control, and what of them. Presets count with what they hold. `only` leaves out all other functions. */
 export function contentsOf(project: Project, looks: Look[], only?: Category[]): { lights: number[]; categories: Category[] } {
   const lights = new Set<number>();
   const categories = new Set<Category>();
@@ -30,13 +31,12 @@ export function contentsOf(project: Project, looks: Look[], only?: Category[]): 
     }
   };
   looks.forEach(visit);
-  const patched = project.fixtures.map((f) => f.id).filter((id) => lights.has(id));
-  return { lights: patched, categories: ORDER.filter((c) => categories.has(c)) };
+  return { lights: tidy(project, lights), categories: ORDER.filter((c) => categories.has(c)) };
 }
 
 /** Names the groups when they are exactly these lights, as in "Heads and PARs, 12 lights". */
 export function nameLights(project: Pick<Project, "groups">, lights: number[]): string {
-  const count = `${lights.length} ${lights.length === 1 ? "light" : "lights"}`;
+  const count = countLights(lights);
   const left = new Set(lights);
   const named: string[] = [];
   // Large groups first, so that a group of all heads comes before its halves.

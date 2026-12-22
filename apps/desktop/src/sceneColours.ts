@@ -1,8 +1,9 @@
-import { seenPattern, steps } from "./effects/pattern";
-import { members, type Rgb, toHex } from "./effects/shapes";
+import { turnsOf } from "./effects/cast";
+import { type Rgb, toHex } from "./effects/shapes";
 import type { Look, Snapshot, Values } from "./types";
+import { lightOf } from "./zones";
 
-type Project = Pick<Snapshot["project"], "fixtures" | "groups" | "presets">;
+type Project = Pick<Snapshot["project"], "fixtures" | "groups" | "presets" | "profiles">;
 
 /** For lights that a scene moves or dims without giving them a color. */
 const PLAIN: Rgb = [1, 0.96, 0.88];
@@ -18,7 +19,8 @@ function mixed(values: Values): Rgb | null {
 /** The color that a look gives each of its lights, as a still picture. */
 export function pictureOf(project: Project, look: Look): Map<number, string> {
   const picture = new Map<number, string>();
-  const paint = (id: number, colour: Rgb | null) => { if (colour || !picture.has(id)) picture.set(id, toHex(colour ?? PLAIN)); };
+  // The picture has one dot for each light, whatever its zones do.
+  const paint = (part: number, colour: Rgb | null) => { const id = lightOf(part); if (colour || !picture.has(id)) picture.set(id, toHex(colour ?? PLAIN)); };
   const visit = ({ values, presets, effects }: Look) => {
     for (const { preset, fixtures } of presets) {
       const kind = project.presets.find((p) => p.id === preset)?.kind;
@@ -28,9 +30,8 @@ export function pictureOf(project: Project, look: Look): Map<number, string> {
     for (const [id, own] of Object.entries(values)) if (Object.keys(own).length) paint(Number(id), mixed(own));
     for (const effect of effects) {
       const { kind } = effect;
-      const lights = members(effect, project.groups).flatMap((id) => project.fixtures.filter((f) => f.id === id));
-      const { at, total } = steps(seenPattern(effect), lights);
-      lights.forEach((f, i) => paint(f.id, kind.type === "colour" ? kind.colours[Math.floor((at[i]! / total) * kind.colours.length)] ?? null : null));
+      const { units, at, total } = turnsOf(project, effect);
+      units.forEach((f, i) => paint(f.id, kind.type === "colour" ? kind.colours[Math.floor((at[i]! / total) * kind.colours.length)] ?? null : null));
     }
   };
   visit(look);
