@@ -8,7 +8,7 @@ What works today:
 - Control lights with faders, a color picker and a pan/tilt pad, with undo and redo.
 - Arrange lights on a stage view that shows their live color.
 - Scenes with steps, linked presets, effects, masters and tap tempo. The engine plays them, and their panels come next.
-- Send DMX over Art-Net, 40 times a second.
+- Send up to 256 universes over Art-Net and sACN, 40 times a second, with a status for every output.
 - Save and open `.hertz` project files. They work the same on Windows and macOS.
 
 ## Run it
@@ -33,7 +33,22 @@ The first start takes a few minutes, because Rust builds everything once. `npm r
 4. In Hertz, choose **DMX output** and enter the IP address and the Art-Net universe. Art-Net counts universes
    from 0. If the device has a subnet setting, the number is subnet x 16 + universe.
 
-"Sending to" in the status bar means that Hertz is sending. Art-Net does not confirm that the device received it.
+The status under each output shows whether the device answers, and warns when it is set to another universe. If
+Windows asks whether Hertz may use the network, allow it. On a Mac, allow Hertz under **Privacy & Security > Local
+Network**.
+
+Art-Net™ Designed by and Copyright Artistic Licence.
+
+## Connect an sACN device
+
+1. Connect the device and the computer to the same network, and set the device to an sACN universe. sACN counts
+   universes from 1.
+2. In Hertz, choose **DMX output**, set the protocol to **sACN** and enter that universe.
+
+Hertz sends to every network the computer is connected to. If one of them is slow, such as Wi-Fi, choose the right one
+under **Send to**. For a device on a network that does not pass on multicast, choose **One device** and enter its IP
+address. When several consoles send the same universe, the device follows the one with the highest priority. sACN devices
+do not report back, so the status only shows that Hertz is sending.
 
 ## Fixture libraries
 
@@ -51,7 +66,7 @@ save it.
 | `crates/hertz-model` | Shared types: fixtures, patch, presets, scenes, effects, project |
 | `crates/hertz-fixtures` | Fixture library, imports and GDTF Share |
 | `crates/hertz-engine` | Owns the show, plays scenes and effects and renders DMX on its own thread |
-| `crates/hertz-output` | Art-Net |
+| `crates/hertz-output` | Art-Net and sACN |
 | `crates/hertz-control` | MIDI controllers and keyboard: learning, mappings, layers and controller lights |
 | `crates/hertz-project` | Saves and opens `.hertz` files |
 | `apps/desktop/src-tauri` | Desktop app that connects the engine and the interface |
