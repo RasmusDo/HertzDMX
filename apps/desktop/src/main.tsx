@@ -1,12 +1,14 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { StageWindow } from "./StageWindow";
 import { showError, start } from "./store";
+import { isStageWindow, shareSelection } from "./windows";
 import "./styles.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    {isStageWindow ? <StageWindow /> : <App />}
   </StrictMode>,
 );
-start().catch(showError);
+start().then(shareSelection).catch(showError);

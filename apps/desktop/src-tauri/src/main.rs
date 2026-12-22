@@ -15,7 +15,13 @@ use serde::{de::DeserializeOwned, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use tauri::window::Color;
+use tauri::{
+    AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+};
+
+/// The label of the window that shows only the stage. `capabilities/stage.json` names it too.
+const STAGE: &str = "stage";
 
 #[tauri::command(async)]
 fn apply(engine: State<Engine>, command: Command) -> Result<(), String> {
@@ -53,6 +59,26 @@ fn plan(engine: State<Engine>, command: Command) -> Result<Vec<Planned>, String>
 #[tauri::command]
 fn effect_templates() -> Vec<EffectTemplate> {
     hertz_model::effect_templates()
+}
+
+/// Opens the stage view in a window of its own, or brings it to the front. On Windows this may not
+/// run on the main thread, because the new window waits for it.
+#[tauri::command(async)]
+fn open_stage(app: AppHandle) -> Result<(), String> {
+    let opened = match app.get_webview_window(STAGE) {
+        Some(window) => window
+            .unminimize()
+            .and_then(|()| window.show())
+            .and_then(|()| window.set_focus()),
+        None => WebviewWindowBuilder::new(&app, STAGE, WebviewUrl::default())
+            .title("Hertz stage view")
+            .inner_size(960.0, 620.0)
+            .min_inner_size(420.0, 300.0)
+            .background_color(Color(16, 17, 19, 255))
+            .build()
+            .map(|_| ()),
+    };
+    opened.map_err(|e| format!("The stage view could not open: {e}"))
 }
 
 /// Outputs and MIDI devices belong to this computer, so they stay out of the project file.
@@ -131,11 +157,20 @@ fn main() {
             app.manage(engine);
             Ok(())
         })
+        .on_window_event(|window, event| {
+            // Hertz ends with its main window. A stage view left open would keep it running unseen.
+            if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {
+                if let Some(stage) = window.get_webview_window(STAGE) {
+                    let _ = stage.destroy();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             apply,
             snapshot,
             plan,
             effect_templates,
+            open_stage,
             projects::project_status,
             projects::new_project,
             projects::open_project,

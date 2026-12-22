@@ -9,6 +9,7 @@ What works today:
 - Three tabs along the top: Setup for the patch, Control for scenes and effects, and Touch with large buttons and faders
 - Touch pages of your own: start from a ready-made page, then drag scenes, faders and the stage view where you want them
 - Scenes in folders, sorted by dragging
+- The stage view in a window of its own, for a second screen
   for running the show.
 - Arrange lights on a stage view that draws each kind of light, with its live color and where it points.
 - Scenes with steps, linked presets, effects, masters and tap tempo.

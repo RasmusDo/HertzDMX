@@ -1,10 +1,10 @@
 import { Pencil, Play, Repeat, SkipForward, Square } from "lucide-react";
 import { type CSSProperties, type DragEvent, useLayoutEffect, useMemo, useState } from "react";
+import { sceneLights } from "./contents";
 import { openContextMenu } from "./ContextMenu";
 import { folderHues } from "./folderHues";
 import { NewScene } from "./NewScene";
 import { type Drop, dropAt, dropClass, SceneArranger } from "./SceneArranger";
-import { lightsText, sceneLights } from "./sceneLights";
 import { sceneMenu } from "./sceneMenu";
 import { arrange, moveScene, sceneFolders } from "./sceneOrder";
 import { send, useApp } from "./store";
@@ -88,7 +88,7 @@ function Card({ scene, large, mark }: { scene: Scene; large: boolean; mark: stri
   const { id, name, steps, loop } = scene;
   const run = useApp((s) => s.live?.scenes.find((r) => r.scene === id && r.phase !== "fadeOut"));
   const project = useApp((s) => s.show!.project);
-  const lights = useMemo(() => lightsText(sceneLights(scene, project), project), [scene, project]);
+  const lights = useMemo(() => sceneLights(project, scene), [scene, project]);
   const picked = useApp((s) => !large && s.scene === id);
   const at = steps.findIndex((step) => step.id === run?.step) + 1;
   const many = steps.length > 1;

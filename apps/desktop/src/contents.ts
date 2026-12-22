@@ -1,5 +1,5 @@
 import { type Category, categoryOf } from "./attributes";
-import type { Attribute, Effect, Look, Snapshot } from "./types";
+import type { Attribute, Effect, Look, Scene, Snapshot } from "./types";
 
 type Project = Pick<Snapshot["project"], "fixtures" | "groups" | "presets">;
 
@@ -46,5 +46,8 @@ export function nameLights(project: Pick<Project, "groups">, lights: number[]): 
   }
   return named.length && named.length < 4 && !left.size ? `${list(named)}, ${count}` : count;
 }
+
+/** Which lights any step of a scene controls, in words. */
+export const sceneLights = (project: Project, { steps }: Pick<Scene, "steps">) => nameLights(project, contentsOf(project, steps.map((s) => s.look)).lights);
 
 export const list = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words.join(""));

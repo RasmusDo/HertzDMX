@@ -1,8 +1,8 @@
 import { ChevronLeft, ChevronRight, FolderPlus, Trash2 } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, useLayoutEffect, useRef, useState } from "react";
+import { sceneLights } from "./contents";
 import { FolderField, TextField } from "./fields";
 import { folderHues } from "./folderHues";
-import { lightsText, sceneLights } from "./sceneLights";
 import { arrange, type Folder, moveFolder, moveScene, newFolderName, renameFolder, sceneFolders } from "./sceneOrder";
 import { send, useApp } from "./store";
 import type { Scene } from "./types";
@@ -120,7 +120,7 @@ export function SceneArranger({ rows, setArea }: { rows: number; setArea: (area:
                     style={moving ? { transform: `translate(${drag.x}px, ${drag.y}px)` } : undefined}
                     onPointerDown={(e) => down(e, s.id)} onPointerMove={(e) => setDrag(follow(e))} onPointerUp={up} onPointerCancel={() => setDrag(null)}>
                     <strong>{s.name}</strong>
-                    <small>{lightsText(sceneLights(s, project), project)}</small>
+                    <small>{sceneLights(project, s)}</small>
                   </button>
                 );
               })}
