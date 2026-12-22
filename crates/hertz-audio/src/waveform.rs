@@ -90,7 +90,7 @@ impl Waveform {
         let bytes = fs::read(path).ok()?;
         let bytes = bytes.strip_prefix(HEADER)?;
         let (duration_ms, peaks) = bytes.split_first_chunk::<8>()?;
-        let peaks = peaks.chunks_exact(2).map(|p| [p[0] as i8, p[1] as i8]);
+        let peaks = peaks.as_chunks::<2>().0.iter().map(|p| p.map(|b| b as i8));
         Some(Self::new(f64::from_le_bytes(*duration_ms), peaks.collect()))
     }
 }
