@@ -7,7 +7,7 @@ use crate::patch::Place;
 use crate::playback::{LiveScene, Player, Reach};
 use crate::timeline::{LiveTimeline, Timelines};
 use hertz_model::{
-    Attribute, Clip, ClipId, ControlMap, Effect, EffectId, EffectKind, Fixture, FixtureId,
+    next_id, Attribute, Clip, ClipId, ControlMap, Effect, EffectId, EffectKind, Fixture, FixtureId,
     FixtureProfile, Group, GroupId, Lane, LaneId, LaserLimits, Look, Master, MasterId, MasterKind,
     MediaFile, Mode, Orientation, OutsideBeat, Palette, PaletteId, Preset, PresetId, PresetKind,
     PresetUse, Project, SceneId, SceneSettings, SoundOutput, StepId, StepTiming, Time, TimelineId,
@@ -230,6 +230,9 @@ pub enum Command {
         step: StepId,
         /// Keeps what the step holds and the programmer does not.
         merge: bool,
+        /// Hands the lights over to the scene, like `CreateScene` does.
+        #[serde(default)]
+        start: bool,
     },
     SetStepTiming {
         scene: SceneId,
@@ -322,6 +325,9 @@ pub enum Command {
         /// Without one, the effect goes to the programmer.
         #[serde(default)]
         step: Option<StepPlace>,
+        /// Takes its lights out of the other effects that move the same functions.
+        #[serde(default)]
+        replace: bool,
         #[serde(default)]
         gesture: Option<u64>,
     },
@@ -703,20 +709,22 @@ impl Show {
                 step,
                 on_top,
             } => self.go(scene, step, on_top)?,
-            Command::CreateScene { start: true, .. } => {
+            Command::CreateScene { start: true, .. } | Command::StoreStep { start: true, .. } => {
                 let before = self.state.clone();
+                let (scene, step) = match command {
+                    Command::StoreStep { scene, step, .. } => (scene, Some(step)),
+                    _ => (next_id(before.project.scenes.iter().map(|s| s.id)), None),
+                };
                 self.edit(command)?;
-                let scene = self.state.project.scenes.last().map(|s| s.id);
-                let scene = scene.unwrap_or_default();
                 if self.blind {
                     // Nothing changes on stage.
                     let mut next = self.state.clone();
                     next.let_go(&reach_of_scene(&next.project, &self.clocks, scene));
                     self.remember(next, None);
                 } else {
-                    self.go(scene, None, false)?;
+                    self.go(scene, step, false)?;
                 }
-                // Making the scene and handing over the lights is one step for undo.
+                // Storing and handing over the lights is one step for undo.
                 while self.undo.last().is_some_and(|last| *last != before) {
                     self.undo.pop();
                 }
@@ -1392,7 +1400,9 @@ impl State {
                 after,
                 timing,
             } => self.add_step(scene, after, timing)?,
-            Command::StoreStep { scene, step, merge } => self.store_step(scene, step, merge)?,
+            Command::StoreStep {
+                scene, step, merge, ..
+            } => self.store_step(scene, step, merge)?,
             Command::SetStepTiming {
                 scene,
                 step,
@@ -1430,7 +1440,12 @@ impl State {
             Command::ReleasePreset { preset } => {
                 self.programmer.presets.retain(|u| u.preset != preset);
             }
-            Command::SaveEffect { effect, step, .. } => self.save_effect(effect, step)?,
+            Command::SaveEffect {
+                effect,
+                step,
+                replace,
+                ..
+            } => self.save_effect(effect, step, replace)?,
             Command::DeleteEffect { effect, step } => self.delete_effect(effect, step)?,
             Command::ReleaseProgrammer { fixtures, .. } => self.release_programmer(&fixtures),
             Command::SetGrandMaster { .. }

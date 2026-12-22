@@ -509,7 +509,20 @@ impl State {
         }
     }
 
-    pub fn save_effect(&mut self, effect: Effect, step: Option<StepPlace>) -> Result<(), String> {
+    pub fn save_effect(
+        &mut self,
+        effect: Effect,
+        step: Option<StepPlace>,
+        replace: bool,
+    ) -> Result<(), String> {
+        if replace {
+            let members = self.project.members(&effect.fixtures, &effect.groups);
+            let moved = members.iter().map(|id| (*id, self.uses(&effect, *id)));
+            let moved = moved.collect();
+            let effects = std::mem::take(&mut self.look_mut(step)?.effects);
+            let left = self.let_go_of_effects(effects, &moved, Some(effect.id));
+            self.look_mut(step)?.effects = left;
+        }
         let look = self.look_mut(step)?;
         if effect.id == 0 {
             look.add_effect(effect);
@@ -606,9 +619,24 @@ impl State {
             values.retain(|a, _| !taken.get(id).is_some_and(|taken| taken.contains(a)));
             !values.is_empty()
         });
-        let effects = std::mem::take(&mut look.effects);
+        look.effects = self.let_go_of_effects(std::mem::take(&mut look.effects), taken, None);
+        self.programmer = look;
+    }
+
+    /// These effects without what is taken. An effect can come back in parts. `whole` stays as it is.
+    fn let_go_of_effects(
+        &self,
+        effects: Vec<Effect>,
+        taken: &Reach,
+        whole: Option<EffectId>,
+    ) -> Vec<Effect> {
+        let mut look = Look::default();
         let mut partly = Vec::new();
         for mut effect in effects {
+            if whole == Some(effect.id) {
+                look.effects.push(effect);
+                continue;
+            }
             let members = self.project.members(&effect.fixtures, &effect.groups);
             let mut kept = Vec::new();
             // Lights that lose only some curves of the effect, by the curves that they keep.
@@ -645,7 +673,7 @@ impl State {
             }
         }
         partly.into_iter().for_each(|part| look.add_effect(part));
-        self.programmer = look;
+        look.effects
     }
 
     /// What an effect moves on one light.

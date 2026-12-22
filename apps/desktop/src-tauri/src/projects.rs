@@ -365,6 +365,7 @@ mod tests {
         let command = Command::SaveEffect {
             effect,
             step: None,
+            replace: false,
             gesture: None,
         };
         first.engine.apply(command).unwrap();

@@ -1,4 +1,4 @@
-import { AudioLines, Cable, CirclePlus, Clapperboard, Eraser, EyeOff, Grid3x3, Keyboard, LayoutDashboard, Lightbulb, type LucideIcon, Moon, OctagonX, Redo2, Save, SlidersVertical, Sparkles, Undo2, Waves } from "lucide-react";
+import { AudioLines, Cable, CirclePlus, Clapperboard, Eraser, EyeOff, Grid3x3, Keyboard, LayoutDashboard, Lightbulb, type LucideIcon, Moon, OctagonX, Redo2, Save, SlidersVertical, Sparkles, Spline, Undo2, Waves } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AboutDialog } from "./AboutDialog";
 import { BackupsDialog, RecoveryDialog } from "./Backups";
@@ -11,8 +11,8 @@ import { LaserSwitch } from "./LaserSwitch";
 import { Menu } from "./Menu";
 import { OutputDialog } from "./OutputDialog";
 import { summarize } from "./outputs";
-import { SavedScene } from "./SavedScene";
-import { attempt, fadeOutProgrammer, fileName, isProgrammerEmpty, newProject, openProject, saveAsScene, saveProject, select, send, SNEAK_MS, useApp } from "./store";
+import { SaveBar } from "./SaveBar";
+import { attempt, fadeOutProgrammer, fileName, isProgrammerEmpty, newProject, openProject, saveProject, select, send, SNEAK_MS, startSaving, useApp } from "./store";
 import { Touch } from "./Touch";
 import type { Snapshot } from "./types";
 import { LayoutsDialog } from "./LayoutsDialog";
@@ -23,6 +23,7 @@ const selectAll = () => select(useApp.getState().show?.project.fixtures.map((f) 
 
 /** What each built-in layout is for. */
 const LAYOUT_TOOLS: Record<LayoutName, [LucideIcon, string]> = {
+  Effects: [Spline, "Layout for giving lights effects and saving them as scenes"],
   Patch: [Grid3x3, "Layout for adding and addressing lights"],
   Controls: [Keyboard, "Layout for MIDI and keyboard mappings"],
   Scenes: [Clapperboard, "Layout for building scenes and effects"],
@@ -171,7 +172,7 @@ function Toolbar({ onOutputs }: { onOutputs: () => void }) {
         title="Shows the selected lights at full white, without changing the show"
         onClick={() => send({ type: "setHighlight", fixtures: highlighting ? [] : selection })} />
       <Tool icon={CirclePlus} label="Quick scene" title="Stores the programmer as a new scene" disabled={isProgrammerEmpty(show)}
-        onClick={() => { saveAsScene(); showPanel("scene"); }} />
+        onClick={startSaving} />
       <hr />
       {layoutsOf(tab).map((name) => {
         const [icon, title] = LAYOUT_TOOLS[name];
@@ -251,7 +252,7 @@ export function App() {
       {tab !== "touch" && <Toolbar onOutputs={openOutputs} />}
       <ErrorBar />
       {tab === "touch" ? <Touch /> : <Workspace key={tab} tab={tab} />}
-      <SavedScene />
+      <SaveBar />
       <StatusBar onOutputs={openOutputs} />
       <ContextMenu />
       <RecoveryDialog />

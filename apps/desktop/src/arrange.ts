@@ -31,7 +31,7 @@ export function arrange(fixtures: Fixture[], how: Arrangement): Placed[] {
   });
 }
 
-export type Pick = "odd" | "even" | "invert" | "reverse" | "shuffle";
+export type Pick = "odd" | "even" | "third" | "invert" | "reverse" | "shuffle";
 export const PICKS: [Pick, string][] = [
   ["odd", "Every other, from the first"], ["even", "Every other, from the second"], ["invert", "Invert selection"],
   ["reverse", "Reverse order"], ["shuffle", "Shuffle order"],
@@ -41,6 +41,7 @@ export function pick(selection: number[], all: number[], how: Pick, random = Mat
   if (how === "invert") return all.filter((id) => !selection.includes(id));
   if (how === "reverse") return selection.toReversed();
   if (how === "odd") return selection.filter((_, i) => i % 2 === 0);
+  if (how === "third") return selection.filter((_, i) => i % 3 === 0);
   if (how === "even") return selection.filter((_, i) => i % 2 === 1);
   const mixed = [...selection];
   for (let i = mixed.length - 1; i > 0; i--) {
@@ -48,4 +49,10 @@ export function pick(selection: number[], all: number[], how: Pick, random = Mat
     [mixed[i], mixed[other]] = [mixed[other]!, mixed[i]!];
   }
   return mixed;
+}
+
+/** The lights on the left of the middle of these. Lights right in the middle belong to neither side. */
+export function leftHalf(fixtures: { id: number; x: number }[]): number[] {
+  const middle = (Math.min(...fixtures.map((f) => f.x)) + Math.max(...fixtures.map((f) => f.x))) / 2;
+  return fixtures.filter((f) => f.x < middle).map((f) => f.id);
 }

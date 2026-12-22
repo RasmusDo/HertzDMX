@@ -1,71 +1,29 @@
-import { ChevronDown, ChevronRight, Copy, Play, Plus, RotateCcw, Trash2, X } from "lucide-react";
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { Play } from "lucide-react";
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { type ContextItem, openContextMenu } from "./ContextMenu";
-import { ColourEditor } from "./effects/ColourEditor";
-import { CurveEditor } from "./effects/CurveEditor";
-import { useDraft } from "./effects/draft";
+import { contentsOf, nameLights } from "./contents";
+import { ColourSettings } from "./effects/ColourSettings";
+import { useDrafts } from "./effects/draft";
 import { Gallery } from "./effects/Gallery";
-import { Lights } from "./effects/Lights";
-import { functionsOf, Preview, titleOf } from "./effects/parts";
-import { PathEditor } from "./effects/PathEditor";
-import { Settings } from "./effects/Settings";
-import { members } from "./effects/shapes";
+import { canShow, functionsOf, titleOf, useTempo } from "./effects/parts";
+import { seenPattern, steps } from "./effects/pattern";
+import { PatternPicker } from "./effects/PatternPicker";
+import { CurveSettings, MoreSettings, PathSettings } from "./effects/ShapeSettings";
+import { members, textOf } from "./effects/shapes";
+import { Track } from "./effects/Track";
+import { categoriesOf, FIRST, firstCurve, fresh, lengthOf, scaled, type Slot, slotOf, SLOTS, STARTS, tracksOf, travel } from "./effects/tracks";
 import "./effects/effects.css";
-import { isProgrammerEmpty, select, send, stepAt, useApp } from "./store";
-import type { Effect, EffectKind, Snapshot, StepPlace } from "./types";
+import { Menu } from "./Menu";
+import { changeStep, isProgrammerEmpty, newGesture, select, send, stepAt, useApp } from "./store";
+import type { Effect, EffectKind, Look, Pattern, Snapshot, StepPlace } from "./types";
 import { showPanel } from "./workspace";
 
 const NONE: Effect[] = [];
-const remove = (effect: Effect, step?: StepPlace) => send({ type: "deleteEffect", effect: effect.id, step });
-const duplicate = (effect: Effect, step?: StepPlace) => send({ type: "saveEffect", effect: { ...effect, id: 0 }, step });
-const restart = (effect: Effect) => send({ type: "restartEffect", effect: effect.id });
-
-/** Which effect is open. A new one opens by itself, and null shows the gallery. */
-function useOpen(effects: Effect[]) {
-  const editing = useApp((s) => s.editing);
-  const [open, setOpen] = useState<number | null>(editing ? editing.effect : effects[0]?.id ?? null);
-  // Another effect of the same step was chosen in the scene.
-  useEffect(() => { if (editing) setOpen(editing.effect); }, [editing]);
-  const known = useRef(effects.map((e) => e.id));
-  useEffect(() => {
-    const ids = effects.map((e) => e.id);
-    const added = ids.filter((id) => !known.current.includes(id));
-    // Several at once come from a scene step or from undo.
-    if (added.length) setOpen(added.length === 1 ? added[0]! : ids[0]!);
-    else setOpen((old) => (old === null || ids.includes(old) ? old : ids.at(-1) ?? null));
-    known.current = ids;
-  }, [effects]);
-  return [effects.find((e) => e.id === open) ?? null, setOpen] as const;
-}
-
-function Editor({ effect: saved, project, step }: { effect: Effect; project: Snapshot["project"]; step?: StepPlace }) {
-  const [effect, change] = useDraft(saved, step);
-  const [choosing, setChoosing] = useState(false);
-  const { kind } = effect;
-  const lights = members(effect, project.groups).filter((id) => project.fixtures.some((f) => f.id === id));
-  const edit = (part: Partial<EffectKind>, gesture?: number) => change({ kind: { ...kind, ...part } as EffectKind }, gesture);
-  const shared = { effect, lights: lights.length, onChange: edit };
-  return (
-    <div className={`editor ${kind.type}`}>
-      <div className="bar">
-        <button aria-expanded={choosing} className={lights.length ? undefined : "empty"} title="Choose the lights and their order" onClick={() => setChoosing(!choosing)}>
-          {choosing ? <ChevronDown size={14} /> : <ChevronRight size={14} />}{lights.length ? `${lights.length} ${lights.length === 1 ? "light" : "lights"}` : "No lights"}
-        </button>
-        <span className="space" />
-        {!step && <button title="Plays the effect from its start" onClick={() => restart(effect)}><RotateCcw size={14} /> Restart</button>}
-        <button title="Adds a copy of this effect" onClick={() => duplicate(effect, step)}><Copy size={14} /> Duplicate</button>
-        <button title="Deletes this effect" onClick={() => remove(effect, step)}><Trash2 size={14} /> Delete</button>
-      </div>
-      {choosing && <Lights effect={effect} lights={lights} onChange={change} />}
-      <div className="columns">
-        {kind.type === "colour" && <ColourEditor kind={kind} {...shared} />}
-        {kind.type === "curve" && <CurveEditor kind={kind} functions={functionsOf(project, lights)} {...shared} />}
-        {kind.type === "position" && <PathEditor kind={kind} {...shared} />}
-        <Settings effect={effect} lights={lights.length} onChange={change} />
-      </div>
-    </div>
-  );
-}
+/** The timeline is at least this long, and no longer than that. */
+const SHORTEST = 8;
+const LONGEST = 64;
+/** More numbers than this would run into each other. */
+const NUMBERS = 16;
 
 export function Effects() {
   const place = useApp((s) => s.editing?.place);
@@ -89,41 +47,208 @@ function StepBar({ project, step }: { project: Snapshot["project"]; step: StepPl
   );
 }
 
+/** The lights of a step, to use while none are selected. */
+const lightsOf = ({ values, effects }: Look, groups: Snapshot["project"]["groups"]) => [...new Set([...effects.flatMap((e) => members(e, groups)), ...Object.keys(values).map(Number)])];
+
+/** Where all tracks are right now. They share one start, so any that repeats can tell. */
+function Playhead({ tracks, span, bpm }: { tracks: Effect[]; span: number; bpm: number }) {
+  const guide = tracks.find(({ kind, beatMaster, speedMaster }) => !beatMaster && !speedMaster && (kind.type !== "curve" || (kind.loop && !kind.random)));
+  // The live frames only know the effects in the programmer, not those of a step.
+  const cycles = useApp((s) => (s.editing ? undefined : s.live?.effects.find((e) => e.effect === guide?.id)?.cycles));
+  if (!guide || cycles === undefined) return null;
+  return <i className="beat-head" style={{ left: `${(((cycles * lengthOf(guide.kind, bpm)) % span) / span) * 100}%` }} />;
+}
+
+/** After saving, the tracks are part of a scene. This leads back to them. */
+function InScene({ lights }: { lights: number[] }) {
+  const show = useApp((s) => s.show);
+  const running = useApp((s) => s.live?.scenes.map((r) => r.scene).join() ?? "");
+  if (!show) return null;
+  const scenes = running.split(",").map(Number).toReversed().flatMap((id) => show.project.scenes.filter((s) => s.id === id));
+  const scene = scenes.find(({ steps: [first, ...rest] }) => first && !rest.length && contentsOf(show.project, [first.look]).lights.some((id) => lights.includes(id)));
+  if (!scene) return null;
+  return <p className="bar"><span>These lights follow the scene “{scene.name}”.</span><button onClick={() => changeStep({ scene: scene.id, step: scene.steps[0]!.id })}>Change it</button></p>;
+}
+
+/** Everything about how a track moves across the lights, to compare and copy. */
+const wayOf = (effect: Effect) => {
+  const pattern = seenPattern(effect);
+  return pattern.direction === "random" && effect.kind.type === "curve" ? "random" : pattern.direction === "together" ? "together" : textOf([pattern, effect.phase.spread]);
+};
+
 function Panel({ step }: { step?: StepPlace }) {
   const project = useApp((s) => s.show?.project);
   const look = useApp((s) => (s.show && step ? stepAt(s.show, step)?.look : undefined));
   const programmer = useApp((s) => s.show?.programmerEffects ?? NONE);
-  const effects = step ? look?.effects ?? NONE : programmer;
-  const [open, setOpen] = useOpen(effects);
+  const lasersOff = useApp((s) => !s.show?.lasers);
+  const selection = useApp((s) => s.selection);
+  const editing = useApp((s) => s.editing);
+  const bpm = useTempo(null);
+  const [effects, change] = useDrafts(step ? look?.effects ?? NONE : programmer, step);
+  const [open, setOpen] = useState<number | null>(editing?.effect ?? null);
+  const [picked, setPicked] = useState<number[]>([0]);
+  const [alone, setAlone] = useState(false);
+  const [gallery, setGallery] = useState(false);
+
+  // An effect of the step was chosen in the scene.
+  useEffect(() => {
+    if (!editing) return;
+    const { show } = useApp.getState();
+    const chosen = show && stepAt(show, editing.place)?.look.effects.find((e) => e.id === editing.effect);
+    if (!chosen) return;
+    setOpen(chosen.id);
+    select(members(chosen, show.project.groups));
+  }, [editing]);
+  // A new one opens by itself. Several at once come from a scene step or from undo.
+  const known = useRef(effects.map((e) => e.id));
+  const ids = effects.map((e) => e.id);
+  useEffect(() => {
+    const added = ids.filter((id) => !known.current.includes(id));
+    if (added.length === 1) {
+      setOpen(added[0]!);
+      setPicked([0]);
+    }
+    known.current = ids;
+  }, [ids.join()]);
+
+  const tracks = useMemo(() => tracksOf(effects, project?.groups ?? [], selection), [effects, project, selection]);
+  const current = tracks.find((t) => t.id === open) ?? tracks[0];
+  // The stage shows in which order the lights take their turn.
+  const order = useMemo(() => {
+    if (!current || !project || (current.kind.type === "curve" && current.kind.random)) return null;
+    const lights = members(current, project.groups).flatMap((id) => project.fixtures.filter((f) => f.id === id));
+    const { at, total } = steps(seenPattern(current), lights);
+    return total > 1 ? new Map(lights.map((f, i) => [f.id, at[i]! + 1])) : null;
+  }, [current && JSON.stringify([current.fixtures, current.groups, wayOf(current)]), project]);
+  useEffect(() => { useApp.setState({ order }); return () => useApp.setState({ order: null }); }, [order]);
+
   if (!project) return null;
+  const { groups } = project;
+  const lights = selection.length || !look ? selection : lightsOf(look, groups);
+  const patched = (effect: Effect) => members(effect, groups).filter((id) => project.fixtures.some((f) => f.id === id));
+  const functions = functionsOf(project, lights.length ? lights : tracks.flatMap(patched));
+  const lasers = project.fixtures.some((f) => f.limits && lights.includes(f.id));
+  const nameOf = ({ kind }: Effect) => {
+    const slot = slotOf(kind);
+    const names = kind.type === "curve" ? titleOf({ ...kind, random: null }, functions) : "";
+    return names || SLOTS.find(([id]) => id === slot)![1];
+  };
+  const openTrack = (id: number) => {
+    if (id === current?.id) return;
+    setOpen(id);
+    setPicked([0]);
+  };
+  const save = (effect: Effect) => { setGallery(false); send({ type: "saveEffect", effect, step, replace: true }); };
+  /** Without a pattern of its own, a new effect moves across the lights like the tracks that are already there. */
+  const add = (kind: EffectKind, pattern?: Partial<Pattern>) => {
+    const effect = fresh(kind, lights, pattern ?? { direction: "right" });
+    const like = pattern ? undefined : tracks[0];
+    if (!like) return save(effect);
+    const { direction } = seenPattern(like);
+    save({ ...effect, pattern: like.pattern, phase: { ...effect.phase, spread: like.phase.spread }, ...(direction === "random" ? travel(effect, { direction }, lights.length, bpm) : {}) });
+  };
+  const remove = (effect: Effect) => send({ type: "deleteEffect", effect: effect.id, step });
+
+  const span = Math.min(LONGEST, Math.max(SHORTEST, ...tracks.flatMap(({ kind }) => (kind.type === "curve" && kind.random ? [] : [Math.ceil(lengthOf(kind, bpm) - 0.001)]))));
+  const every = Math.ceil(span / NUMBERS);
+  const speed = (by: number) => { const gesture = newGesture(); tracks.forEach((t) => change(t.id, { kind: scaled(t.kind, by) }, gesture)); };
+
+  const differ = new Set(tracks.map(wayOf)).size > 1;
+  const own = alone || differ;
+  const onAlone = (next: boolean) => {
+    setAlone(next);
+    if (next || !current) return;
+    const gesture = newGesture();
+    const way = seenPattern(current);
+    for (const t of tracks) {
+      if (t === current) continue;
+      const moved = travel(t, way, patched(t).length, bpm);
+      change(t.id, way.direction === "random" ? moved : { ...moved, phase: { ...t.phase, spread: current.phase.spread } }, gesture);
+    }
+  };
+  const onPattern = (part: (effect: Effect) => Partial<Effect>, gesture = newGesture()) => (own && current ? [current] : tracks).forEach((t) => change(t.id, part(t), gesture));
+
   const menu = (effect: Effect): ContextItem[] => [
-    ...(step ? [] : [{ label: "Restart", run: () => restart(effect) }]),
-    { label: "Duplicate", run: () => duplicate(effect, step) },
-    { label: "Select its lights", run: () => select(members(effect, project.groups)) },
+    ...(step ? [] : [{ label: "Restart", run: () => send({ type: "restartEffect", effect: effect.id }) }]),
+    { label: "Duplicate", run: () => send({ type: "saveEffect", effect: { ...effect, id: 0 }, step }) },
+    { label: "Select its lights", run: () => select(patched(effect)) },
     null,
-    { label: "Delete", shortcut: "Del", danger: true, run: () => remove(effect, step) },
+    { label: "Delete", shortcut: "Del", danger: true, run: () => remove(effect) },
   ];
+  /** Says which lights a track moves when they are not the selected ones. */
+  const noteOf = (effect: Effect) => {
+    const own = patched(effect);
+    const same = own.length === selection.length && own.every((id) => selection.includes(id));
+    if (same) return null;
+    const inside = own.every((id) => selection.includes(id));
+    return (
+      <span className="pair note">
+        <button className={own.length ? "plain" : "empty"} title="Selects the lights of this track" onClick={() => select(own)}>{own.length ? nameLights(project, own) : "No lights"}</button>
+        {selection.length > 0 && (inside
+          ? <button title="Moves all selected lights with this track" onClick={() => save({ ...effect, fixtures: selection, groups: [] })}>Use on all selected</button>
+          : <button title="Gives the selected lights a track of their own, to change apart from the others" onClick={() => save({ ...effect, id: 0, fixtures: selection, groups: [] })}>Only the selected</button>)}
+      </span>
+    );
+  };
+  const taken = new Set(tracks.map((t) => slotOf(t.kind)));
+  const free = SLOTS.filter(([slot]) => !taken.has(slot) && (!lights.length || (slot === "dimmer" ? functions.has("dimmer") : canShow(project, lights, slot))));
+  const others = [...functions].filter(([attribute]) => attribute !== "dimmer" && !tracks.some((t) => t.kind.type === "curve" && t.kind.curves.some((c) => c.attribute === attribute)));
+  const canStart = ({ kind }: (typeof STARTS)[number]) => lights.length > 0 && (kind.type === "curve" ? functions.has("dimmer") : canShow(project, lights, kind.type));
+  const kind = current?.kind;
+  const boxes = kind?.type === "colour" ? picked.filter((i) => i < kind.colours.length) : [];
+
   // Without this, Delete would also delete the lights that are selected on the stage. The tabIndex keeps
   // the focus in this panel after a click between its controls.
   const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Delete") event.stopPropagation(); };
   return (
     <div className="effects" tabIndex={-1} onKeyDown={onKeyDown}>
       {step && <StepBar project={project} step={step} />}
-      {effects.length > 0 && (
-        <div className="effect-tabs" role="group" aria-label={step ? "Effects in the step" : "Effects in the programmer"}>
-          {effects.map((effect, i) => (
-            <div key={effect.id} className={`${effect.kind.type} ${open === effect ? "open" : ""}`} tabIndex={-1} onKeyDown={(e) => { if (e.key === "Delete") remove(effect, step); }}
-              onContextMenu={(e) => openContextMenu(e, menu(effect))}>
-              <button aria-pressed={open === effect} onClick={() => setOpen(effect.id)}>
-                <Preview kind={effect.kind} /><span>{i + 1}. {titleOf(effect.kind, functionsOf(project, effect.fixtures))}</span>
-              </button>
-              <button className="close" aria-label={`Delete effect ${i + 1}`} title="Delete" onClick={() => remove(effect, step)}><X size={13} /></button>
-            </div>
-          ))}
-          <button className="add-effect" aria-pressed={!open} onClick={() => setOpen(null)}><Plus size={14} /> Add</button>
+      <section className="starts">
+        <h3>2. Give them an effect{!lights.length && <span className="hint">Select lights on the stage first</span>}{lasers && lasersOff && <span className="hint">Lasers are off, so they do not show this yet</span>}</h3>
+        <div className="bar">
+          {STARTS.map((start) => <button key={start.name} disabled={!canStart(start)} onClick={() => add(start.kind, start.pattern)}>{start.name}</button>)}
+          <button aria-expanded={gallery} aria-pressed={gallery} onClick={() => setGallery(!gallery)}>More</button>
         </div>
+      </section>
+      {gallery ? <Gallery lights={lights} onAdd={add} /> : (
+        <>
+          <section className="timeline-beats">
+            <div className="bar">
+              <h3>Timeline in beats</h3>
+              <span className="space" />
+              {tracks.length > 0 && <><span className="hint">All of it</span><button title="Takes twice as long" onClick={() => speed(2)}>Half speed</button><button title="Takes half as long" onClick={() => speed(0.5)}>Double speed</button></>}
+            </div>
+            {tracks.length > 0 && (
+              <div className="beat-tracks">
+                <div className="beat-ruler" aria-hidden>{Array.from({ length: Math.ceil(span / every) }, (_, i) => <span key={i}>{i * every + 1}</span>)}</div>
+                {tracks.map((t) => (
+                  <Track key={t.id} name={nameOf(t)} effect={t} note={noteOf(t)} span={span} bpm={bpm} open={t === current} picked={boxes} onPick={setPicked} onOpen={() => openTrack(t.id)}
+                    onKind={(next) => change(t.id, { kind: next })} onDelete={() => remove(t)} onMenu={(e) => openContextMenu(e, menu(t))}
+                    onSave={step ? undefined : () => useApp.setState({ saving: categoriesOf(t.kind) })} />
+                ))}
+                <div className="over"><Playhead tracks={tracks} span={span} bpm={bpm} /></div>
+              </div>
+            )}
+            {!step && !tracks.length && lights.length > 0 && <InScene lights={lights} />}
+            {lights.length > 0 && (
+              <div className="bar add">
+                <span className="hint">Add a track for</span>
+                {free.map(([slot, name]) => <button key={slot} onClick={() => add(FIRST[slot as Slot])}>{name}</button>)}
+                {others.length > 0 && <Menu label="Other functions" items={others.map(([attribute, label]) => ({ label, run: () => add(firstCurve(attribute)) }))} />}
+              </div>
+            )}
+          </section>
+          {current && kind && (
+            <>
+              {kind.type === "colour" && <ColourSettings kind={kind} bpm={bpm} picked={boxes} onPick={setPicked} onChange={(next, gesture) => change(current.id, { kind: next }, gesture)} />}
+              {kind.type === "curve" && <CurveSettings key={current.id} effect={current} kind={kind} name={nameOf(current)} lights={patched(current).length} bpm={bpm} functions={functions} onChange={(part, gesture) => change(current.id, { kind: { ...kind, ...part } }, gesture)} />}
+              {kind.type === "position" && <PathSettings effect={current} kind={kind} name={nameOf(current)} lights={patched(current).length} onChange={(part, gesture) => change(current.id, { kind: { ...kind, ...part } }, gesture)} />}
+              <PatternPicker effect={current} lights={patched(current).length} bpm={bpm} name={nameOf(current)} alone={tracks.length > 1 ? own : null} onAlone={onAlone} onChange={onPattern} />
+              <MoreSettings effect={current} lights={patched(current)} bpm={bpm} onChange={(part, gesture) => change(current.id, part, gesture)} />
+            </>
+          )}
+        </>
       )}
-      {open ? <Editor key={open.id} effect={open} project={project} step={step} /> : <Gallery look={look} step={step} />}
     </div>
   );
 }

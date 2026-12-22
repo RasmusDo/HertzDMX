@@ -1244,3 +1244,47 @@ fn an_effect_travels_over_the_stage_by_its_pattern() {
     stage.effect(effect);
     assert_eq!(stage.dmx(), [255, 0, 255, 0]);
 }
+
+#[test]
+fn an_effect_can_replace_what_moves_the_same_functions() {
+    let mut stage = Stage::new(&["moving-head-rgbw", "moving-head-rgbw", "moving-head-rgbw"]);
+    let dimmer = dimmer_curve(ramp(), beats(4.0));
+    let colour = json!({ "type": "colour", "colours": [[1, 0, 0]], "delay": beats(1.0), "fade": beats(0.0) });
+    stage.effect(json!({ "fixtures": [1, 2, 3], "kind": dimmer.clone() }));
+    stage.effect(json!({ "fixtures": [1, 2, 3], "kind": colour }));
+    let replace = |stage: &mut Stage, id: u32, fixtures: Value| {
+        let effect = json!({ "id": id, "fixtures": fixtures, "kind": dimmer.clone() });
+        stage.send(json!({ "type": "saveEffect", "effect": effect, "replace": true }));
+    };
+    let lights = |stage: &Stage| -> Vec<_> {
+        let effects = stage.show.snapshot().programmer_effects.clone();
+        effects.iter().map(|e| (e.id, e.fixtures.clone())).collect()
+    };
+    replace(&mut stage, 0, json!([2]));
+    assert_eq!(
+        lights(&stage),
+        [(1, vec![1, 3]), (2, vec![1, 2, 3]), (3, vec![2])]
+    );
+    replace(&mut stage, 1, json!([1, 2, 3]));
+    assert_eq!(lights(&stage), [(1, vec![1, 2, 3]), (2, vec![1, 2, 3])]);
+}
+
+#[test]
+fn a_changed_scene_takes_its_lights_back_without_a_jump() {
+    let mut stage = Stage::new(&["moving-head-rgbw"]);
+    scene_of(&mut stage, &[(1, json!({ "dimmer": 1.0 }))]);
+    stage.send(json!({ "type": "loadStep", "scene": 1, "step": 1 }));
+    stage.effect(json!({ "fixtures": [1], "kind": dimmer_curve(ramp(), beats(8.0)) }));
+    stage.wait(900);
+    let before = stage.dmx::<9>();
+    stage
+        .send(json!({ "type": "storeStep", "scene": 1, "step": 1, "merge": false, "start": true }));
+    assert_eq!(stage.dmx::<9>(), before);
+    let show = stage.show.snapshot();
+    assert!(show.programmer_effects.is_empty() && show.programmer.is_empty());
+    assert_eq!(show.project.scenes[0].steps[0].look.effects.len(), 1);
+    stage.send(json!({ "type": "undo" }));
+    let show = stage.show.snapshot();
+    assert_eq!(show.programmer_effects.len(), 1);
+    assert!(show.project.scenes[0].steps[0].look.effects.is_empty());
+}

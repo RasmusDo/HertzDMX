@@ -8,11 +8,12 @@ const ORDER: Category[] = ["Dimmer", "Color", "Position", "Beam", "Other"];
 const attributesOf = ({ kind }: Effect): Attribute[] =>
   kind.type === "colour" ? ["red"] : kind.type === "position" ? ["pan"] : kind.curves.map((c) => c.attribute);
 
-/** Which lights the looks control, and what of them. Presets count with what they hold. */
-export function contentsOf(project: Project, looks: Look[]): { lights: number[]; categories: Category[] } {
+/** Which lights the looks control, and what of them. Presets count with what they hold. `only` leaves out all other functions. */
+export function contentsOf(project: Project, looks: Look[], only?: Category[]): { lights: number[]; categories: Category[] } {
   const lights = new Set<number>();
   const categories = new Set<Category>();
-  const add = (ids: number[], attributes: Attribute[]) => {
+  const add = (ids: number[], every: Attribute[]) => {
+    const attributes = only ? every.filter((a) => only.includes(categoryOf(a))) : every;
     if (!attributes.length) return;
     ids.forEach((id) => lights.add(id));
     attributes.forEach((a) => categories.add(categoryOf(a)));

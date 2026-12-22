@@ -134,14 +134,25 @@ export type Wait = Time | { unit: "user" };
 export interface Effect {
   /** 0 creates a new effect. */
   id: number;
-  /** In the order the effect travels. */
   fixtures: number[];
   groups: number[];
-  /** Degrees. A spread of 360 divides one cycle over the fixtures. */
+  /** Degrees. A spread of 360 divides one cycle over the steps of the pattern. */
   phase: { start: number; spread: number };
+  pattern: Pattern;
   beatMaster: number | null;
   speedMaster: number | null;
   kind: EffectKind;
+}
+
+/** The way over the stage as it is seen from above, with the front at the bottom. `picked` is the order of the lights in the effect. */
+export type Direction = "picked" | "together" | "right" | "left" | "front" | "back" | "out" | "in" | "diagonal" | "around" | "random";
+export interface Pattern {
+  direction: Direction;
+  mirror: boolean;
+  /** How many neighbouring steps become one. */
+  together: number;
+  /** Starts over after this many steps. 0 goes through all lights once. */
+  repeat: number;
 }
 
 /** Colors to use in effects. An effect copies them. */
@@ -643,13 +654,14 @@ export type Command =
   | { type: "recordPreset"; preset: Preset; fixtures?: number[]; attributes?: Attribute[] }
   | { type: "deletePreset"; preset: number }
   | { type: "setPresetFade"; fade: Time }
-  | { type: "createScene"; name: string }
+  /** `attributes` leaves everything else in the programmer. `start` hands the lights over to the scene. */
+  | { type: "createScene"; name: string; folder?: string; attributes?: Attribute[]; start?: boolean }
   | { type: "deleteScene"; scene: number }
   /** Scenes that are left out keep their folder and follow after the others. */
   | { type: "arrangeScenes"; scenes: { scene: number; folder: string }[] }
   | { type: "setSceneSettings"; scene: number; settings: SceneSettings }
   | { type: "addStep"; scene: number; after?: number; timing?: StepTiming }
-  | { type: "storeStep"; scene: number; step: number; merge: boolean }
+  | { type: "storeStep"; scene: number; step: number; merge: boolean; start?: boolean }
   | { type: "setStepTiming"; scene: number; step: number; timing: StepTiming }
   | { type: "moveStep"; scene: number; step: number; to: number }
   | { type: "duplicateStep"; scene: number; step: number }
@@ -657,7 +669,7 @@ export type Command =
   | { type: "loadStep"; scene: number; step: number }
   | { type: "usePreset"; preset: number; fixtures?: number[] }
   | { type: "releasePreset"; preset: number }
-  | { type: "saveEffect"; effect: Effect; /** Without one, the effect goes to the programmer. */ step?: StepPlace; gesture?: number }
+  | { type: "saveEffect"; effect: Effect; /** Takes its lights out of the other effects that move the same functions. */ replace?: boolean; /** Without one, the effect goes to the programmer. */ step?: StepPlace; gesture?: number }
   | { type: "deleteEffect"; effect: number; step?: StepPlace }
   | { type: "releaseProgrammer"; fixtures?: number[]; fade?: Time }
   // Timelines. Numbers inside a timeline belong to that timeline only.
@@ -672,7 +684,8 @@ export type Command =
   | { type: "splitClips"; timeline: number; clips: number[]; atMs: number }
   | { type: "deleteClips"; timeline: number; clips: number[] }
   // Live control, which undo leaves alone.
-  | { type: "go"; scene: number; step?: number }
+  /** `onTop` leaves the programmer and the other scenes as they are, for a button that is held. */
+  | { type: "go"; scene: number; step?: number; onTop?: boolean }
   | { type: "next" | "pause" | "stop"; scene: number }
   | { type: "setNextStep"; scene: number; step: number }
   | { type: "stopAll" }
