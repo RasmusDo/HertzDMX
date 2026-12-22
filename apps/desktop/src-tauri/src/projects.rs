@@ -2,8 +2,8 @@
 
 use hertz_control::Controls;
 use hertz_engine::{Engine, Snapshot};
-use hertz_model::Project;
-use hertz_project::{Backup, Backups, MediaStore, Opened, ProjectError};
+use hertz_model::{Look, Project};
+use hertz_project::{Backup, Backups, MediaStore, ProjectError, Restored};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -27,7 +27,7 @@ struct Files {
     /// Unsaved work of an earlier run, until the user has decided about it.
     recovered: Option<Backup>,
     /// What the recovery copy holds.
-    protected: Option<Project>,
+    protected: Option<(Project, Look)>,
     last_kept: Instant,
     /// The user chose to close Hertz without saving.
     discarded: bool,
@@ -108,23 +108,28 @@ impl Projects {
     /// changes until the user saves. Returns the names of audio files that are missing.
     fn restore(&self, id: &str) -> Result<Vec<String>, String> {
         let mut files = self.files();
-        let (backup, mut opened) = files.backups.load(id).map_err(text)?;
+        let mut restored = files.backups.load(id).map_err(text)?;
         // If the project file is gone or cannot be read, saving asks for a new place.
-        let saved = backup.path.and_then(|path| {
+        let saved = restored.path.take().and_then(|path| {
             let saved = hertz_project::load(&path, files.backups.media()).ok()?;
             Some((path, saved.project))
         });
-        if !opened.missing.is_empty() && saved.is_some() {
+        if !restored.missing.is_empty() && saved.is_some() {
             // Opening the project file may have brought the audio back.
-            opened = files.backups.load(id).map_err(text)?.1;
+            restored = files.backups.load(id).map_err(text)?;
         }
-        let Opened { project, missing } = opened;
+        let Restored {
+            project,
+            programmer,
+            missing,
+            ..
+        } = restored;
         files.leave(&self.engine.snapshot()?);
         files.recovered = None;
         let (path, saved) = saved.unzip();
         files.path = path;
-        self.engine.load(project)?;
-        self.engine.mark_saved(saved.unwrap_or_default())?;
+        self.engine
+            .restore(project, programmer, saved.unwrap_or_default())?;
         // Safe again before the next crash.
         let _ = files.protect(&self.engine.snapshot()?);
         Ok(missing)
@@ -141,7 +146,7 @@ impl Projects {
         if let Ok(show) = self.engine.snapshot() {
             if show.unsaved && !files.discarded {
                 // Closed without a question, as when the computer shuts down. The next start offers
-                // the changes.
+                // the changes. Values in the programmer alone are not worth asking about.
                 let _ = files.protect(&show);
             } else {
                 files.leave(&show);
@@ -153,20 +158,22 @@ impl Projects {
 
 impl Files {
     fn protect(&mut self, show: &Snapshot) -> Result<(), ProjectError> {
-        if !show.unsaved {
+        let programmer = programmer(show);
+        if !show.unsaved && programmer.is_empty() {
             self.settle();
             return Ok(());
         }
-        if self.protected.as_ref() == Some(&show.project) {
+        let work = (show.project.clone(), programmer);
+        if self.protected.as_ref() == Some(&work) {
             return Ok(());
         }
         let path = self.path.as_deref();
-        self.backups.protect(&show.project, path)?;
-        if self.last_kept.elapsed() >= KEEP_EVERY {
+        self.backups.protect(&work.0, &work.1, path)?;
+        if show.unsaved && self.last_kept.elapsed() >= KEEP_EVERY {
             self.backups.keep(&show.project, path)?;
             self.last_kept = Instant::now();
         }
-        self.protected = Some(show.project.clone());
+        self.protected = Some(work);
         Ok(())
     }
 
@@ -184,6 +191,15 @@ impl Files {
         let _ = self.backups.settle();
         self.protected = None;
         self.last_kept = Instant::now();
+    }
+}
+
+/// Values set by hand that no scene or preset holds yet.
+fn programmer(show: &Snapshot) -> Look {
+    Look {
+        values: show.programmer.clone(),
+        presets: show.programmer_presets.clone(),
+        effects: show.programmer_effects.clone(),
     }
 }
 
@@ -338,6 +354,35 @@ mod tests {
         assert!(fourth.status().recovered.is_none());
         fourth.open(path).unwrap();
         assert_eq!(groups(&fourth), ["saved", "unsaved"]);
+    }
+
+    #[test]
+    fn work_that_was_not_stored_comes_back_after_a_crash_but_not_after_closing() {
+        let folder = tempdir().unwrap();
+        let first = run(&folder);
+        let kind = hertz_model::effect_templates()[0].kind.clone();
+        let effect = serde_json::from_value(serde_json::json!({ "kind": kind })).unwrap();
+        let command = Command::SaveEffect {
+            effect,
+            gesture: None,
+        };
+        first.engine.apply(command).unwrap();
+        first.save(folder.path().join("Club.hertz")).unwrap();
+        first.back_up().unwrap();
+        let before = first.engine.snapshot().unwrap();
+        assert!(!before.unsaved && !programmer(&before).is_empty());
+        drop(first);
+
+        let second = run(&folder);
+        let recovered = second.status().recovered.unwrap();
+        second.restore(&recovered.id).unwrap();
+        let after = second.engine.snapshot().unwrap();
+        assert_eq!(programmer(&after), programmer(&before));
+        assert!(!after.unsaved);
+        second.back_up().unwrap();
+        second.finish();
+        drop(second);
+        assert!(run(&folder).status().recovered.is_none());
     }
 
     #[test]

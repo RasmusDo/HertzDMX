@@ -5,7 +5,7 @@ mod backups;
 mod media;
 mod upgrade;
 
-pub use backups::{Backup, Backups};
+pub use backups::{Backup, Backups, Restored};
 pub use media::MediaStore;
 
 use hertz_model::{ModelError, Project};
