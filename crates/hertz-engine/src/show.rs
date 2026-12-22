@@ -1,5 +1,5 @@
 use hertz_model::{
-    Attribute, Fixture, FixtureId, FixtureProfile, Project, Universe, Values, MAX_UNIVERSE,
+    Attribute, Fixture, FixtureId, FixtureProfile, Mode, Project, Universe, Values, MAX_UNIVERSE,
     UNIVERSE_SIZE,
 };
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ const STAGE_COLUMNS: u32 = 12;
 )]
 pub enum Command {
     Patch {
-        profile: FixtureProfile,
+        profile: Box<FixtureProfile>,
         mode: usize,
         name: String,
         count: u16,
@@ -210,94 +210,42 @@ impl Show {
             };
             let programmed = self.state.programmer.get(&fixture.id);
             let highlighted = self.highlight.contains(&fixture.id);
-            let has_dimmer = mode.has(Attribute::Dimmer);
-
-            let mut values = Values::new();
-            for channel in mode.channels.iter().filter(|c| !c.fine) {
-                let attribute = channel.attribute;
-                let mut value = programmed
-                    .and_then(|v| v.get(&attribute))
-                    .copied()
-                    .unwrap_or(channel.default);
-                if highlighted {
-                    value = match attribute {
-                        Attribute::Dimmer
-                        | Attribute::Red
-                        | Attribute::Green
-                        | Attribute::Blue
-                        | Attribute::White => 1.0,
-                        Attribute::Amber | Attribute::Uv | Attribute::Strobe => 0.0,
-                        Attribute::Pan | Attribute::Tilt => value,
-                    };
+            let mut values = mode.defaults();
+            for (attribute, value) in programmed.into_iter().flatten() {
+                if let Some(current) = values.get_mut(attribute) {
+                    *current = *value;
                 }
-                values.insert(attribute, value);
+            }
+            if highlighted {
+                mode.highlight(&mut values);
             }
             rendered
                 .fixtures
-                .push(live(fixture.id, &values, has_dimmer, master));
-
-            // A fixture without a dimmer is dimmed through its colours instead.
-            for (attribute, value) in &mut values {
-                if *attribute == Attribute::Dimmer || (!has_dimmer && attribute.is_colour()) {
-                    *value *= master;
-                }
-            }
+                .push(live(fixture.id, mode, &values, master));
+            mode.apply_master(&mut values, master);
 
             let universe = rendered
                 .universes
                 .entry(fixture.universe)
                 .or_insert([0; UNIVERSE_SIZE as usize]);
-            for (offset, channel) in mode.channels.iter().enumerate() {
-                let value = values.get(&channel.attribute).copied().unwrap_or(0.0);
-                universe[usize::from(fixture.address) - 1 + offset] =
-                    to_byte(value, channel.fine, mode.has_fine(channel.attribute));
+            let start = usize::from(fixture.address) - 1;
+            for (slot, byte) in universe[start..].iter_mut().zip(mode.encode(&values)) {
+                *slot = byte;
             }
         }
         rendered
     }
 }
 
-fn to_byte(value: f32, fine: bool, sixteen_bit: bool) -> u8 {
-    if !sixteen_bit {
-        return (value * 255.0).round() as u8;
-    }
-    let [high, low] = ((value * 65535.0).round() as u16).to_be_bytes();
-    if fine {
-        low
-    } else {
-        high
-    }
-}
-
-fn live(id: FixtureId, values: &Values, has_dimmer: bool, master: f32) -> LiveFixture {
-    let get = |a| values.get(&a).copied().unwrap_or(0.0);
-    let has_colour = values.keys().any(|a| a.is_colour());
-    let colour = if has_colour {
-        let (white, amber, uv) = (
-            get(Attribute::White),
-            get(Attribute::Amber),
-            get(Attribute::Uv),
-        );
-        [
-            get(Attribute::Red) + white + amber + uv * 0.4,
-            get(Attribute::Green) + white + amber * 0.6,
-            get(Attribute::Blue) + white + uv,
-        ]
-        .map(|c| c.min(1.0))
-    } else {
-        [1.0; 3]
-    };
-    let dimmer = if has_dimmer {
-        get(Attribute::Dimmer)
-    } else {
-        1.0
-    };
+fn live(id: FixtureId, mode: &Mode, values: &Values, master: f32) -> LiveFixture {
+    let get = |a| values.get(&a).copied();
+    let light = get(Attribute::Dimmer).unwrap_or(1.0) * get(Attribute::Shutter).unwrap_or(1.0);
     LiveFixture {
         id,
-        colour,
-        intensity: dimmer * master,
-        pan: values.get(&Attribute::Pan).copied(),
-        tilt: values.get(&Attribute::Tilt).copied(),
+        colour: mode.colour(values),
+        intensity: light * master,
+        pan: get(Attribute::Pan),
+        tilt: get(Attribute::Tilt),
     }
 }
 
@@ -311,7 +259,7 @@ impl State {
                 count,
                 universe,
                 address,
-            } => self.patch(profile, mode, name.trim(), count, universe, address)?,
+            } => self.patch(*profile, mode, name.trim(), count, universe, address)?,
             Command::Unpatch { fixtures } => {
                 self.project.fixtures.retain(|f| !fixtures.contains(&f.id));
                 self.programmer.retain(|id, _| !fixtures.contains(id));
@@ -454,7 +402,7 @@ mod tests {
             .find(|p| p.id == id)
             .unwrap();
         show.apply(Command::Patch {
-            profile,
+            profile: Box::new(profile),
             mode: 0,
             name: "Par".into(),
             count,

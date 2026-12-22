@@ -41,7 +41,7 @@ export function Properties() {
             <thead><tr><th>Address</th><th>Function</th></tr></thead>
             <tbody>
               {profile.modes[only.mode]?.channels.map((channel, i) => (
-                <tr key={i}><td>{only.address + i}</td><td className="attribute">{channel.attribute}{channel.fine && " fine"}</td></tr>
+                <tr key={i}><td>{only.address + i}</td><td className="attribute">{channel.attribute}{channel.fine > 0 && " fine"}</td></tr>
               ))}
             </tbody>
           </table>
