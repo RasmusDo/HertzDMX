@@ -1,8 +1,9 @@
 import { type CSSProperties, useEffect, useRef } from "react";
+import { MappedTo, openMapMenu } from "./MapControl";
 import { swatch } from "./Presets";
 import { StageView } from "./StageView";
 import { newGesture, send, useApp } from "./store";
-import { Fader } from "./TouchFader";
+import { Fader, isMainButton } from "./TouchFader";
 import { isFader, nameOf, perform, reasonOff, valueOf } from "./touchActions";
 import { TouchStarts } from "./TouchPieces";
 import { startItems } from "./touchStarts";
@@ -27,8 +28,14 @@ export function TouchContent({ item }: { item: TouchItem }) {
   const tint = hue === null ? undefined : ({ "--hue": hue }) as CSSProperties;
   if (content.type === "text") return <p className="touch-text" style={tint}>{label || "Text"}</p>;
   const name = label || nameOf(content.action, project);
-  return isFader(content.action) ? <Level action={content.action} name={name} tint={tint} tall={item.height > 2} />
-    : <Press action={content.action} hold={content.button === "hold"} name={name} tint={tint} />;
+  const { action, button } = content;
+  // Around the button, because a button that is off gets no clicks at all.
+  return (
+    <div className="touch-control" onContextMenu={(e) => openMapMenu(e, { action, button, name })}>
+      {isFader(action) ? <Level action={action} name={name} tint={tint} tall={item.height > 2} /> : <Press action={action} hold={button === "hold"} name={name} tint={tint} />}
+      <MappedTo action={action} />
+    </div>
+  );
 }
 
 function Level({ action, name, tint, tall }: { action: Action; name: string; tint?: CSSProperties; tall: boolean }) {
@@ -77,7 +84,7 @@ function Press({ action, hold, name, tint }: { action: Action; hold: boolean; na
   return (
     <button className={className} style={{ ...tint, ...(color && { "--swatch": color }) } as CSSProperties} disabled={value === null || following} aria-pressed={on}
       title={value === null ? reasonOff(action) : following ? "The tempo follows the DJ" : undefined}
-      onPointerDown={early ? (e) => { if (hold) { e.currentTarget.setPointerCapture(e.pointerId); press(); } else perform(action, 1, 0); } : undefined}
+      onPointerDown={early ? (e) => { if (!isMainButton(e)) return; if (hold) { e.currentTarget.setPointerCapture(e.pointerId); press(); } else perform(action, 1, 0); } : undefined}
       onLostPointerCapture={hold ? letGo : undefined} onBlur={hold ? letGo : undefined}
       onKeyDown={early ? (e) => { if (isKey(e.key) && !e.repeat) { if (hold) press(); else perform(action, 1, 0); } } : undefined}
       onKeyUp={hold ? (e) => { if (isKey(e.key)) letGo(); } : undefined}

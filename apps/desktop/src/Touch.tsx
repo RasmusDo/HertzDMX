@@ -1,15 +1,16 @@
 import { Eraser, Moon, OctagonX, Pencil, Plus, Timer, Waves } from "lucide-react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { create } from "zustand";
 import { LaserSwitch } from "./LaserSwitch";
+import { MappedTo, openMapMenu } from "./MapControl";
 import { applyPreset, swatch } from "./Presets";
 import { SceneBoard } from "./SceneBoard";
 import { StageView } from "./StageView";
 import { fadeOutProgrammer, isProgrammerEmpty, send, useApp } from "./store";
-import { Fader } from "./TouchFader";
+import { Fader, isMainButton } from "./TouchFader";
 import { TouchPageEditor } from "./TouchPageEditor";
 import { TouchPageView } from "./TouchPageView";
-import type { Command, Preset, Snapshot } from "./types";
+import type { Action, Command, Preset, Snapshot } from "./types";
 
 /** The page that is open, which stays open while another tab is shown. null is the overview. */
 const useOpen = create<{ page: number | null; editing: boolean }>(() => ({ page: null, editing: false }));
@@ -54,6 +55,11 @@ function Overview({ show, editing }: { show: Snapshot; editing: boolean }) {
   );
 }
 
+/** A right-click maps what is inside to a key or MIDI. */
+function Mappable({ name, action, children }: { name: string; action: Action; children: ReactNode }) {
+  return <div className="touch-control" onContextMenu={(e) => openMapMenu(e, { name, action })}>{children}<MappedTo action={action} /></div>;
+}
+
 function Pads({ show }: { show: Snapshot }) {
   const none = useApp((s) => !s.selection.length);
   const presets = [...show.project.presets].sort((a, b) => a.page - b.page || a.slot - b.slot);
@@ -74,8 +80,8 @@ function Pads({ show }: { show: Snapshot }) {
         {presets.map((preset) => {
           const color = swatch(preset);
           return (
-            <button key={preset.id} disabled={needsLights(preset)} aria-pressed={show.programmerPresets.some((u) => u.preset === preset.id)}
-              style={color ? { "--swatch": color } as CSSProperties : undefined} onClick={() => applyPreset(preset)}>{preset.name}</button>
+            <Mappable key={preset.id} name={preset.name} action={{ type: "preset", preset: preset.id, fixtures: [], groups: [] }}><button disabled={needsLights(preset)} aria-pressed={show.programmerPresets.some((u) => u.preset === preset.id)}
+              style={color ? { "--swatch": color } as CSSProperties : undefined} onClick={() => applyPreset(preset)}>{preset.name}</button></Mappable>
           );
         })}
       </div>
@@ -98,20 +104,20 @@ function Faders({ show }: { show: Snapshot }) {
   return (
     <aside className="touch-faders" aria-label="Masters">
       <div className="faders">
-        <Fader label="Grand" value={show.grandMaster} flash={flash()} onChange={(value) => send({ type: "setGrandMaster", value })} />
+        <Mappable name="Grand" action={{ type: "grandMaster" }}><Fader label="Grand" value={show.grandMaster} flash={flash()} onChange={(value) => send({ type: "setGrandMaster", value })} /></Mappable>
         {groups.map((m) => (
-          <Fader key={m.id} label={m.name} value={show.groupMasters[m.id] ?? 1} flash={flash(m.id)} onChange={(value) => send({ type: "setGroupMaster", master: m.id, value })} />
+          <Mappable key={m.id} name={m.name} action={{ type: "groupMaster", master: m.id }}><Fader label={m.name} value={show.groupMasters[m.id] ?? 1} flash={flash(m.id)} onChange={(value) => send({ type: "setGroupMaster", master: m.id, value })} /></Mappable>
         ))}
         {[{ id: 0, name: "Speed" }, ...speeds].map((m) => (
-          <Fader key={`speed ${m.id}`} label={m.name} speed value={show.speeds[m.id] ?? 1} onChange={(value) => send({ type: "setSpeed", master: m.id, value })} />
+          <Mappable key={`speed ${m.id}`} name={m.name} action={{ type: "speed", master: m.id }}><Fader label={m.name} speed value={show.speeds[m.id] ?? 1} onChange={(value) => send({ type: "setSpeed", master: m.id, value })} /></Mappable>
         ))}
       </div>
       <div className="touch-keys">
-        <button className={lit ? "lit" : ""} disabled={following} title={following ? "The tempo follows the DJ" : undefined} onPointerDown={() => send({ type: "tapTempo" })}
-          onKeyDown={(e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) send({ type: "tapTempo" }); }}><Timer size={18} />{following ? "DJ" : "Tap"} {bpm}</button>
+        <Mappable name="Tap" action={{ type: "tapTempo", master: 0 }}><button className={lit ? "lit" : ""} disabled={following} title={following ? "The tempo follows the DJ" : undefined} onPointerDown={(e) => { if (isMainButton(e)) send({ type: "tapTempo" }); }}
+          onKeyDown={(e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) send({ type: "tapTempo" }); }}><Timer size={18} />{following ? "DJ" : "Tap"} {bpm}</button></Mappable>
         <LaserSwitch className="" size={18} />
-        <button className="stop" aria-pressed={show.blackout} onClick={() => send({ type: "setBlackout", on: !show.blackout })}><Moon size={18} />Blackout</button>
-        <button onClick={() => send({ type: "stopAll" })}><OctagonX size={18} />Stop all</button>
+        <Mappable name="Blackout" action={{ type: "blackout" }}><button className="stop" aria-pressed={show.blackout} onClick={() => send({ type: "setBlackout", on: !show.blackout })}><Moon size={18} />Blackout</button></Mappable>
+        <Mappable name="Stop all" action={{ type: "stopAll" }}><button onClick={() => send({ type: "stopAll" })}><OctagonX size={18} />Stop all</button></Mappable>
       </div>
     </aside>
   );

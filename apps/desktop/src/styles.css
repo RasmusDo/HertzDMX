@@ -447,16 +447,17 @@ label.bar { display: flex; }
 .touch-fader button { height: 48px; padding: 0; }
 .touch-fader button[aria-pressed="true"] { background: var(--text); color: var(--on-accent); }
 .touch-keys { display: flex; flex-wrap: wrap; gap: 8px; }
-.touch-keys button { flex: 1 0 96px; height: 60px; display: grid; place-items: center; align-content: center; gap: 2px; padding: 0 8px; }
+.touch-keys > * { flex: 1 0 96px; }
+.touch-keys button { width: 100%; height: 60px; display: grid; place-items: center; align-content: center; gap: 2px; padding: 0 8px; }
 /* With a laser there are four. */
-.touch-keys:has(:nth-child(4)) button { flex-basis: 40%; }
+.touch-keys:has(> :nth-child(4)) > * { flex-basis: 40%; }
 .touch-keys .lit { background: var(--accent); color: var(--on-accent); }
 .touch-keys .stop[aria-pressed="true"] { background: var(--bad); color: var(--on-accent); }
 .touch-presets { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
 .touch-presets h3 { font-size: 13px; }
 .touch-presets .bar button { height: 38px; display: flex; align-items: center; gap: 6px; }
 .pads { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); grid-auto-rows: 62px; gap: 6px; }
-.pads button { overflow: hidden; text-overflow: ellipsis; border-bottom: 7px solid var(--swatch, var(--edge)); }
+.pads button { width: 100%; height: 100%; overflow: hidden; text-overflow: ellipsis; border-bottom: 7px solid var(--swatch, var(--edge)); }
 .pads [aria-pressed="true"] { background: var(--selected); border-color: var(--accent); border-bottom-color: var(--swatch, var(--accent)); }
 
 /* Keeps Blackout and Stop all inside the smallest window. */
@@ -585,3 +586,27 @@ label.bar { display: flex; }
   .decks .names { flex-basis: 200px; }
 }
 .decks { container-type: inline-size; }
+
+.touch-control { position: relative; min-width: 0; }
+.touch-item .touch-control > :first-child { height: 100%; }
+.faders > .touch-control { flex: none; display: flex; }
+/* So that a right-click on a button that is off still reaches what is around it. */
+.touch-control :disabled { pointer-events: none; }
+kbd.mapped { position: absolute; z-index: 1; top: 4px; right: 4px; max-width: calc(100% - 8px); padding: 1px 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: inherit; font-size: 11px; font-weight: 600; color: var(--text); background: rgb(0 0 0 / 0.55); border: 1px solid var(--edge); border-radius: 4px; pointer-events: none; }
+/* Below the name, at the top of the track. */
+.touch-control:has(.touch-fader) .mapped { top: 36px; right: 50%; translate: 50% 0; }
+.play:has(.mapped) strong { padding-right: 34px; }
+
+.map-control::backdrop { background: rgb(0 0 0 / 0.35); }
+.map-control { width: 500px; outline: none; }
+.map-control > div { display: grid; gap: 14px; }
+.map-control footer { align-items: center; }
+.map-control select { width: auto; }
+.listening { display: grid; gap: 6px; justify-items: center; padding: 26px 16px; text-align: center; border: 2px dashed var(--edge); border-radius: 8px; }
+.listening strong { font-size: 15px; }
+.listening.waiting { border-color: var(--accent); }
+.listening .bar { margin-top: 8px; }
+@media (prefers-reduced-motion: no-preference) {
+  .listening.waiting { animation: listening 1.4s ease-in-out infinite alternate; }
+}
+@keyframes listening { to { background: color-mix(in srgb, var(--accent) 18%, transparent); } }

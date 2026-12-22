@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { mayPress } from "./keys";
-import { actionFrom, actionValue, addLayer, addMapping, changeMapping, describe, removeLayer, words } from "./mappings";
-import type { Control } from "./types";
+import { actionFrom, actionValue, addLayer, addMapping, brief, changeMapping, clashes, controlsFor, describe, removeLayer, words } from "./mappings";
+import type { Action, Control, ControlMap } from "./types";
 
 const fader: Control = { type: "midi", device: "Pad", address: { type: "cc", channel: 1, controller: 7 }, kind: { type: "fader" } };
 
@@ -41,4 +41,34 @@ test("every action survives the trip through the action list", () => {
   }
   expect(actionFrom("scene 3", [], "dimmer")).toEqual({ type: "scene", scene: 3 });
   expect(actionFrom("tapTempo 0", [], "dimmer")).toEqual({ type: "tapTempo", master: 0 });
+});
+
+test("a button on the screen finds its own keys and MIDI controls", () => {
+  const strobe: Action = { type: "scene", scene: 1 }, q: Control = { type: "key", code: "KeyQ" };
+  const map = addMapping(addMapping({ layers: [], mappings: [] }, q, strobe, "hold"), fader, { type: "level", fixtures: [1], groups: [], attribute: "dimmer" });
+  expect(controlsFor(map, strobe)).toMatchObject([{ id: 1, control: q, button: "hold" }]);
+  // The engine writes the parts in another order.
+  expect(controlsFor(map, { attribute: "dimmer", groups: [], fixtures: [1], type: "level" })).toHaveLength(1);
+  expect(controlsFor(map, { type: "pauseScene", scene: 1 })).toEqual([]);
+});
+
+test("a preset for the selected lights finds the mappings that name their lights", () => {
+  const preset = (fixtures: number[]): Action => ({ type: "preset", preset: 4, fixtures, groups: [] });
+  const map = addMapping({ layers: [], mappings: [] }, fader, preset([1, 2]));
+  expect(controlsFor(map, preset([]))).toHaveLength(1);
+  expect(controlsFor(map, preset([3]))).toEqual([]);
+});
+
+test("a control that already does something else is noticed", () => {
+  const strobe: Action = { type: "scene", scene: 1 }, button: Control = { ...fader, kind: { type: "button" } };
+  const map: ControlMap = addMapping({ layers: [{ id: 1, name: "Second" }], mappings: [] }, fader, { type: "blackout" });
+  // The same place on the controller counts, even if it was learned as another kind.
+  expect(clashes(map, button, strobe)).toHaveLength(1);
+  expect(clashes(map, button, { type: "blackout" })).toEqual([]);
+  expect(clashes(map, { type: "key", code: "KeyQ" }, strobe)).toEqual([]);
+  expect(clashes(changeMapping(map, 1, { layer: 1 }), button, strobe)).toEqual([]);
+});
+
+test("the corner of a button shows a short name", () => {
+  expect([brief(fader), brief({ type: "key", code: "KeyQ" }), brief({ type: "key", code: "ArrowUp" }), brief({ type: "key", code: "F5" })]).toEqual(["CC 7", "Q", "Arrow Up", "F5"]);
 });
