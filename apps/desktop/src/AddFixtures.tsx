@@ -1,35 +1,129 @@
-import { type FormEvent, useState } from "react";
-import { send, useApp } from "./store";
+import { invoke } from "@tauri-apps/api/core";
+import { ask, open } from "@tauri-apps/plugin-dialog";
+import { Trash2 } from "lucide-react";
+import { type FormEvent, useEffect, useState } from "react";
+import { ShareSearch } from "./ShareSearch";
+import { send, showError } from "./store";
+import type { FixtureProfile, FixtureSummary, Imported } from "./types";
+
+export const channels = (modes: FixtureSummary["modes"]) => {
+  const counts = [...new Set(modes.map((m) => m.channels))].sort((a, b) => a - b);
+  return `${counts.length > 3 ? `${counts[0]} to ${counts.at(-1)}` : counts.join(", ")} ch`;
+};
 
 export function AddFixtures() {
-  const library = useApp((s) => s.library);
-  const [profileId, setProfileId] = useState("");
+  const [source, setSource] = useState<"library" | "share">("library");
+  const [picked, setPicked] = useState<FixtureSummary | null>(null);
+  const pick = (fixture: FixtureSummary | null) => {
+    setPicked(fixture);
+    setSource("library");
+  };
+  return (
+    <div className="panel library">
+      <div className="bar">
+        <button aria-pressed={source === "library"} onClick={() => setSource("library")}>Library</button>
+        <button aria-pressed={source === "share"} onClick={() => setSource("share")}>GDTF Share</button>
+      </div>
+      {source === "share" ? <ShareSearch onDownloaded={pick} /> : <LibrarySearch picked={picked} onPick={pick} />}
+      {source === "library" && <PatchForm key={picked?.id} fixture={picked} />}
+    </div>
+  );
+}
+
+function LibrarySearch({ picked, onPick }: { picked: FixtureSummary | null; onPick: (fixture: FixtureSummary | null) => void }) {
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<FixtureSummary[] | null>(null);
+  const [message, setMessage] = useState("");
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    invoke<FixtureSummary[]>("library_search", { query }).then((result) => { if (current) setFound(result); }, showError);
+    return () => { current = false; };
+  }, [query, version]);
+
+  const importFiles = async () => {
+    const paths = await open({ multiple: true, filters: [{ name: "Fixtures", extensions: ["gdtf", "json", "zip"] }] });
+    if (!paths) return;
+    setMessage("Importing");
+    try {
+      const { added, errors } = await invoke<Imported>("library_import", { paths });
+      const more = errors.length > 3 ? ` and ${errors.length - 3} more problems` : "";
+      setMessage([`Imported ${added.length} ${added.length === 1 ? "fixture" : "fixtures"}.`, ...errors.slice(0, 3)].join(" ") + more);
+      if (added[0]) onPick(added[0]);
+      setVersion((v) => v + 1);
+    } catch (error) {
+      setMessage(String(error));
+    }
+  };
+
+  const remove = async (fixture: FixtureSummary) => {
+    const sure = await ask("Lights that are already in a project keep working.", {
+      title: `Remove ${fixture.name} from the library?`, kind: "warning", okLabel: "Remove", cancelLabel: "Keep",
+    });
+    if (!sure) return;
+    try {
+      await invoke("library_delete", { id: fixture.id });
+      if (picked?.id === fixture.id) onPick(null);
+      setVersion((v) => v + 1);
+    } catch (error) {
+      showError(error);
+    }
+  };
+
+  return (
+    <>
+      <div className="bar">
+        <input type="search" aria-label="Search fixtures" placeholder="Search name or manufacturer" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <button title="Adds .gdtf, Open Fixture Library .json or .zip files" onClick={() => void importFiles().catch(showError)}>Import</button>
+      </div>
+      {message && <p className="hint" role="status">{message}</p>}
+      <ul className="fixture-list">
+        {found?.map((f) => (
+          <li key={f.id} className={picked?.id === f.id ? "selected" : ""}>
+            <button aria-pressed={picked?.id === f.id} onClick={() => onPick(f)}>
+              <span>{f.name}</span>
+              <small>{f.manufacturer}, {channels(f.modes)}</small>
+            </button>
+            {f.own && <button aria-label={`Remove ${f.name}`} title="Remove from the library" onClick={() => void remove(f).catch(showError)}><Trash2 size={12} /></button>}
+          </li>
+        ))}
+        {found?.length === 0 && <li className="hint">No fixture matches. You can import a file or search GDTF Share.</li>}
+      </ul>
+    </>
+  );
+}
+
+function PatchForm({ fixture }: { fixture: FixtureSummary | null }) {
+  const [mode, setMode] = useState(0);
   const [name, setName] = useState("");
   const [count, setCount] = useState(1);
   const [universe, setUniverse] = useState(1);
   const [address, setAddress] = useState("");
-  const profile = library.find((p) => p.id === profileId) ?? library[0];
 
-  const add = (event: FormEvent) => {
+  const add = async (event: FormEvent) => {
     event.preventDefault();
-    if (!profile) return;
-    send({ type: "patch", profile, mode: 0, name, count, universe, address: address ? Number(address) : null });
-    setAddress("");
+    if (!fixture) return;
+    try {
+      const profile = await invoke<FixtureProfile>("library_profile", { id: fixture.id });
+      send({ type: "patch", profile, mode, name, count, universe, address: address ? Number(address) : null });
+      setAddress("");
+    } catch (error) {
+      showError(error);
+    }
   };
 
   return (
-    <form className="panel add" onSubmit={add}>
-      <label className="wide">
-        Fixture
-        <select value={profile?.id} onChange={(e) => setProfileId(e.target.value)}>
-          {library.map((p) => (
-            <option key={p.id} value={p.id}>{p.name} ({p.modes[0]?.channels.length} ch)</option>
-          ))}
+    <form className="add patch-form" onSubmit={(e) => void add(e)}>
+      <label className="half">
+        Mode
+        <select disabled={!fixture} value={mode} onChange={(e) => setMode(Number(e.target.value))}>
+          {fixture?.modes.map((m, i) => <option key={i} value={i}>{m.name} ({m.channels} ch)</option>) ?? <option value={0}>None chosen</option>}
         </select>
       </label>
-      <label className="wide">
+      <label className="half">
         Name
-        <input value={name} placeholder={profile?.name} onChange={(e) => setName(e.target.value)} />
+        <input value={name} placeholder={fixture?.name} onChange={(e) => setName(e.target.value)} />
       </label>
       <label>
         Amount
@@ -43,7 +137,7 @@ export function AddFixtures() {
         Address
         <input type="number" min={1} max={512} placeholder="Auto" title="Leave empty to use the next free address" value={address} onChange={(e) => setAddress(e.target.value)} />
       </label>
-      <button className="primary wide">Add to patch</button>
+      <button className="primary wide" disabled={!fixture}>Add to patch</button>
     </form>
   );
 }

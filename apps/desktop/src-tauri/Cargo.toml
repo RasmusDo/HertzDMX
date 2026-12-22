@@ -6,17 +6,22 @@ edition.workspace = true
 repository.workspace = true
 
 [build-dependencies]
-tauri-build = "2"
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
 hertz-model.workspace = true
 hertz-fixtures.workspace = true
 hertz-engine.workspace = true
+hertz-control.workspace = true
 hertz-output.workspace = true
 hertz-project.workspace = true
+serde.workspace = true
 serde_json.workspace = true
-tauri = "2"
+tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+
+[dev-dependencies]
+tempfile = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation = { version = "0.3", features = ["NSObject", "NSProcessInfo", "NSString"] }

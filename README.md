@@ -35,14 +35,24 @@ The first start takes a few minutes, because Rust builds everything once. `npm r
 
 "Sending to" in the status bar means that Hertz is sending. Art-Net does not confirm that the device received it.
 
+## Fixture libraries
+
+Hertz comes with the fixtures of the [Open Fixture Library](https://open-fixture-library.org), which many people
+made together under the MIT licence. It also reads GDTF files, and can search [GDTF Share](https://gdtf-share.com)
+for more. That needs a free GDTF Share account of your own. Hertz sends your password only to GDTF Share and does not
+save it.
+
+<img src="apps/desktop/src/assets/gdtf.svg" alt="GDTF" width="48"> Powered by GDTF
+
 ## How the code is arranged
 
 | Folder | What it does |
 | --- | --- |
 | `crates/hertz-model` | Shared types: fixtures, patch, presets, scenes, effects, project |
-| `crates/hertz-fixtures` | Fixture library |
+| `crates/hertz-fixtures` | Fixture library, imports and GDTF Share |
 | `crates/hertz-engine` | Owns the show, plays scenes and effects and renders DMX on its own thread |
 | `crates/hertz-output` | Art-Net |
+| `crates/hertz-control` | MIDI controllers and keyboard: learning, mappings, layers and controller lights |
 | `crates/hertz-project` | Saves and opens `.hertz` files |
 | `apps/desktop/src-tauri` | Desktop app that connects the engine and the interface |
 | `apps/desktop/src` | Interface in React |
