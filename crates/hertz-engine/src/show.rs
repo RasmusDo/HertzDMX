@@ -223,6 +223,9 @@ pub enum Command {
         after: Option<StepId>,
         #[serde(default)]
         timing: StepTiming,
+        /// Hands the lights over to the scene, at the new step.
+        #[serde(default)]
+        start: bool,
     },
     /// Stores the programmer in an existing step.
     StoreStep {
@@ -709,10 +712,19 @@ impl Show {
                 step,
                 on_top,
             } => self.go(scene, step, on_top)?,
-            Command::CreateScene { start: true, .. } | Command::StoreStep { start: true, .. } => {
+            Command::CreateScene { start: true, .. }
+            | Command::AddStep { start: true, .. }
+            | Command::StoreStep { start: true, .. } => {
                 let before = self.state.clone();
                 let (scene, step) = match command {
                     Command::StoreStep { scene, step, .. } => (scene, Some(step)),
+                    Command::AddStep { scene, .. } => (
+                        scene,
+                        before
+                            .project
+                            .scene(scene)
+                            .map(|s| next_id(s.steps.iter().map(|s| s.id))),
+                    ),
                     _ => (next_id(before.project.scenes.iter().map(|s| s.id)), None),
                 };
                 self.edit(command)?;
@@ -1399,6 +1411,7 @@ impl State {
                 scene,
                 after,
                 timing,
+                ..
             } => self.add_step(scene, after, timing)?,
             Command::StoreStep {
                 scene, step, merge, ..

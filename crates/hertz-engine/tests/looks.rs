@@ -1288,3 +1288,22 @@ fn a_changed_scene_takes_its_lights_back_without_a_jump() {
     assert_eq!(show.programmer_effects.len(), 1);
     assert!(show.project.scenes[0].steps[0].look.effects.is_empty());
 }
+
+#[test]
+fn a_new_step_can_take_over_the_lights_at_once() {
+    let mut stage = Stage::new(&["moving-head-rgbw"]);
+    scene_of(&mut stage, &[(1, json!({ "dimmer": 1.0 }))]);
+    stage.send(json!({ "type": "loadStep", "scene": 1, "step": 1 }));
+    stage.effect(json!({ "fixtures": [1], "kind": dimmer_curve(ramp(), beats(8.0)) }));
+    stage.wait(900);
+    let before = stage.dmx::<9>();
+    stage.send(json!({ "type": "addStep", "scene": 1, "start": true }));
+    assert_eq!(stage.dmx::<9>(), before);
+    let show = stage.show.snapshot();
+    assert!(show.programmer_effects.is_empty());
+    assert_eq!(show.project.scenes[0].steps.len(), 2);
+    stage.send(json!({ "type": "undo" }));
+    let show = stage.show.snapshot();
+    assert_eq!(show.programmer_effects.len(), 1);
+    assert_eq!(show.project.scenes[0].steps.len(), 1);
+}

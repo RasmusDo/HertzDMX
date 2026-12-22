@@ -74,7 +74,7 @@ function Press({ action, hold, name, tint }: { action: Action; hold: boolean; na
   useEffect(() => () => last.current(), []);
   const press = () => {
     down.current = true;
-    perform(action, 1, 0);
+    perform(action, 1, 0, true);
   };
   const isKey = (key: string) => key === "Enter" || key === " ";
   // Tapping counts from the moment the finger comes down.

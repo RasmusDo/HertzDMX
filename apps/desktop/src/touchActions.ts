@@ -60,8 +60,11 @@ export function valueOf(action: Action, now: Now): number | null {
   }
 }
 
-/** Sets a level, or switches something on with 1 and off with 0. Anything else simply happens. */
-export function perform(action: Action, value: number, gesture: number) {
+/**
+ * Sets a level, or switches something on with 1 and off with 0. Anything else simply happens. A scene that is on only
+ * while a button is held lies on top, so what was running comes back afterwards.
+ */
+export function perform(action: Action, value: number, gesture: number, held = false) {
   const now = useApp.getState();
   const on = value >= 0.5;
   switch (action.type) {
@@ -78,7 +81,7 @@ export function perform(action: Action, value: number, gesture: number) {
       if (preset?.kind.type === "selection") return on ? applyPreset(preset) : undefined;
       return send(on ? { type: "usePreset", preset: action.preset, fixtures: lightsOf(action, now) } : { type: "releasePreset", preset: action.preset });
     }
-    case "scene": return send({ type: on ? "go" : "stop", scene: action.scene });
+    case "scene": return send(on ? { type: "go", scene: action.scene, onTop: held } : { type: "stop", scene: action.scene });
     // Going again carries on where it was paused.
     case "pauseScene": return send({ type: on ? "pause" : "go", scene: action.scene });
     case "sceneLevel": return send({ type: "setSceneLevel", scene: action.scene, value });

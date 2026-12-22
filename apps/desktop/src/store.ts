@@ -6,7 +6,7 @@ import { create } from "zustand";
 import { createQueue } from "./queue";
 import type { Category } from "./attributes";
 import { contentsOf } from "./contents";
-import type { Attribute, Backup, ControlStatus, EffectTemplate, LiveFrame, Look, Planned, ShowUpdate, Snapshot, SoundStatus, StepPlace, SyncStatus } from "./types";
+import type { Attribute, Backup, ControlStatus, EffectTemplate, LiveFrame, Look, Planned, Scene, ShowUpdate, Snapshot, SoundStatus, StepPlace, SyncStatus } from "./types";
 
 interface AppState {
   show: Snapshot | null;
@@ -23,6 +23,8 @@ interface AppState {
   saved: { scene: number; changed: boolean } | null;
   /** The step that was taken into the programmer to change it. */
   changing: StepPlace | null;
+  /** The scene that gets the programmer as its next step. */
+  adding: number | null;
   /** The scene under the pointer. The stage shows its lights. */
   pointed: number | null;
   /** When each light of the open effect has its turn, for the stage. */
@@ -42,7 +44,7 @@ interface AppState {
 }
 
 export const useApp = create<AppState>(() => ({
-  show: null, live: null, templates: [], controls: null, selection: [], scene: null, saving: null, saved: null, changing: null, pointed: null, order: null, editing: null, timeline: null, sound: { device: null, error: null },
+  show: null, live: null, templates: [], controls: null, selection: [], scene: null, saving: null, saved: null, changing: null, adding: null, pointed: null, order: null, editing: null, timeline: null, sound: { device: null, error: null },
   dj: { state: "off", message: "", advice: null, following: null, decks: [] }, planned: [], path: null, recovered: null, error: null,
 }));
 
@@ -79,7 +81,7 @@ export function changeStep(place: StepPlace) {
   const look = show && stepAt(show, place)?.look;
   if (!look) return;
   // The Effects panel then shows what was loaded.
-  set({ editing: null, saved: null, saving: null, changing: place, selection: contentsOf(show.project, [look]).lights });
+  set({ editing: null, saved: null, saving: null, adding: null, changing: place, selection: contentsOf(show.project, [look]).lights });
   send({ type: "loadStep", ...place });
   // Otherwise the old look would show wherever something is taken out of it.
   if (live?.scenes.some((s) => s.scene === place.scene)) send({ type: "stop", scene: place.scene });
@@ -90,6 +92,17 @@ export function saveChanges() {
   if (!changing) return;
   send({ type: "storeStep", ...changing, merge: false, start: true });
   set({ changing: null, saved: { scene: changing.scene, changed: true } });
+}
+
+/** Takes the last step of a scene into the programmer, to make the next one from it. */
+export function startNextStep({ id, steps }: Scene) {
+  changeStep({ scene: id, step: steps.at(-1)!.id });
+  set({ changing: null, adding: id });
+}
+
+export function addNextStep(scene: number) {
+  send({ type: "addStep", scene, start: true });
+  set({ adding: null, saved: { scene, changed: true } });
 }
 
 /** Slowly lets go of the selected lights, or of everything when no light is selected. */
@@ -126,8 +139,9 @@ function receive(update: ShowUpdate) {
     // New work matters more than a message about the last scene.
     if (wasEmpty && !empty) saved = null;
     const changing = old.changing && stepAt(show, old.changing) && (wasEmpty || !empty) ? old.changing : null;
+    const adding = show.project.scenes.some((s) => s.id === old.adding) && (wasEmpty || !empty) ? old.adding : null;
     const editing = old.editing && stepAt(show, old.editing.place) ? old.editing : null;
-    return { show, scene, saved, saving: empty ? null : old.saving, changing, editing, timeline, selection: old.selection.filter((id) => ids.has(id)) };
+    return { show, scene, saved, saving: empty ? null : old.saving, changing, adding, editing, timeline, selection: old.selection.filter((id) => ids.has(id)) };
   });
 }
 

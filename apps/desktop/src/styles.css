@@ -458,7 +458,7 @@ label.bar { display: flex; }
 .scene-card.on small { color: var(--text); }
 .scene-card.on button:hover:not(:disabled, .wait), .scene-card.on .side { background-color: #28704a; }
 /* Not in the accent, which may look like the green of a running scene. */
-.scene-card.picked .side { background: var(--text); color: var(--on-accent); }
+.scene-card.picked .side { box-shadow: inset 0 0 0 1px var(--text); }
 .large .scene-card strong { font-size: 16px; }
 .large .scene-card small { font-size: 13px; }
 .large .scene-card .side { padding: 0 15px; }

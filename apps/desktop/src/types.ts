@@ -660,7 +660,7 @@ export type Command =
   /** Scenes that are left out keep their folder and follow after the others. */
   | { type: "arrangeScenes"; scenes: { scene: number; folder: string }[] }
   | { type: "setSceneSettings"; scene: number; settings: SceneSettings }
-  | { type: "addStep"; scene: number; after?: number; timing?: StepTiming }
+  | { type: "addStep"; scene: number; after?: number; timing?: StepTiming; start?: boolean }
   | { type: "storeStep"; scene: number; step: number; merge: boolean; start?: boolean }
   | { type: "setStepTiming"; scene: number; step: number; timing: StepTiming }
   | { type: "moveStep"; scene: number; step: number; to: number }

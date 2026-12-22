@@ -9,6 +9,9 @@ What works today:
 - Three tabs along the top: Setup for the patch, Control for scenes and effects, and Touch with large buttons and faders
   for running the show.
 - Touch pages of your own: start from a ready-made page, then drag scenes, faders and the stage view where you want them
+- Effects on one timeline in beats: select lights on the stage, paint colors on the beats, pick how it moves across the
+  lights, and save it as a scene
+- A pressed scene takes over the lights and functions it sets, and leaves the rest running
 - Scenes in folders, sorted by dragging
 - The stage view in a window of its own, for a second screen
 - Keys and MIDI buttons and faders for anything on a Touch page: right-click it, then press the key or move the fader

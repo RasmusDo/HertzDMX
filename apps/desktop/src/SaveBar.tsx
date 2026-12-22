@@ -2,9 +2,9 @@ import { Check } from "lucide-react";
 import { type FormEvent, useMemo, useState } from "react";
 import { type Category, categoryOf, controlsOf } from "./attributes";
 import { contentsOf, list, nameLights } from "./contents";
-import { isProgrammerEmpty, programmerLook, saveAsScene, saveChanges, send, stepAt, useApp } from "./store";
+import { addNextStep, isProgrammerEmpty, programmerLook, saveAsScene, saveChanges, send, startNextStep, stepAt, useApp } from "./store";
 import type { Attribute, Snapshot } from "./types";
-import { openTab, showPanel, useTab } from "./workspace";
+import { openTab, useTab } from "./workspace";
 
 /** Every function of the lights in these categories. */
 function attributesIn(project: Snapshot["project"], categories: Category[]): Attribute[] {
@@ -19,6 +19,7 @@ export function SaveBar() {
   const saving = useApp((s) => s.saving);
   const saved = useApp((s) => s.saved);
   const changing = useApp((s) => s.changing);
+  const adding = useApp((s) => s.adding);
   const tab = useTab((s) => s.tab);
   const contents = useMemo(() => show && contentsOf(show.project, [programmerLook(show)]), [show]);
   if (!show || !contents) return null;
@@ -34,12 +35,8 @@ export function SaveBar() {
         <Check size={18} /><strong>{saved.changed ? `Changes to “${scene.name}” are saved` : `Saved as “${scene.name}”`}</strong>
         <span>{nameLights(project, lights)}{categories.length > 0 && `: ${list(categories)}`}. It is on your Touch page.</span>
         <span className="space" />
-        <button title="Puts the look back in your hands, to change it and add it as the next step" onClick={() => {
-          close();
-          send({ type: "loadStep", scene: scene.id, step: scene.steps.at(-1)!.id });
-          useApp.setState({ scene: scene.id });
-          showPanel("scene");
-        }}>Add a step</button>
+        <button disabled={!empty} title={empty ? "Puts the look back in your hands, to change it and add it as the next step" : "Save or clear the rest first"}
+          onClick={() => startNextStep(scene)}>Add a step</button>
         {tab !== "touch" && <button onClick={() => { close(); openTab("touch"); }}>Show on Touch</button>}
         <button onClick={close}>OK</button>
       </div>
@@ -48,14 +45,15 @@ export function SaveBar() {
   if (tab !== "control") return null;
   if (empty) return <div className="save-bar" role="status"><span className="hint">Nothing unsaved. Select lights and give them an effect, or press a scene.</span></div>;
   const edited = changing && stepAt(show, changing) && project.scenes.find((s) => s.id === changing.scene);
+  const longer = adding === null ? undefined : project.scenes.find((s) => s.id === adding);
   const start = () => useApp.setState({ saving: contents.categories });
   return (
     <div className="save-bar work" role="status">
-      <strong>{edited ? `Editing “${edited.name}”` : "Not saved yet"}</strong>
+      <strong>{edited ? `Editing “${edited.name}”` : longer ? `Step ${longer.steps.length + 1} of “${longer.name}”` : "Not saved yet"}</strong>
       <span>{nameLights(project, contents.lights)}{contents.categories.length > 0 && `: ${list(contents.categories)}`}</span>
       <span className="space" />
       <button title="Lets go of everything that is not saved" onClick={() => send({ type: "clearProgrammer" })}>Clear</button>
-      {edited ? <><button onClick={start}>Save as a new scene</button><button className="primary" onClick={saveChanges}>Save changes</button></> : <button className="primary" onClick={start}>4. Save as scene</button>}
+      {longer ? <><button onClick={start}>Save as a new scene</button><button className="primary" onClick={() => addNextStep(longer.id)}>Add step {longer.steps.length + 1}</button></> : edited ? <><button onClick={start}>Save as a new scene</button><button className="primary" onClick={saveChanges}>Save changes</button></> : <button className="primary" onClick={start}>4. Save as scene</button>}
     </div>
   );
 }

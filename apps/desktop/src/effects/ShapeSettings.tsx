@@ -1,3 +1,4 @@
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { NumberField, TimeField } from "../fields";
 import { MasterChoice } from "../Masters";
@@ -34,7 +35,7 @@ export function More({ id, label, children }: { id: string; label: string; child
   };
   return (
     <div className="more">
-      <button aria-expanded={open} onClick={flip}>{open ? `Hide ${label.charAt(0).toLowerCase()}${label.slice(1)}` : label}</button>
+      <button aria-expanded={open} onClick={flip}>{label}{open ? <ChevronUp /> : <ChevronDown />}</button>
       {open && children}
     </div>
   );
