@@ -6,7 +6,7 @@ import { newGesture } from "../store";
 import type { Effect, EffectKind, Random, Time } from "../types";
 import type { Change } from "./draft";
 import { Choice, useTempo } from "./parts";
-import { between, holdPart, round, stretch } from "./shapes";
+import { between, colourRound, colourTimes, holdPart, round } from "./shapes";
 
 const BEATS = [1, 2, 4, 8, 16];
 const ORDERS: [value: string, text: string, title: string][] = [
@@ -35,7 +35,7 @@ export function Settings({ effect, lights, onChange }: { effect: Effect; lights:
   const order = random ? "random" : amount ? "turns" : "together";
   const setOrder = (next: string) => {
     if (next === order) return;
-    const { unit, value } = kind.type === "colour" ? kind.fade : kind.duration;
+    const { unit, value } = kind.type === "colour" ? colourRound(kind, bpm) : kind.duration;
     // As many lights start in one round as before.
     const every = { unit, value: round(value / Math.max(1, lights)) };
     onChange({
@@ -43,13 +43,6 @@ export function Settings({ effect, lights, onChange }: { effect: Effect; lights:
       kind: kind.type === "curve" ? { ...kind, random: next === "random" ? { every, lights: 1 } : null } : kind,
     });
   };
-
-  const faster = (
-    <div className="bar">
-      <button title="Takes half as long" onClick={() => change(stretch(kind, 0.5))}>Faster ×2</button>
-      <button title="Takes twice as long" onClick={() => change(stretch(kind, 2))}>Slower ÷2</button>
-    </div>
-  );
 
   return (
     <div className="settings">
@@ -62,23 +55,11 @@ export function Settings({ effect, lights, onChange }: { effect: Effect; lights:
           Timing<span className="space" />
           {kind.type === "curve" && !random && <label className="check" title="Without this, the curve plays once"><input type="checkbox" checked={kind.loop} onChange={(e) => change({ loop: e.target.checked })} />Repeat</label>}
         </h3>
-        {kind.type === "colour" ? (
-          <>
-            <ColourTiming kind={kind} bpm={bpm} onChange={change} />
-            {faster}
-          </>
-        ) : random ? (
-          <>
-            <RandomTiming random={random} duration={kind.duration} lights={lights} onChange={change} />
-            {faster}
-          </>
-        ) : (
-          <>
-            <div className="fields"><span>One round</span><TimeField label="One round" value={kind.duration} onChange={(duration) => change({ duration })} /></div>
-            <Choice label="Beats in one round" value={kind.duration.unit === "beats" ? String(kind.duration.value) : null}
-              options={BEATS.map((n) => [String(n), n, `One round in ${n} ${n === 1 ? "beat" : "beats"}`])} onChange={(n) => change({ duration: { unit: "beats", value: Number(n) } })} />
-          </>
-        )}
+        {kind.type === "curve" && random
+          ? <RandomTiming random={random} duration={kind.duration} lights={lights} onChange={change} />
+          : <Round value={kind.type === "colour" ? colourRound(kind, bpm) : kind.duration}
+              onChange={(time) => change(kind.type === "colour" ? colourTimes(time, kind.colours.length, holdPart(kind, bpm)) : { duration: time })} />}
+        {kind.type === "colour" && <ColourChange kind={kind} bpm={bpm} onChange={change} />}
         {!random && (
           <div className="fields"><span title="Lets this effect run behind another one">Start later</span>
             <NumberField label="Start later, in degrees" value={phase.start} min={-360} max={360} onChange={(start) => onChange({ phase: { ...phase, start } })} /><span className="hint">°</span></div>
@@ -132,21 +113,28 @@ function RandomTiming({ random, duration, lights, onChange }: {
   );
 }
 
-function ColourTiming({ kind, bpm, onChange }: { kind: Extract<EffectKind, { type: "colour" }>; bpm: number; onChange: (part: { delay?: Time; fade?: Time }) => void }) {
-  const hold = holdPart(kind, bpm);
-  // Keeps the length of each color when only the way it changes is chosen.
-  const { unit } = kind.fade.value ? kind.fade : kind.delay;
-  const inUnit = (time: Time) => (time.unit === unit ? time.value : unit === "ms" ? (time.value * 60000) / bpm : (time.value * bpm) / 60000);
-  const length = inUnit(kind.delay) + inUnit(kind.fade) || (unit === "ms" ? 1000 : 1);
-  const split = (part: number) => onChange({ delay: { unit, value: round(length * part) }, fade: { unit, value: round(length * (1 - part)) } });
+/** How long an effect takes before it starts over, the same for every kind of effect. */
+function Round({ value, onChange }: { value: Time; onChange: (value: Time) => void }) {
+  const beats = value.unit === "beats" ? BEATS.find((n) => Math.abs(n - value.value) < 0.001) : undefined;
   return (
     <>
-      <Choice label="How colors change" value={hold === 1 ? "1" : hold === 0 ? "0" : hold === 0.5 ? "0.5" : null} onChange={(part) => split(Number(part))}
-        options={[["1", "Jump", "Each color stays, then jumps to the next"], ["0.5", "Half", "Each color stays half of its time, then fades"], ["0", "Fade", "Colors fade all the time"]]} />
-      <div className="fields">
-        <span>Hold</span><TimeField label="Hold" value={kind.delay} onChange={(delay) => onChange({ delay })} />
-        <span>Fade</span><TimeField label="Fade" value={kind.fade} onChange={(fade) => onChange({ fade })} />
-      </div>
+      <div className="fields"><span>One round</span><TimeField label="One round" value={value} onChange={onChange} /></div>
+      <Choice label="Beats in one round" value={beats ? String(beats) : null}
+        options={BEATS.map((n) => [String(n), n, `One round in ${n} ${n === 1 ? "beat" : "beats"}`])} onChange={(n) => onChange({ unit: "beats", value: Number(n) })} />
+    </>
+  );
+}
+
+/** Whether colors jump or fade. The round stays as long as it is. */
+function ColourChange({ kind, bpm, onChange }: { kind: Extract<EffectKind, { type: "colour" }>; bpm: number; onChange: (part: { delay: Time; fade: Time }) => void }) {
+  const fading = Math.round((1 - holdPart(kind, bpm)) * 100);
+  const setFading = (percent: number) => onChange(colourTimes(colourRound(kind, bpm), kind.colours.length, 1 - percent / 100));
+  return (
+    <>
+      <Choice label="How colors change" value={String(fading)} onChange={(percent) => setFading(Number(percent))}
+        options={[["0", "Jump", "Each color stays, then jumps to the next"], ["50", "Half", "Each color stays half of its time, then fades"], ["100", "Fade", "Colors fade all the time"]]} />
+      <div className="fields"><span title="The part of each color's time that it fades to the next">Fading</span>
+        <NumberField label="Fading, in percent" value={fading} min={0} max={100} onChange={setFading} /><span className="hint">%</span></div>
     </>
   );
 }

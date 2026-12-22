@@ -6,7 +6,7 @@ import { newGesture } from "../store";
 import type { Effect, EffectKind } from "../types";
 import { Markers, useSize, useTempo } from "./parts";
 import { Palettes, usePalettes } from "./Palettes";
-import { fromHex, gradient, holdPart, type Rgb, toHex } from "./shapes";
+import { fromHex, gradient, holdPart, recolour, type Rgb, toHex } from "./shapes";
 
 type Colour = Extract<EffectKind, { type: "colour" }>;
 
@@ -37,12 +37,12 @@ export function ColourEditor({ effect, kind, lights, onChange }: {
     setPicked(to);
   };
   const insert = (next: Rgb) => {
-    onChange({ colours: colours.toSpliced(at + 1, 0, next) });
+    onChange(recolour(kind, colours.toSpliced(at + 1, 0, next)));
     setPicked(Math.min(at + 1, colours.length));
   };
   const remove = (index: number) => {
     if (colours.length < 2) return;
-    onChange({ colours: colours.toSpliced(index, 1) });
+    onChange(recolour(kind, colours.toSpliced(index, 1)));
     if (index < at) setPicked(at - 1);
   };
   const begin = () => { gesture.current = newGesture(); };
@@ -62,7 +62,7 @@ export function ColourEditor({ effect, kind, lights, onChange }: {
             onContextMenu={(e) => { setPicked(i); openContextMenu(e, [
               { label: "Move earlier", disabled: i === 0, run: () => move(i, i - 1) },
               { label: "Move later", disabled: i === colours.length - 1, run: () => move(i, i + 1) },
-              { label: "Duplicate", run: () => onChange({ colours: colours.toSpliced(i, 0, c) }) },
+              { label: "Duplicate", run: () => onChange(recolour(kind, colours.toSpliced(i, 0, c))) },
               null,
               { label: "Delete", shortcut: "Del", danger: true, disabled: colours.length < 2, run: () => remove(i) },
             ]); }}>
@@ -88,7 +88,7 @@ export function ColourEditor({ effect, kind, lights, onChange }: {
           <button onClick={() => insert([1, 1, 1])}><Plus size={14} /> Add color</button>
         </div>
       )}
-      <Palettes colours={colours} onUse={(next) => { onChange({ colours: next }); setPicked(0); }} />
+      <Palettes colours={colours} onUse={(next) => { onChange(recolour(kind, next)); setPicked(0); }} />
     </div>
   );
 }

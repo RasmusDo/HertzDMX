@@ -48,6 +48,11 @@ td { font-variant-numeric: tabular-nums; }
 .app { height: 100vh; display: flex; flex-direction: column; }
 .app > .error { display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; background: #5a2530; }
 
+.saved-scene { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: color-mix(in srgb, var(--good) 22%, var(--panel)); border-top: 1px solid var(--good); }
+.saved-scene > svg { color: var(--good); }
+.saved-scene label { display: flex; align-items: center; gap: 6px; }
+.saved-scene label input { width: 160px; }
+
 .top-bar { background: var(--panel); border-bottom: 1px solid var(--line); }
 .menu-row { display: flex; align-items: center; min-height: 30px; gap: 2px; padding: 2px 8px 0; }
 .tab-row { display: flex; align-items: center; min-height: 40px; gap: 2px; padding: 0 8px 0 4px; }
