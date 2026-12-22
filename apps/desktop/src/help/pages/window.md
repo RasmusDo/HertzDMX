@@ -29,8 +29,8 @@ Every tab except Touch is made of panels. Drag a panel by its name to move it, a
 change their size. If you closed a panel or cannot find it, choose it in the **Window** menu and it comes back.
 
 A layout is a ready-made arrangement of panels. Press its name in the row of tools to put everything back in place:
-[Patch](layout:Patch) and [Controls](layout:Controls) in Setup, and [Scenes](layout:Scenes), [Timeline](layout:Timeline) and
-[Stage](layout:Stage) in Control. To keep an arrangement of your own, choose **Layout > Save or delete layouts**.
+[Patch](layout:Patch) and [Controls](layout:Controls) in Setup, and [Effects](layout:Effects), [Scenes](layout:Scenes),
+[Timeline](layout:Timeline) and [Stage](layout:Stage) in Control. To keep an arrangement of your own, choose **Layout > Save or delete layouts**.
 
 ## Color
 

@@ -30,10 +30,9 @@ export function Palettes({ colours, onUse }: { colours: Rgb[]; onUse: (colours: 
         <h3>Palettes</h3>
         <span className="space" />
         {naming?.id === 0 ? field : (
-          <button title="Saves the colors of this effect, to use them in others" onClick={() => setNaming({ id: 0, name: `Palette ${palettes.length + 1}`, colours })}><Plus size={14} /> Save these colors</button>
+          <button title="Saves the colors of this effect, to use them in others. Right-click a palette to rename or delete it." onClick={() => setNaming({ id: 0, name: `Palette ${palettes.length + 1}`, colours })}><Plus size={14} /> Save these colors</button>
         )}
       </div>
-      {!palettes.length && !naming && <p className="hint">Save the colors of this effect to use them again in other effects. Right-click a palette to rename or delete it.</p>}
       <div className="saved">
         {palettes.map((p) => (naming?.id === p.id ? field : (
           <button key={p.id} aria-pressed={codes(p.colours) === codes(colours)} onClick={() => onUse(p.colours)}

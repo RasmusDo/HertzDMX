@@ -6,6 +6,7 @@ mod laser;
 mod look;
 mod media;
 mod output;
+mod pattern;
 mod profile;
 mod shared;
 mod tempo;
@@ -18,6 +19,7 @@ pub use laser::*;
 pub use look::*;
 pub use media::*;
 pub use output::*;
+pub use pattern::*;
 pub use profile::*;
 
 use serde::{Deserialize, Serialize};
@@ -32,7 +34,7 @@ pub const MAX_UNIVERSE: u16 = 256;
 /// Raise this in every build that saves something new, even when old projects still open. An older
 /// Hertz would otherwise open the project, drop what it does not know and lose it on the next save.
 /// Each new version needs an upgrade step in `hertz-project`.
-pub const PROJECT_VERSION: u32 = 7;
+pub const PROJECT_VERSION: u32 = 8;
 
 pub type FixtureId = u32;
 pub type Universe = [u8; UNIVERSE_SIZE as usize];

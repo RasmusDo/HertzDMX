@@ -233,9 +233,15 @@ pub fn apply(
 ) {
     let fixtures = project.members(&effect.fixtures, &effect.groups);
     let cycles = cycles(effect, clocks, origin, masters);
-    let count = fixtures.len() as f32;
-    let behind =
-        |i: usize| f64::from((effect.phase.start + effect.phase.spread * i as f32 / count) / 360.0);
+    let places = fixtures.iter().map(|id| {
+        let fixture = project.fixture(*id);
+        (*id, fixture.map_or([0.0; 2], |f| [f.x, f.y]))
+    });
+    let steps = effect.pattern.steps(&places.collect::<Vec<_>>());
+    let behind = |i: usize| {
+        let part = steps.at[i] as f32 / steps.total as f32;
+        f64::from((effect.phase.start + effect.phase.spread * part) / 360.0)
+    };
 
     match &effect.kind {
         EffectKind::Colour {

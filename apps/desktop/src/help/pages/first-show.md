@@ -7,11 +7,11 @@ This takes you from an empty project to a scene on a large button. You do not ne
    "generic" and choose Dimmer + RGB.
 3. Choose the **Mode** that your light is set to, type how many you have under **Amount**, and press **Add to patch**.
 4. The lights are now on the stage view at the bottom left. Drag them to where they stand in the room.
-5. Open the [Control](tab:control) tab. Click a light on the stage view, or press **All** below it.
-6. Set a color and brightness under **Functions**, at the bottom right. The stage view shows what the lights do.
-7. Press **Quick scene** in the row of tools at the top. A green bar tells you that the scene is saved, and you can give it a
-   name there.
-8. Press **Clear** in the same row. This lets go of the values you set by hand, so that you can see what the scene does.
+5. Open the [Control](tab:control) tab. Click a light on the stage view, or press **All** above it.
+6. Press **Wave** in the panel [Effects](panel:effects) on the right, and then **Rainbow**. The stage view shows what the lights do.
+   To set a color and brightness that stand still, use the panel [Functions](panel:functions) instead.
+7. Press **Save as scene** in the bar at the bottom, type a name and press **Save**.
+8. The scene is running now, and it has a button of its own under the stage view.
 9. Open the [Touch](tab:touch) tab. Your scene is a large button there. Press it to start it, and again to stop it.
 10. Press `Ctrl+S` to save the show. On a Mac it is `Cmd+S`.
 

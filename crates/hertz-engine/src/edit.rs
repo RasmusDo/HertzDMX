@@ -1,11 +1,12 @@
 //! Changes to the saved looks: groups, presets, scenes, masters and the programmer.
 
+use crate::playback::Reach;
 use crate::show::{State, StepPlace};
 use hertz_model::{
-    next_id, Attribute, Clip, Effect, EffectId, FixtureId, Group, GroupId, Look, Master, MasterId,
-    MasterKind, Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Scene, SceneId,
-    SceneSettings, Shared, Step, StepId, StepTiming, TimelineId, TouchContent, TouchPage,
-    TouchPageId, Values, MAIN_MASTER,
+    next_id, Attribute, Clip, Effect, EffectId, EffectKind, FixtureId, Group, GroupId, Look,
+    Master, MasterId, MasterKind, Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse,
+    Scene, SceneId, SceneSettings, Shared, Step, StepId, StepTiming, TimelineId, TouchContent,
+    TouchPage, TouchPageId, Values, MAIN_MASTER,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -508,7 +509,20 @@ impl State {
         }
     }
 
-    pub fn save_effect(&mut self, effect: Effect, step: Option<StepPlace>) -> Result<(), String> {
+    pub fn save_effect(
+        &mut self,
+        effect: Effect,
+        step: Option<StepPlace>,
+        replace: bool,
+    ) -> Result<(), String> {
+        if replace {
+            let members = self.project.members(&effect.fixtures, &effect.groups);
+            let moved = members.iter().map(|id| (*id, self.uses(&effect, *id)));
+            let moved = moved.collect();
+            let effects = std::mem::take(&mut self.look_mut(step)?.effects);
+            let left = self.let_go_of_effects(effects, &moved, Some(effect.id));
+            self.look_mut(step)?.effects = left;
+        }
         let look = self.look_mut(step)?;
         if effect.id == 0 {
             look.add_effect(effect);
@@ -528,15 +542,176 @@ impl State {
         Ok(())
     }
 
-    /// Makes a scene with the programmer as its first step.
-    pub fn create_scene(&mut self, name: String) -> Result<(), String> {
+    /// Makes a scene with the programmer as its first step, or with only some of its attributes.
+    pub fn create_scene(
+        &mut self,
+        name: String,
+        folder: String,
+        attributes: &BTreeSet<Attribute>,
+    ) -> Result<(), String> {
         let id = next_id(self.project.scenes.iter().map(|s| s.id));
         self.project.scenes.push(Shared::new(Scene {
             id,
-            settings: SceneSettings::new(name),
+            settings: SceneSettings {
+                folder,
+                ..SceneSettings::new(name)
+            },
             steps: Vec::new(),
         }));
-        self.add_step(id, None, StepTiming::default())
+        let whole = self.programmer.clone();
+        if !attributes.is_empty() {
+            let lights = self.project.fixtures.iter().filter_map(|fixture| {
+                let all = self.project.mode_of(fixture)?.defaults().into_keys();
+                let others = all.chain([Attribute::Dimmer]);
+                Some((
+                    fixture.id,
+                    others.filter(|a| !attributes.contains(a)).collect(),
+                ))
+            });
+            let others = lights.collect();
+            self.let_go(&others);
+        }
+        let added = self.add_step(id, None, StepTiming::default());
+        self.programmer = whole;
+        added
+    }
+
+    /// Takes these attributes of these lights out of the programmer. What it holds besides them
+    /// stays the same.
+    pub fn let_go(&mut self, taken: &Reach) {
+        let mut look = std::mem::take(&mut self.programmer);
+        let linked: Vec<_> = look.presets.iter().map(|used| used.preset).collect();
+        for id in linked.into_iter().filter(|id| self.is_look(*id)) {
+            let touches = |used: &PresetUse| {
+                used.preset == id && self.members_of(used).any(|id| taken.contains_key(&id))
+            };
+            if look.presets.iter().any(touches) {
+                self.unlink(&mut look, id);
+            }
+        }
+        for at in (0..look.presets.len()).rev() {
+            for (id, attributes) in self.project.coverage(&look.presets[at]) {
+                let Some(taken) = taken.get(&id).filter(|t| !t.is_disjoint(&attributes)) else {
+                    continue;
+                };
+                if self.is_look(look.presets[at].preset) {
+                    continue;
+                }
+                look.presets[at].fixtures.remove(&id);
+                // The rest of the preset turns into values, unless a later preset wins.
+                let later = look.presets[at + 1..].iter();
+                let later: BTreeSet<_> = later
+                    .filter_map(|used| self.project.coverage(used).remove(&id))
+                    .flatten()
+                    .collect();
+                let values = self.preset_values(look.presets[at].preset, id);
+                for (attribute, value) in values {
+                    if !taken.contains(&attribute) && !later.contains(&attribute) {
+                        let own = look.values.entry(id).or_default();
+                        own.entry(attribute).or_insert(value);
+                    }
+                }
+            }
+        }
+        look.presets
+            .retain(|used| !used.fixtures.is_empty() || self.is_look(used.preset));
+        look.values.retain(|id, values| {
+            values.retain(|a, _| !taken.get(id).is_some_and(|taken| taken.contains(a)));
+            !values.is_empty()
+        });
+        look.effects = self.let_go_of_effects(std::mem::take(&mut look.effects), taken, None);
+        self.programmer = look;
+    }
+
+    /// These effects without what is taken. An effect can come back in parts. `whole` stays as it is.
+    fn let_go_of_effects(
+        &self,
+        effects: Vec<Effect>,
+        taken: &Reach,
+        whole: Option<EffectId>,
+    ) -> Vec<Effect> {
+        let mut look = Look::default();
+        let mut partly = Vec::new();
+        for mut effect in effects {
+            if whole == Some(effect.id) {
+                look.effects.push(effect);
+                continue;
+            }
+            let members = self.project.members(&effect.fixtures, &effect.groups);
+            let mut kept = Vec::new();
+            // Lights that lose only some curves of the effect, by the curves that they keep.
+            let mut split: BTreeMap<BTreeSet<Attribute>, Vec<FixtureId>> = BTreeMap::new();
+            for id in &members {
+                let uses = self.uses(&effect, *id);
+                let left: BTreeSet<_> = match taken.get(id) {
+                    Some(taken) => uses.difference(taken).copied().collect(),
+                    None => uses.clone(),
+                };
+                if left == uses {
+                    kept.push(*id);
+                } else if !left.is_empty() {
+                    split.entry(left).or_default().push(*id);
+                }
+            }
+            for (left, fixtures) in split {
+                let mut part = effect.clone();
+                (part.fixtures, part.groups) = (fixtures, Vec::new());
+                if let EffectKind::Curve { curves, .. } = &mut part.kind {
+                    curves.retain(|curve| left.contains(&curve.attribute));
+                }
+                partly.push(part);
+            }
+            if kept.len() < members.len() {
+                // Lights that the effect could never move are no reason to keep it.
+                if kept.iter().all(|id| self.uses(&effect, *id).is_empty()) {
+                    kept.clear();
+                }
+                (effect.fixtures, effect.groups) = (kept, Vec::new());
+            }
+            if !effect.fixtures.is_empty() || !effect.groups.is_empty() {
+                look.effects.push(effect);
+            }
+        }
+        partly.into_iter().for_each(|part| look.add_effect(part));
+        look.effects
+    }
+
+    /// What an effect moves on one light.
+    fn uses(&self, effect: &Effect, id: FixtureId) -> BTreeSet<Attribute> {
+        let fixture = self.project.fixture(id);
+        let Some(mode) = fixture.and_then(|f| self.project.mode_of(f)) else {
+            return BTreeSet::new();
+        };
+        let all = mode.defaults();
+        let colours = || all.keys().filter(|a| a.is_colour() || a.is_filter());
+        match &effect.kind {
+            EffectKind::Colour { .. } => colours().copied().collect(),
+            EffectKind::Curve { curves, .. } => {
+                let moved = curves.iter().map(|curve| curve.attribute);
+                moved
+                    .filter(|a| {
+                        all.contains_key(a)
+                            || (*a == Attribute::Dimmer && colours().next().is_some())
+                    })
+                    .collect()
+            }
+            EffectKind::Position { .. } => {
+                let moved = [Attribute::Pan, Attribute::Tilt].into_iter();
+                moved.filter(|a| all.contains_key(a)).collect()
+            }
+        }
+    }
+
+    /// The lights that a preset in a look changes, with its values or its effects.
+    fn members_of<'a>(&'a self, used: &'a PresetUse) -> impl Iterator<Item = FixtureId> + 'a {
+        let effects = match self.project.preset(used.preset).map(|p| &p.kind) {
+            Some(PresetKind::Look { look }) => &look.effects[..],
+            _ => &[],
+        };
+        let moved = effects
+            .iter()
+            .flat_map(|e| self.project.members(&e.fixtures, &e.groups));
+        self.project.coverage(used).into_keys().chain(moved)
     }
 
     pub fn delete_scene(&mut self, id: SceneId) {

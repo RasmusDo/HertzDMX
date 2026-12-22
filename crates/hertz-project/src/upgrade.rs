@@ -15,6 +15,7 @@ const STEPS: [fn(&mut Value); PROJECT_VERSION as usize - 1] = [
     laser_limits_are_new,
     touch_pages_are_new,
     random_effects_are_new,
+    patterns_are_new,
 ];
 
 pub fn upgrade(show: &mut Value) -> Result<(), ProjectError> {
@@ -61,6 +62,9 @@ fn touch_pages_are_new(_: &mut Value) {}
 
 /// Version 7 added curves that pick lights at random, and older shows have none.
 fn random_effects_are_new(_: &mut Value) {}
+
+/// Version 8 added patterns to effects. Older effects travel in the order their lights were picked.
+fn patterns_are_new(_: &mut Value) {}
 
 fn items(list: &mut Value) -> impl Iterator<Item = &mut Value> {
     let objects = list.as_array_mut().into_iter().flatten();

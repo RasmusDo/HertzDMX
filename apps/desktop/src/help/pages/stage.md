@@ -6,7 +6,9 @@ the back of the stage. It shows what Hertz sends, so it works without any lights
 ## Select lights
 
 - Click a light to select it. Hold `Shift` or `Ctrl` to add more, or drag a box around them.
-- **All** selects every light. **Select** has every other light, and turns the order around or shuffles it.
+- Above the stage in Control, **All** selects every light. **Every 2nd**, **Every 3rd** and **Left half** keep some of the selected
+  ones, and **Swap** selects the others instead.
+- **Order** turns the order around or shuffles it.
 - `Escape` selects none.
 
 The order you pick lights in matters. Effects and values that spread over several lights follow it.
@@ -20,7 +22,7 @@ Turn the mouse wheel to zoom, and drag with the right mouse button to move aroun
 
 ## Groups
 
-Select lights and press **Group** below the stage. Give the group a name, such as "Truss/Left" for the group Left in the folder
+Select lights and press **Group** above the stage. Give the group a name, such as "Truss/Left" for the group Left in the folder
 Truss. Press the group to select its lights again. Right-click it to rename it, change its lights or delete it.
 
 ## A window of its own

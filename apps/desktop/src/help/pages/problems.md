@@ -12,7 +12,13 @@
 
 ## A scene seems to do nothing
 
-What you set by hand stays on top of scenes. Press **Clear** in the row of tools.
+Look at its button in Scene buttons. The picture shows which lights it controls, and below the name are the functions it sets. A
+scene with only colors shows nothing while the lights are dark, so start a scene with a dimmer too. If you set something by hand
+after you started the scene, press **Clear** in the row of tools.
+
+## A scene stopped by itself
+
+Another scene that you pressed later has taken over everything it did.
 
 ## A laser stays dark
 

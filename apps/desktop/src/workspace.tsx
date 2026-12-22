@@ -67,7 +67,7 @@ export const TABS: [Tab, string, string][] = [
 ];
 
 /** Which tab each built-in layout belongs to. The first one of a tab is where it starts. */
-export const LAYOUTS = { Patch: "setup", Controls: "setup", Scenes: "control", Timeline: "control", Stage: "control" } as const satisfies Record<string, Tab>;
+export const LAYOUTS = { Patch: "setup", Controls: "setup", Effects: "control", Scenes: "control", Timeline: "control", Stage: "control" } as const satisfies Record<string, Tab>;
 export type LayoutName = keyof typeof LAYOUTS;
 export const layoutsOf = (tab: Tab) => (Object.keys(LAYOUTS) as LayoutName[]).filter((name) => LAYOUTS[name] === tab);
 export const isBuiltIn = (name: unknown): name is LayoutName => typeof name === "string" && Object.hasOwn(LAYOUTS, name);
@@ -127,6 +127,18 @@ function build(name: LayoutName) {
     add("patchlist", { referencePanel: "universe", direction: "right" }, { initialWidth: width * 0.5 });
     add("properties", { referencePanel: "patchlist", direction: "right" }, { initialWidth: 300 });
     add("add", { referencePanel: "properties", direction: "within" });
+  } else if (name === "Effects") {
+    // From the lights to a scene: select on the stage, build on the right, and find the scenes below.
+    add("stage");
+    add("effects", { referencePanel: "stage", direction: "right" }, { initialWidth: Math.max(500, width * 0.45) });
+    add("board", { referencePanel: "stage", direction: "below" }, { initialHeight: Math.min(300, height * 0.36) });
+    add("scenes", { referencePanel: "board", direction: "within" });
+    add("autoscript", { referencePanel: "board", direction: "within" });
+    add("functions", { referencePanel: "effects", direction: "within" });
+    add("presets", { referencePanel: "effects", direction: "within" });
+    add("scene", { referencePanel: "effects", direction: "within" });
+    add("masters", { referencePanel: "effects", direction: "within" });
+    for (const id of ["board", "effects"] as const) api.getPanel(id)?.api.setActive();
   } else if (name === "Scenes") {
     add("board");
     add("stage", { referencePanel: "board", direction: "below" }, { initialHeight: Math.min(330, height / 2) });
@@ -215,13 +227,33 @@ const read = (key: string): unknown => {
   }
 };
 
+/** The single arrangement of older versions, if it fits this tab. */
+function beforeTabs(tab: Tab) {
+  const before = read(BEFORE_TABS) as Arrangement | null;
+  return before?.panels && tabFor(Object.keys(before.panels)) === tab ? before : null;
+}
+
+/** Set once the layout for effects was shown. */
+const SAW_EFFECTS = "hertz.workspace.effects";
+const EARLIER = "My earlier layout";
+
+/** Opens the layout for effects the first time. What the user had before becomes a layout of its own. */
+function introduceEffects(tab: Tab) {
+  if (tab !== "control" || localStorage.getItem(SAW_EFFECTS)) return;
+  localStorage.setItem(SAW_EFFECTS, "yes");
+  const saved = (read(storage(tab)) ?? beforeTabs(tab)) as Arrangement | string | null;
+  if (!saved) return;
+  if (typeof saved === "object" && !(EARLIER in ownLayouts())) localStorage.setItem(OWN, JSON.stringify({ ...ownLayouts(), [EARLIER]: { ...saved, tab } }));
+  localStorage.setItem(storage(tab), JSON.stringify("Effects" satisfies LayoutName));
+}
+
 /** Puts the panels of a tab back where they were. The arrangement belongs to this computer's screen, so it stays out of the project file. */
 function restore(tab: Tab) {
+  introduceEffects(tab);
   const saved = read(storage(tab));
-  const before = read(BEFORE_TABS) as Arrangement | null;
   const first = layoutsOf(tab)[0]!;
   if (isBuiltIn(saved)) return build(saved);
-  const arrangement = (saved ?? (before?.panels && tabFor(Object.keys(before.panels)) === tab ? before : null)) as Arrangement | null;
+  const arrangement = (saved ?? beforeTabs(tab)) as Arrangement | null;
   if (!arrangement) return build(first);
   try {
     api!.fromJSON(arrangement);
