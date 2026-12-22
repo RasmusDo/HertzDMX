@@ -1,0 +1,282 @@
+//! What the lights can do and where they stand.
+
+use hertz_model::{Attribute, Fixture, FixtureId, Mode, Project, Values};
+use serde::Serialize;
+use std::collections::BTreeSet;
+
+/// Lights this close together, in grid units, count as one row.
+const ROW_GAP: f32 = 0.5;
+/// With more rows than this, one long line across the stage looks better and is easier to edit.
+const MOST_LINES: usize = 4;
+/// Pan and tilt range in degrees of most moving heads, for profiles that do not say it.
+const USUAL_REACH: [f32; 2] = [540.0, 270.0];
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Colour {
+    /// Red, green and blue lamps, or cyan, magenta and yellow filters.
+    Mixes,
+    /// Only the colours on a wheel.
+    Wheel,
+    None,
+}
+
+#[derive(Debug, Clone)]
+pub struct Light<'a> {
+    pub id: FixtureId,
+    pub mode: &'a Mode,
+    pub colour: Colour,
+    /// Pan and tilt range in degrees, for lights that move.
+    pub reach: Option<[f32; 2]>,
+    /// From -1.0 at one end of the stage to 1.0 at the other.
+    pub across: f32,
+    /// Grid units, from the back of the stage to the front.
+    depth: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Reason {
+    /// Neither a dimmer nor colours that can be turned down.
+    CannotDim,
+    /// A laser needs someone who decides where it points.
+    Laser,
+    /// Smoke and haze.
+    Fog,
+    /// A fan or a stand with a motor.
+    NotALight,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LeftOut {
+    pub fixture: FixtureId,
+    pub reason: Reason,
+}
+
+/// The usable lights, from one end of the stage to the other.
+#[derive(Debug, Clone, Default)]
+pub struct Rig<'a> {
+    pub lights: Vec<Light<'a>>,
+    pub left_out: Vec<LeftOut>,
+}
+
+impl Light<'_> {
+    pub fn has_colour(&self) -> bool {
+        self.colour != Colour::None
+    }
+
+    pub fn has(&self, attribute: Attribute) -> bool {
+        self.mode.has(attribute)
+    }
+
+    /// The part of the pan and tilt range that these angles take up.
+    pub fn turn(&self, degrees: [f32; 2]) -> [f32; 2] {
+        let reach = self.reach.unwrap_or(USUAL_REACH);
+        [degrees[0] / reach[0], degrees[1] / reach[1]]
+    }
+
+    /// Places on the colour wheel with the colour they show.
+    pub fn wheel(&self) -> Vec<(f32, [f32; 3])> {
+        let wheel = self.mode.channels.iter();
+        let mut wheel = wheel.filter(|c| c.attribute == Attribute::ColourWheel && c.fine == 0);
+        let ranges = wheel.next().map_or(&[][..], |c| &c.ranges);
+        let single = ranges.iter().filter(|r| r.colours.len() == 1);
+        single
+            .map(|range| {
+                let value = (f32::from(range.from) + f32::from(range.to)) / 2.0 / 255.0;
+                let mut values = self.mode.defaults();
+                values.insert(Attribute::ColourWheel, value);
+                (value, self.mode.colour(&values))
+            })
+            .collect()
+    }
+}
+
+fn reach(mode: &Mode) -> Option<[f32; 2]> {
+    if !mode.has(Attribute::Pan) || !mode.has(Attribute::Tilt) {
+        return None;
+    }
+    let range = |attribute, usual| {
+        let degrees = mode
+            .channels
+            .iter()
+            .filter(|c| c.attribute == attribute)
+            .find_map(|c| c.degrees);
+        let range = degrees.map_or(usual, |[from, to]: [f32; 2]| (to - from).abs());
+        if range >= 1.0 {
+            range
+        } else {
+            usual
+        }
+    };
+    Some([
+        range(Attribute::Pan, USUAL_REACH[0]),
+        range(Attribute::Tilt, USUAL_REACH[1]),
+    ])
+}
+
+impl<'a> Rig<'a> {
+    /// Reads these fixtures, or all of them when none are given.
+    pub fn new(project: &'a Project, picked: &BTreeSet<FixtureId>) -> Self {
+        let mut rig = Self::default();
+        let mut placed: Vec<(&Fixture, Light)> = Vec::new();
+        for fixture in &project.fixtures {
+            if !picked.is_empty() && !picked.contains(&fixture.id) {
+                continue;
+            }
+            let Some(mode) = project.mode_of(fixture) else {
+                continue;
+            };
+            let profile = project.profiles.iter().find(|p| p.id == fixture.profile_id);
+            let categories = profile.map_or(&[][..], |p| &p.categories);
+            let is = |names: &[&str]| categories.iter().any(|c| names.contains(&c.as_str()));
+            let mixes = mode.has(Attribute::Red) || mode.has(Attribute::Cyan);
+            let reason = if is(&["Laser"]) {
+                Some(Reason::Laser)
+            } else if is(&["Smoke", "Hazer"]) || mode.has(Attribute::Fog) {
+                Some(Reason::Fog)
+            } else if is(&["Fan", "Stand"]) && !mixes {
+                Some(Reason::NotALight)
+            } else if !mixes && !mode.has(Attribute::Dimmer) {
+                Some(Reason::CannotDim)
+            } else {
+                None
+            };
+            if let Some(reason) = reason {
+                rig.left_out.push(LeftOut {
+                    fixture: fixture.id,
+                    reason,
+                });
+                continue;
+            }
+            let mut light = Light {
+                id: fixture.id,
+                mode,
+                colour: Colour::None,
+                reach: reach(mode),
+                across: 0.0,
+                depth: fixture.y,
+            };
+            if mixes {
+                light.colour = Colour::Mixes;
+            } else if !light.wheel().is_empty() {
+                light.colour = Colour::Wheel;
+            }
+            placed.push((fixture, light));
+        }
+
+        let ends = |at: fn(&Fixture) -> f32| {
+            let all = placed.iter().map(|(f, _)| at(f));
+            all.fold((f32::MAX, f32::MIN), |(low, high), v| {
+                (low.min(v), high.max(v))
+            })
+        };
+        let (wide, deep) = (ends(|f| f.x), ends(|f| f.y));
+        // Lights in one column run from the back to the front instead.
+        let column = wide.1 - wide.0 < ROW_GAP && deep.1 - deep.0 >= ROW_GAP;
+        let (low, high) = if column { deep } else { wide };
+        for (fixture, light) in &mut placed {
+            let at = if column { fixture.y } else { fixture.x };
+            if high > low {
+                light.across = (at - low) / (high - low) * 2.0 - 1.0;
+            }
+            if column {
+                light.depth = 0.0;
+            }
+        }
+        rig.lights = placed.into_iter().map(|(_, light)| light).collect();
+        rig.lights.sort_by(|a, b| {
+            let depth = a.depth.total_cmp(&b.depth);
+            a.across
+                .total_cmp(&b.across)
+                .then(depth)
+                .then(a.id.cmp(&b.id))
+        });
+        rig
+    }
+
+    pub fn only(&self, keep: impl Fn(&Light) -> bool) -> Vec<&Light<'a>> {
+        self.lights.iter().filter(|light| keep(light)).collect()
+    }
+
+    pub fn movers(&self) -> Vec<&Light<'a>> {
+        self.only(|light| light.reach.is_some())
+    }
+
+    pub fn coloured(&self) -> Vec<&Light<'a>> {
+        self.only(|light| light.has_colour())
+    }
+}
+
+pub fn ids(lights: &[&Light]) -> Vec<FixtureId> {
+    lights.iter().map(|light| light.id).collect()
+}
+
+/// The rows from the back of the stage to the front, each from one end to the other.
+pub fn rows<'l, 'a>(lights: &[&'l Light<'a>]) -> Vec<Vec<&'l Light<'a>>> {
+    let mut by_depth = lights.to_vec();
+    by_depth.sort_by(|a, b| a.depth.total_cmp(&b.depth));
+    let mut rows: Vec<Vec<&Light>> = Vec::new();
+    for light in by_depth {
+        match rows.last_mut() {
+            Some(row) if light.depth - row[0].depth <= ROW_GAP => row.push(light),
+            _ => rows.push(vec![light]),
+        }
+    }
+    for row in &mut rows {
+        row.sort_by(|a, b| a.across.total_cmp(&b.across).then(a.id.cmp(&b.id)));
+    }
+    rows
+}
+
+/// Lines for an effect to travel along: the rows, or one line when the lights stand in no clear rows.
+/// A light that stands alone joins the row closest to it.
+pub fn lines<'l, 'a>(lights: &[&'l Light<'a>]) -> Vec<Vec<&'l Light<'a>>> {
+    let (mut long, alone): (Vec<_>, Vec<_>) = rows(lights).into_iter().partition(|r| r.len() > 1);
+    if long.is_empty() || long.len() > MOST_LINES || alone.len() > long.len() {
+        return if lights.is_empty() {
+            Vec::new()
+        } else {
+            vec![lights.to_vec()]
+        };
+    }
+    let depths: Vec<f32> = long.iter().map(|row| row[0].depth).collect();
+    for light in alone.into_iter().flatten() {
+        let far = |row: &usize| (depths[*row] - light.depth).abs();
+        let closest = (0..long.len()).min_by(|a, b| far(a).total_cmp(&far(b)));
+        long[closest.unwrap_or(0)].push(light);
+    }
+    for row in &mut long {
+        row.sort_by(|a, b| a.across.total_cmp(&b.across).then(a.id.cmp(&b.id)));
+    }
+    long
+}
+
+/// Both halves of a line, each from the middle to its end. A light in the middle is in the first.
+pub fn halves<'l, 'a>(line: &[&'l Light<'a>]) -> [Vec<&'l Light<'a>>; 2] {
+    let (left, right) = line.split_at(line.len().div_ceil(2));
+    [left.iter().rev().copied().collect(), right.to_vec()]
+}
+
+/// Every other light of each line, starting with the first and with the second.
+pub fn alternate<'l, 'a>(lights: &[&'l Light<'a>]) -> [Vec<&'l Light<'a>>; 2] {
+    let lines = lines(lights);
+    [0, 1].map(|side| {
+        let each = lines
+            .iter()
+            .flat_map(|line| line.iter().skip(side).step_by(2));
+        each.copied().collect()
+    })
+}
+
+/// Lights at full, with nothing left of a strobe below.
+pub fn full(light: &Light) -> Values {
+    let mut values = Values::from([(Attribute::Dimmer, 1.0)]);
+    if light.has(Attribute::Shutter) {
+        values.insert(Attribute::Shutter, 1.0);
+    }
+    if light.has(Attribute::Strobe) {
+        values.insert(Attribute::Strobe, 0.0);
+    }
+    values
+}

@@ -4,7 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { createQueue } from "./queue";
-import type { Backup, ControlStatus, EffectTemplate, LiveFrame, Planned, ShowUpdate, Snapshot, SoundStatus } from "./types";
+import type { Backup, ControlStatus, EffectTemplate, LiveFrame, Planned, ShowUpdate, Snapshot, SoundStatus, SyncStatus } from "./types";
 
 interface AppState {
   show: Snapshot | null;
@@ -18,6 +18,7 @@ interface AppState {
   /** The timeline open in the Timeline panel. Empty shows the first one. */
   timeline: number | null;
   sound: SoundStatus;
+  dj: SyncStatus;
   /** Lights about to be added or moved, for the universe panel. */
   planned: Planned[];
   path: string | null;
@@ -27,7 +28,8 @@ interface AppState {
 }
 
 export const useApp = create<AppState>(() => ({
-  show: null, live: null, templates: [], controls: null, selection: [], scene: null, timeline: null, sound: { device: null, error: null }, planned: [], path: null, recovered: null, error: null,
+  show: null, live: null, templates: [], controls: null, selection: [], scene: null, timeline: null, sound: { device: null, error: null },
+  dj: { state: "off", message: "", advice: null, following: null, decks: [] }, planned: [], path: null, recovered: null, error: null,
 }));
 
 const set = useApp.setState;
@@ -38,6 +40,10 @@ export const send = createQueue((command) => invoke("apply", { command }), showE
 
 export const isProgrammerEmpty = (show: Snapshot) =>
   !Object.keys(show.programmer).length && !show.programmerPresets.length && !show.programmerEffects.length;
+
+export const SNEAK_MS = 2000;
+/** Slowly lets go of the selected lights, or of everything when no light is selected. */
+export const fadeOutProgrammer = () => send({ type: "releaseProgrammer", fixtures: useApp.getState().selection, fade: { unit: "ms", value: SNEAK_MS } });
 
 let gesture = Date.now();
 /** Every change made with the same number becomes one undo step. */
@@ -68,7 +74,8 @@ export async function start() {
   await listen<LiveFrame>("live-frame", (event) => set({ live: event.payload }));
   await listen<ControlStatus>("control-changed", (event) => set({ controls: event.payload }));
   await listen<SoundStatus>("sound-changed", (event) => set({ sound: event.payload }));
-  set({ controls: await invoke<ControlStatus>("control_status"), sound: await invoke<SoundStatus>("sound_status") });
+  await listen<SyncStatus>("dj-changed", (event) => set({ dj: event.payload }));
+  set({ controls: await invoke<ControlStatus>("control_status"), sound: await invoke<SoundStatus>("sound_status"), dj: await invoke<SyncStatus>("dj_status") });
   set({ templates: await invoke<EffectTemplate[]>("effect_templates") });
   const first = await invoke<ShowUpdate>("snapshot");
   // A complete show that already arrived is newer than this one.

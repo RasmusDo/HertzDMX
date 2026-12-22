@@ -12,10 +12,12 @@ tauri-build = { version = "2", features = [] }
 hertz-model.workspace = true
 hertz-fixtures.workspace = true
 hertz-engine.workspace = true
+hertz-autoscript.workspace = true
 hertz-control.workspace = true
 hertz-audio.workspace = true
 hertz-output.workspace = true
 hertz-project.workspace = true
+hertz-sync.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = [] }

@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod autoscript;
 mod control;
+mod dj;
 mod fixtures;
 mod outputs;
 mod projects;
@@ -125,6 +127,7 @@ fn main() {
             app.manage(control::start(app.handle(), engine.clone()));
             projects::start(app.handle(), engine.clone())?;
             sound::start(app.handle(), &engine)?;
+            dj::start(app.handle(), &engine);
             app.manage(engine);
             Ok(())
         })
@@ -161,12 +164,19 @@ fn main() {
             control::set_control_layer,
             control::control_settings,
             control::set_control_settings,
+            autoscript::autoscript_schemes,
+            autoscript::autoscript_plan,
+            autoscript::autoscript_preview,
+            autoscript::autoscript_add,
             sound::import_sound,
             sound::waveform,
             sound::sound_status,
             sound::sound_devices,
             sound::sound_settings,
-            sound::set_sound_settings
+            sound::set_sound_settings,
+            dj::dj_status,
+            dj::dj_settings,
+            dj::set_dj_settings
         ])
         .build(tauri::generate_context!())
         .expect("Hertz could not start")

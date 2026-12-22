@@ -1,4 +1,5 @@
 use crate::clock::{Clocks, LiveBeat, Origin, Passed};
+use crate::edit::NewLooks;
 use crate::effects::{cycles, Masters};
 use crate::layers::{blend, cover, mark, render_look, EffectKey, Frame, Layer, Source, Sources};
 use crate::patch::Place;
@@ -7,9 +8,9 @@ use crate::timeline::{LiveTimeline, Timelines};
 use hertz_model::{
     Attribute, Clip, ClipId, ControlMap, Effect, EffectId, FixtureId, FixtureProfile, Group,
     GroupId, Lane, LaneId, Look, Master, MasterId, MasterKind, MediaFile, Mode, Orientation,
-    Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Project, SceneId, SceneSettings,
-    SoundOutput, StepId, StepTiming, Time, TimelineId, TimelineSettings, Universe, Values,
-    MAIN_MASTER, UNIVERSE_SIZE,
+    OutsideBeat, Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Project, SceneId,
+    SceneSettings, SoundOutput, StepId, StepTiming, Time, TimelineId, TimelineSettings, Universe,
+    Values, MAIN_MASTER, UNIVERSE_SIZE,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -115,6 +116,10 @@ pub enum Command {
     Redo,
 
     // Groups, presets, scenes and masters. Saving something with the number 0 creates it.
+    /// Adds finished looks in one undo step, or none of them when something does not fit.
+    AddLooks {
+        looks: NewLooks,
+    },
     SavePalette {
         palette: Palette,
     },
@@ -534,11 +539,16 @@ impl Show {
         let ms = self.clocks.advance(now);
         self.player.advance(&self.state.project, &self.clocks, ms);
         self.timelines.advance(&self.state.project, ms);
-        let beats_per_ms = self.clocks.beats_per_ms(MAIN_MASTER);
+        let beats_per_ms = self.clocks.pace(MAIN_MASTER);
         self.fades.retain_mut(|fade| {
             fade.passed.add(ms, beats_per_ms);
             fade.passed.of(fade.length) < 1.0
         });
+    }
+
+    /// Lets the main tempo follow a beat from outside, or go on by itself. Call it for every frame.
+    pub fn follow_tempo(&mut self, outside: Option<OutsideBeat>) {
+        self.clocks.follow(outside);
     }
 
     /// Tells the sound player what to play and lets the timeline follow what is heard. Call it
@@ -1072,6 +1082,7 @@ impl State {
                 controls.validate().map_err(|e| e.to_string())?;
                 self.project.controls = controls;
             }
+            Command::AddLooks { looks } => self.add_looks(looks)?,
             Command::SavePalette { palette } => self.save_palette(palette)?,
             Command::DeletePalette { palette } => self.delete_palette(palette),
             Command::SaveGroup { group } => self.save_group(group)?,

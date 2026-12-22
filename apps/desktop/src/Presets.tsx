@@ -21,7 +21,7 @@ const attributesIn = (show: Snapshot, category: Category): Attribute[] =>
   [...new Set(show.project.profiles.flatMap((p) => p.modes.flatMap(controlsOf)).filter((c) => c.category === category).map((c) => c.attribute))];
 
 /** What a preset looks like in the grid, for presets that hold a color. */
-function swatch({ kind }: Preset): string | undefined {
+export function swatch({ kind }: Preset): string | undefined {
   if (kind.type !== "values") return undefined;
   const { red, green, blue, cyan, magenta, yellow } = kind.values;
   const parts = [red ?? (cyan === undefined ? undefined : 1 - cyan), green ?? (magenta === undefined ? undefined : 1 - magenta),
@@ -31,6 +31,14 @@ function swatch({ kind }: Preset): string | undefined {
 }
 
 const NAMES: Record<Preset["kind"]["type"], string> = { selection: "Selection", values: "Values", look: "Look" };
+
+/** Picks the lights of a selection. Any other preset goes to the selected lights. */
+export function applyPreset({ id, kind }: Preset) {
+  const { show, selection } = useApp.getState();
+  if (kind.type !== "selection") return send({ type: "usePreset", preset: id, fixtures: selection });
+  const groups = show?.project.groups.filter((g) => kind.groups.includes(g.id)) ?? [];
+  select([...new Set([...kind.fixtures, ...groups.flatMap((g) => g.fixtures)])]);
+}
 
 export function Presets() {
   const show = useApp((s) => s.show);
@@ -60,14 +68,7 @@ export function Presets() {
     const count = presets.filter((p) => p.name.startsWith(content)).length;
     record({ id: 0, name: `${content} ${count + 1}`, page, slot, fade: null, kind: { type: "selection", fixtures: [], groups: [] } }, content);
   };
-  const use = (preset: Preset) => {
-    if (editing) return setPicked(preset.id);
-    if (preset.kind.type === "selection") {
-      const groups = show.project.groups.filter((g) => preset.kind.type === "selection" && preset.kind.groups.includes(g.id));
-      return select([...new Set([...preset.kind.fixtures, ...groups.flatMap((g) => g.fixtures)])]);
-    }
-    send({ type: "usePreset", preset: preset.id, fixtures: selection });
-  };
+  const use = (preset: Preset) => (editing ? setPicked(preset.id) : applyPreset(preset));
   const update = (preset: Preset) => {
     if (preset.kind.type !== "values") return record(preset, preset.kind.type === "look" ? "Full look" : "Selection");
     // Keeps to what the preset already sets, so that a color stays only a color.

@@ -347,7 +347,7 @@ impl Playback {
 
     /// Returns false once the scene has faded out.
     fn advance(&mut self, scene: &Scene, clocks: &Clocks, ms: f64) -> bool {
-        let rate = clocks.beats_per_ms(beat_master(scene));
+        let rate = clocks.pace(beat_master(scene));
         if !self.paused {
             self.passed.add(ms, rate);
         }

@@ -1,6 +1,9 @@
 import { type DockviewApi, DockviewReact, type DockviewReadyEvent, type DockviewTheme } from "dockview-react";
+import { useEffect } from "react";
+import { create } from "zustand";
 import "dockview-react/dist/styles/dockview.css";
 import { AddFixtures } from "./AddFixtures";
+import { Autoscript } from "./autoscript/Autoscript";
 import { ControlMapping } from "./ControlMapping";
 import { Effects } from "./Effects";
 import { Functions } from "./Functions";
@@ -8,6 +11,7 @@ import { Masters } from "./Masters";
 import { PatchList } from "./PatchList";
 import { Presets } from "./Presets";
 import { Properties } from "./Properties";
+import { SceneBoard } from "./SceneBoard";
 import { SceneList } from "./SceneList";
 import { SceneSteps } from "./SceneSteps";
 import { StageView } from "./StageView";
@@ -19,15 +23,17 @@ const components = {
   patchlist: PatchList,
   add: AddFixtures,
   properties: Properties,
-  stage: StageView,
+  stage: () => <StageView />,
   functions: Functions,
   controls: ControlMapping,
+  board: () => <SceneBoard />,
   scenes: SceneList,
   scene: SceneSteps,
   effects: Effects,
   presets: Presets,
   masters: Masters,
   timeline: TimelinePanel,
+  autoscript: Autoscript,
 };
 export type PanelId = keyof typeof components;
 
@@ -39,18 +45,52 @@ export const PANELS: Record<PanelId, string> = {
   stage: "Stageview",
   functions: "Functions",
   controls: "Control mapping",
+  board: "Scene buttons",
   scenes: "Scene list",
   scene: "Scene",
   effects: "Effects",
   presets: "Presets",
   masters: "Masters",
   timeline: "Timeline",
+  autoscript: "Autoscript",
 };
 
-export type LayoutName = "Patch" | "Scenes" | "Timeline" | "Stage" | "Controls";
-export const LAYOUTS: LayoutName[] = ["Patch", "Scenes", "Timeline", "Stage", "Controls"];
+/** The pages along the top. Touch has no panels to move. */
+export type Tab = "setup" | "control" | "touch";
+export const TABS: [Tab, string, string][] = [
+  ["setup", "Setup", "Add lights, set their addresses and place them"],
+  ["control", "Control", "Build and play scenes, effects and timelines"],
+  ["touch", "Touch", "Large buttons and faders for running the show"],
+];
 
-const STORAGE = "hertz.workspace";
+/** Which tab each built-in layout belongs to. The first one of a tab is where it starts. */
+export const LAYOUTS = { Patch: "setup", Controls: "setup", Scenes: "control", Timeline: "control", Stage: "control" } as const satisfies Record<string, Tab>;
+export type LayoutName = keyof typeof LAYOUTS;
+export const layoutsOf = (tab: Tab) => (Object.keys(LAYOUTS) as LayoutName[]).filter((name) => LAYOUTS[name] === tab);
+export const isBuiltIn = (name: unknown): name is LayoutName => typeof name === "string" && Object.hasOwn(LAYOUTS, name);
+
+type Arrangement = ReturnType<DockviewApi["toJSON"]>;
+/** Panels about the lights themselves rather than about what they do. */
+const SETUP: string[] = ["universe", "add", "controls"] satisfies PanelId[];
+const homeOf = (id: string): Tab => (SETUP.includes(id) || id === "patchlist" || id === "properties" ? "setup" : "control");
+/** The tab for an arrangement from before there were tabs. */
+export const tabFor = (panels: string[]): Tab => (panels.some((id) => SETUP.includes(id)) ? "setup" : "control");
+
+/** Older versions kept a single arrangement here. It stays, and becomes the first one of the tab it fits. */
+const BEFORE_TABS = "hertz.workspace";
+const LAST_TAB = "hertz.tab";
+const storage = (tab: Tab) => `hertz.workspace.${tab}`;
+
+const lastTab = localStorage.getItem(LAST_TAB);
+export const useTab = create<{ tab: Tab }>(() => ({ tab: TABS.find(([id]) => id === lastTab)?.[0] ?? "setup" }));
+export function openTab(tab: Tab) {
+  if (tab === useTab.getState().tab) return;
+  // Each tab makes its panels anew.
+  api = null;
+  localStorage.setItem(LAST_TAB, tab);
+  useTab.setState({ tab });
+}
+
 const theme: DockviewTheme = { name: "hertz", className: "dockview-theme-hertz", colorScheme: "dark", gap: 4 };
 let api: DockviewApi | null = null;
 
@@ -60,7 +100,19 @@ function add(id: PanelId, position?: Position, size?: { initialWidth?: number; i
   return api!.addPanel({ id, component: id, title: PANELS[id], position, ...size });
 }
 
+/** Opens a built-in layout in its tab. */
 export function applyLayout(name: LayoutName) {
+  arrange(LAYOUTS[name], name);
+}
+
+/** Arranges a tab, which may not be open yet. */
+function arrange(tab: Tab, layout: LayoutName | Arrangement) {
+  localStorage.setItem(storage(tab), JSON.stringify(layout));
+  if (useTab.getState().tab === tab) restore(tab);
+  else openTab(tab);
+}
+
+function build(name: LayoutName) {
   if (!api) return;
   api.clear();
   const { width, height } = api;
@@ -73,15 +125,16 @@ export function applyLayout(name: LayoutName) {
     add("properties", { referencePanel: "patchlist", direction: "right" }, { initialWidth: 300 });
     add("add", { referencePanel: "properties", direction: "within" });
   } else if (name === "Scenes") {
-    add("effects");
-    add("stage", { referencePanel: "effects", direction: "below" }, { initialHeight: 290 });
+    add("board");
+    add("stage", { referencePanel: "board", direction: "below" }, { initialHeight: Math.min(330, height / 2) });
     add("functions", { referencePanel: "stage", direction: "right" }, { initialWidth: width * 0.58 });
-    add("scenes", { referencePanel: "effects", direction: "right" }, { initialWidth: width * 0.55 });
-    add("scene", { referencePanel: "scenes", direction: "right" }, { initialWidth: width * 0.39 });
-    add("presets", { referencePanel: "effects", direction: "within" });
-    add("masters", { referencePanel: "scene", direction: "within" });
-    api.getPanel("effects")?.api.setActive();
-    api.getPanel("scene")?.api.setActive();
+    add("scene", { referencePanel: "board", direction: "right" }, { initialWidth: width * 0.45 });
+    add("scenes", { referencePanel: "board", direction: "within" });
+    add("autoscript", { referencePanel: "board", direction: "within" });
+    add("effects", { referencePanel: "scene", direction: "within" });
+    add("presets", { referencePanel: "scene", direction: "within" });
+    add("masters", { referencePanel: "functions", direction: "within" });
+    for (const id of ["board", "scene", "functions"] as const) api.getPanel(id)?.api.setActive();
   } else if (name === "Timeline") {
     add("timeline");
     add("stage", { referencePanel: "timeline", direction: "below" }, { initialHeight: Math.min(290, height / 2) });
@@ -103,7 +156,8 @@ export function applyLayout(name: LayoutName) {
 }
 
 const OWN = "hertz.layouts";
-type OwnLayouts = Record<string, ReturnType<DockviewApi["toJSON"]>>;
+/** Layouts from before there were tabs have no tab. */
+type OwnLayouts = Record<string, Arrangement & { tab?: Tab }>;
 
 /** Layouts saved on this computer, by name. */
 export function ownLayouts(): OwnLayouts {
@@ -116,7 +170,7 @@ export function ownLayouts(): OwnLayouts {
 
 /** Saves how the panels are arranged now. The same name replaces the layout. */
 export function saveLayout(name: string) {
-  if (api) localStorage.setItem(OWN, JSON.stringify({ ...ownLayouts(), [name]: api.toJSON() }));
+  if (api) localStorage.setItem(OWN, JSON.stringify({ ...ownLayouts(), [name]: { ...api.toJSON(), tab: useTab.getState().tab } }));
 }
 
 export function deleteLayout(name: string) {
@@ -126,32 +180,64 @@ export function deleteLayout(name: string) {
 
 export function openLayout(name: string) {
   const layout = ownLayouts()[name];
-  if (!api || !layout) return;
-  try {
-    api.fromJSON(layout);
-  } catch {
-    // Saved by a version with other panels.
-    applyLayout("Patch");
+  if (!layout) return;
+  // Saved by a version with other panels.
+  if (!Object.values(layout.panels).every((panel) => (panel.contentComponent ?? "") in components)) {
     throw new Error(`The layout ${name} does not fit this version of Hertz.`);
   }
+  const { tab, ...arrangement } = layout;
+  arrange(tab ?? tabFor(Object.keys(layout.panels)), arrangement);
 }
+
+/** A panel to show as soon as its tab is open. */
+let wanted: PanelId | null = null;
 
 /** Shows a panel, putting it back if it was closed. */
 export function showPanel(id: PanelId) {
-  (api?.getPanel(id) ?? add(id)).api.setActive();
+  if (api) {
+    // Autoscript needs room, and every built-in layout starts with its largest panel.
+    const largest = id === "autoscript" ? api.panels[0] : undefined;
+    return (api.getPanel(id) ?? add(id, largest && { referencePanel: largest, direction: "within" })).api.setActive();
+  }
+  // The Touch page is open.
+  wanted = id;
+  openTab(homeOf(id));
 }
 
-function ready(event: DockviewReadyEvent) {
-  api = event.api;
+const read = (key: string): unknown => {
   try {
-    // The arrangement belongs to this computer's screen, so it stays out of the project file.
-    api.fromJSON(JSON.parse(localStorage.getItem(STORAGE) ?? ""));
+    return JSON.parse(localStorage.getItem(key) ?? "null");
   } catch {
-    applyLayout("Patch");
+    return null;
   }
+};
+
+/** Puts the panels of a tab back where they were. The arrangement belongs to this computer's screen, so it stays out of the project file. */
+function restore(tab: Tab) {
+  const saved = read(storage(tab));
+  const before = read(BEFORE_TABS) as Arrangement | null;
+  const first = layoutsOf(tab)[0]!;
+  if (isBuiltIn(saved)) return build(saved);
+  const arrangement = (saved ?? (before?.panels && tabFor(Object.keys(before.panels)) === tab ? before : null)) as Arrangement | null;
+  if (!arrangement) return build(first);
+  try {
+    api!.fromJSON(arrangement);
+  } catch {
+    build(first);
+  }
+}
+
+function ready(tab: Tab, event: DockviewReadyEvent) {
+  api = event.api;
+  restore(tab);
+  if (wanted) showPanel(wanted);
   api.onDidLayoutChange(() => {
-    localStorage.setItem(STORAGE, JSON.stringify(event.api.toJSON()));
+    // Closing a tab also takes its panels apart, which is not a change to keep.
+    if (event.api === api && useTab.getState().tab === tab) localStorage.setItem(storage(tab), JSON.stringify(event.api.toJSON()));
   });
 }
 
-export const Workspace = () => <DockviewReact className="workspace" theme={theme} components={components} onReady={ready} />;
+export function Workspace({ tab }: { tab: Tab }) {
+  useEffect(() => { wanted = null; }, []);
+  return <DockviewReact className="workspace" theme={theme} components={components} onReady={(event) => ready(tab, event)} />;
+}

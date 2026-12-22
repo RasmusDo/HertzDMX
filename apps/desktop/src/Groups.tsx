@@ -7,7 +7,7 @@ import { select, send, useApp } from "./store";
 import type { Group } from "./types";
 
 /** Buttons that select a group of lights, in the order they were picked. */
-export function Groups() {
+export function Groups({ touch = false }: { touch?: boolean }) {
   const groups = useApp((s) => s.show?.project.groups);
   const selection = useApp((s) => s.selection);
   const [name, setName] = useState<string | null>(null);
@@ -35,16 +35,16 @@ export function Groups() {
   return (
     <>
       {byFolder(groups ?? [], (g) => g.folder).map(([folder, inside]) => (folder ? (
-        <Menu key={folder} up label={folder} items={inside.map((g) => ({ label: g.name, run: () => select(g.fixtures), onContextMenu: (e) => menu(e, g) }))} />
+        <Menu key={folder} up label={folder} items={inside.map((g) => ({ label: g.name, run: () => select(g.fixtures), onContextMenu: touch ? undefined : (e) => menu(e, g) }))} />
       ) : inside.map((g) => (
-        <button key={g.id} title="Right-click to rename or delete" onClick={() => select(g.fixtures)} onContextMenu={(e) => menu(e, g)}>{g.name}</button>
+        <button key={g.id} title={touch ? undefined : "Right-click to rename or delete"} onClick={() => select(g.fixtures)} onContextMenu={touch ? undefined : (e) => menu(e, g)}>{g.name}</button>
       ))))}
-      {name === null ? (
+      {!touch && (name === null ? (
         <button disabled={!selection.length} title="Saves the selected lights as a group" onClick={() => setName("")}><Plus size={12} /> Group</button>
       ) : (
         <input autoFocus aria-label="Group name" placeholder="Name or folder/name" value={name} onChange={(e) => setName(e.target.value)} onBlur={save}
           onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") stop(); }} />
-      )}
+      ))}
     </>
   );
 }

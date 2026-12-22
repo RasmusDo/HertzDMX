@@ -1369,6 +1369,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "hertz-autoscript"
+version = "0.1.0"
+dependencies = [
+ "hertz-engine",
+ "hertz-fixtures",
+ "hertz-model",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "hertz-control"
 version = "0.1.0"
 dependencies = [
@@ -1385,12 +1396,14 @@ name = "hertz-desktop"
 version = "0.1.0"
 dependencies = [
  "hertz-audio",
+ "hertz-autoscript",
  "hertz-control",
  "hertz-engine",
  "hertz-fixtures",
  "hertz-model",
  "hertz-output",
  "hertz-project",
+ "hertz-sync",
  "objc2-foundation",
  "serde",
  "serde_json",
@@ -1460,6 +1473,16 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "zip",
+]
+
+[[package]]
+name = "hertz-sync"
+version = "0.1.0"
+dependencies = [
+ "hertz-model",
+ "network-interface",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2171,6 +2194,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee6cda3051665f1fb8d9e08fc35c96d5a244fb1be711a03b71118828afc9a873"
 dependencies = [
  "jni-sys 0.3.1",
+]
+
+[[package]]
+name = "network-interface"
+version = "2.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ddcb8865ad3d9950f22f42ffa0ef0aecbfbf191867b3122413602b0a360b2a6"
+dependencies = [
+ "cc",
+ "libc",
+ "thiserror 2.0.21",
+ "winapi",
 ]
 
 [[package]]

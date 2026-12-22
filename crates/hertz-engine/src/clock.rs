@@ -1,7 +1,7 @@
 //! Tempo and speed. Both are running positions, so a new tempo or speed never makes a running
 //! effect jump.
 
-use hertz_model::{MasterId, MasterKind, Project, Time, MAIN_MASTER};
+use hertz_model::{MasterId, MasterKind, OutsideBeat, Project, Time, MAIN_MASTER};
 use serde::Serialize;
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
@@ -11,6 +11,14 @@ const START_BPM: f32 = 120.0;
 const MAX_SPEED: f32 = 10.0;
 /// Taps older than this no longer count.
 const TAP_WINDOW: Duration = Duration::from_secs(3);
+/// How much faster or slower the main tempo runs for each beat it is away from the outside beat.
+const STEERING: f64 = 2.0;
+/// The most it runs faster or slower. Below 1, so that the beat never goes backwards.
+const MAX_STEERING: f64 = 0.5;
+/// A quarter of the outside tempo is one beat per bar. Slower than that, it would be unclear in
+/// which bar the beat falls.
+const SCALE: std::ops::RangeInclusive<f32> = 0.25..=4.0;
+const FOLLOWING: &str = "The tempo follows the DJ. Turn off DJ sync to set it yourself.";
 
 #[derive(Debug, Clone)]
 struct Beat {
@@ -18,6 +26,12 @@ struct Beat {
     /// Beats since the master was created.
     position: f64,
     taps: VecDeque<Duration>,
+    /// Goes faster or slower than `bpm` for a moment, to catch up with an outside beat.
+    steer: f64,
+    /// 2 for double the outside tempo, 0.5 for half.
+    scale: f32,
+    /// An outside beat decides the tempo at the moment.
+    following: bool,
 }
 
 impl Default for Beat {
@@ -26,7 +40,17 @@ impl Default for Beat {
             bpm: START_BPM,
             position: 0.0,
             taps: VecDeque::new(),
+            steer: 1.0,
+            scale: 1.0,
+            following: false,
         }
+    }
+}
+
+impl Beat {
+    /// Beats per millisecond, with the steering.
+    fn pace(&self) -> f64 {
+        f64::from(self.bpm) / 60_000.0 * self.steer
     }
 }
 
@@ -80,7 +104,7 @@ impl Clocks {
         let beat = Beat {
             bpm,
             position: ms * f64::from(bpm) / 60_000.0,
-            taps: VecDeque::new(),
+            ..Beat::default()
         };
         let speed = Speed {
             value: 1.0,
@@ -99,7 +123,7 @@ impl Clocks {
         let passed = now.saturating_sub(before).as_secs_f64() * 1000.0;
         self.now = Some(now.max(before));
         for beat in self.beats.values_mut() {
-            beat.position += passed * f64::from(beat.bpm) / 60_000.0;
+            beat.position += passed * beat.pace();
         }
         for speed in self.speeds.values_mut() {
             speed.position += passed * f64::from(speed.value);
@@ -140,6 +164,33 @@ impl Clocks {
         f64::from(self.beat(id).bpm) / 60_000.0
     }
 
+    /// How fast the position really moves, which differs while the tempo catches up with a DJ.
+    /// Everything that counts beats needs this one to stay in step with the position.
+    pub fn pace(&self, id: MasterId) -> f64 {
+        self.beat(id).pace()
+    }
+
+    /// Lets the main tempo follow a DJ. Instead of jumping, the beat runs a little faster or
+    /// slower until it matches, which takes about two beats at most. Without an outside beat, the
+    /// last tempo goes on.
+    pub fn follow(&mut self, outside: Option<OutsideBeat>) {
+        let Some(beat) = self.beats.get_mut(&MAIN_MASTER) else {
+            return;
+        };
+        let outside = outside.filter(|o| o.bpm.is_finite() && o.bpm > 0.0 && o.bar.is_finite());
+        beat.following = outside.is_some();
+        beat.steer = 1.0;
+        let Some(outside) = outside else { return };
+        let mut scale = beat.scale;
+        while outside.bpm * scale > *BPM.end() && scale > *SCALE.start() {
+            scale /= 2.0;
+        }
+        beat.bpm = (outside.bpm * scale).clamp(*BPM.start(), *BPM.end());
+        let behind = outside.bar * f64::from(scale) - beat.position;
+        let behind = behind - behind.round();
+        beat.steer += (behind * STEERING).clamp(-MAX_STEERING, MAX_STEERING);
+    }
+
     pub fn speed_position(&self, id: MasterId) -> f64 {
         let main = &self.speeds[&MAIN_MASTER];
         self.speeds.get(&id).unwrap_or(main).position
@@ -156,23 +207,41 @@ impl Clocks {
             .ok_or_else(|| "That beat master is no longer in the project.".into())
     }
 
+    /// The same, but refused while the tempo follows a DJ.
+    fn free_beat_mut(&mut self, id: MasterId) -> Result<&mut Beat, String> {
+        let beat = self.beat_mut(id)?;
+        if beat.following {
+            return Err(FOLLOWING.into());
+        }
+        Ok(beat)
+    }
+
     pub fn set_bpm(&mut self, id: MasterId, bpm: f32) -> Result<(), String> {
         if !bpm.is_finite() {
             return Err("The tempo must be a number.".into());
         }
-        self.beat_mut(id)?.bpm = bpm.clamp(*BPM.start(), *BPM.end());
+        self.free_beat_mut(id)?.bpm = bpm.clamp(*BPM.start(), *BPM.end());
         Ok(())
     }
 
     pub fn scale_bpm(&mut self, id: MasterId, factor: f32) -> Result<(), String> {
-        let bpm = self.beat_mut(id)?.bpm;
-        self.set_bpm(id, bpm * factor)
+        let beat = self.beat_mut(id)?;
+        if !beat.following {
+            let bpm = beat.bpm * factor;
+            return self.set_bpm(id, bpm);
+        }
+        let scale = beat.scale * factor;
+        if !SCALE.contains(&scale) || scale.log2().fract() != 0.0 {
+            return Err("A tempo that follows the DJ goes from a quarter to four times.".into());
+        }
+        beat.scale = scale;
+        Ok(())
     }
 
     /// Sets the tempo to the average of the recent taps. The first tap only starts the count.
     pub fn tap(&mut self, id: MasterId) -> Result<(), String> {
         let now = self.now.unwrap_or_default();
-        let beat = self.beat_mut(id)?;
+        let beat = self.free_beat_mut(id)?;
         beat.taps.retain(|tap| now - *tap <= TAP_WINDOW);
         beat.taps.push_back(now);
         let gaps = beat.taps.len() - 1;
@@ -185,7 +254,7 @@ impl Clocks {
 
     /// Makes this moment a beat. Returns how far the position moved, at most half a beat.
     pub fn sync_beat(&mut self, id: MasterId) -> Result<f64, String> {
-        let beat = self.beat_mut(id)?;
+        let beat = self.free_beat_mut(id)?;
         let moved = beat.position.round() - beat.position;
         beat.position += moved;
         Ok(moved)

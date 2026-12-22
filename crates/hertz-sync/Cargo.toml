@@ -1,0 +1,14 @@
+[package]
+name = "hertz-sync"
+description = "Follows the tempo of DJ players over PRO DJ LINK"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+
+[dependencies]
+hertz-model.workspace = true
+network-interface = "2"
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
