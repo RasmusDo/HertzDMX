@@ -4,6 +4,7 @@ mod control;
 mod effect;
 mod look;
 mod media;
+mod output;
 mod profile;
 mod shared;
 
@@ -11,6 +12,7 @@ pub use control::*;
 pub use effect::*;
 pub use look::*;
 pub use media::*;
+pub use output::*;
 pub use profile::*;
 
 use serde::{Deserialize, Serialize};
@@ -238,12 +240,4 @@ fn unique(what: &'static str, ids: impl Iterator<Item = u32>) -> Result<(), Mode
         }
     }
     Ok(())
-}
-
-/// Somewhere DMX can be sent. `send` runs on the frame loop, so it must never block.
-pub trait DmxOutput: Send {
-    fn label(&self) -> String;
-    /// The show universe this output carries.
-    fn universe(&self) -> u16;
-    fn send(&mut self, data: &Universe) -> std::io::Result<()>;
 }

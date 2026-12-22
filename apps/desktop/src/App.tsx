@@ -5,6 +5,7 @@ import { BackupsDialog, RecoveryDialog } from "./Backups";
 import { forwardKeys, stopLearning } from "./keys";
 import { Menu } from "./Menu";
 import { OutputDialog } from "./OutputDialog";
+import { summarize } from "./outputs";
 import { fileName, isProgrammerEmpty, newProject, openProject, saveProject, select, send, useApp } from "./store";
 import { applyLayout, LAYOUTS, PANELS, type PanelId, showPanel, Workspace } from "./workspace";
 
@@ -150,8 +151,8 @@ function Tempo() {
 
 function StatusBar({ onOutputs }: { onOutputs: () => void }) {
   // Read as text so the bar redraws only when the status changes, not on every frame.
-  const failure = useApp((s) => s.live?.outputs.find((o) => o.error)?.error ?? null);
-  const sending = useApp((s) => s.live?.outputs.map((o) => `${o.label} (universe ${o.universe})`).join(", ") ?? "");
+  const output = useApp((s) => summarize(s.live?.outputs ?? []).text);
+  const outputState = useApp((s) => summarize(s.live?.outputs ?? []).state);
   const lights = useApp((s) => s.show?.project.fixtures.length ?? 0);
   const selected = useApp((s) => s.selection.length);
   const [time, setTime] = useState(() => new Date());
@@ -161,8 +162,8 @@ function StatusBar({ onOutputs }: { onOutputs: () => void }) {
   }, []);
   return (
     <footer className="status-bar">
-      <button className={failure ? "bad" : sending ? "good" : ""} onClick={onOutputs}>
-        <i />{failure ? `Output error: ${failure}` : sending ? `Sending to ${sending}` : "No DMX output set up"}
+      <button className={`status ${outputState ?? ""}`} title={output} onClick={onOutputs}>
+        <i /><span>{output}</span>
       </button>
       <span className="space" />
       <span>{lights} {lights === 1 ? "light" : "lights"}, {selected} selected</span>

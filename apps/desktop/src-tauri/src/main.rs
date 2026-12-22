@@ -2,12 +2,12 @@
 
 mod control;
 mod fixtures;
+mod outputs;
 mod projects;
 
 use hertz_control::Controls;
 use hertz_engine::{Command, Engine, Event, Planned, Snapshot};
-use hertz_model::{DmxOutput, EffectTemplate, Project};
-use hertz_output::{ArtNetConfig, ArtNetOutput};
+use hertz_model::{EffectTemplate, Project};
 use serde::{de::DeserializeOwned, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -52,23 +52,6 @@ fn effect_templates() -> Vec<EffectTemplate> {
     hertz_model::effect_templates()
 }
 
-#[tauri::command(async)]
-fn outputs(app: AppHandle) -> Result<Vec<ArtNetConfig>, String> {
-    read_settings(&settings_file(&app, OUTPUTS)?)
-}
-
-#[tauri::command(async)]
-fn set_outputs(
-    app: AppHandle,
-    engine: State<Engine>,
-    outputs: Vec<ArtNetConfig>,
-) -> Result<(), String> {
-    start_outputs(&engine, &outputs)?;
-    write_settings(&settings_file(&app, OUTPUTS)?, &outputs)
-}
-
-const OUTPUTS: &str = "outputs.json";
-
 /// Outputs and MIDI devices belong to this computer, so they stay out of the project file.
 fn settings_file(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
     let folder = app.path().app_config_dir().map_err(|e| e.to_string())?;
@@ -90,19 +73,6 @@ fn write_settings(path: &Path, settings: &impl Serialize) -> Result<(), String> 
         fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     }
     fs::write(path, json).map_err(|e| format!("The settings could not be saved: {e}"))
-}
-
-fn start_outputs(engine: &Engine, configs: &[ArtNetConfig]) -> Result<(), String> {
-    let mut outputs: Vec<Box<dyn DmxOutput>> = Vec::new();
-    for config in configs {
-        config.validate()?;
-        if config.enabled {
-            let output = ArtNetOutput::open(config.clone())
-                .map_err(|e| format!("Art-Net could not start: {e}"))?;
-            outputs.push(Box::new(output));
-        }
-    }
-    engine.set_outputs(outputs)
 }
 
 /// macOS slows down apps in the background and lets an idle computer sleep. Neither may happen
@@ -149,11 +119,7 @@ fn main() {
                     }
                 };
             });
-            // Bad settings must not stop Hertz from opening. The output window shows the error.
-            let configs = settings_file(app.handle(), OUTPUTS);
-            if let Ok(configs) = configs.and_then(|path| read_settings::<Vec<_>>(&path)) {
-                let _ = start_outputs(&engine, &configs);
-            }
+            app.manage(outputs::start(app.handle(), &engine));
             fixtures::start(app.handle())?;
             app.manage(control::start(app.handle(), engine.clone()));
             projects::start(app.handle(), engine.clone())?;
@@ -173,8 +139,9 @@ fn main() {
             projects::restore_backup,
             projects::decline_recovery,
             projects::discard_changes,
-            outputs,
-            set_outputs,
+            outputs::output_settings,
+            outputs::set_output_settings,
+            outputs::output_networks,
             fixtures::library_problems,
             fixtures::library_search,
             fixtures::library_profile,
@@ -197,6 +164,7 @@ fn main() {
         .expect("Hertz could not start")
         .run(|app, event| {
             if let RunEvent::Exit = event {
+                outputs::stop(&app.state::<Engine>());
                 projects::finish(app);
             }
         });
