@@ -268,6 +268,34 @@ fn the_interface_hears_how_far_each_effect_is() {
 }
 
 #[test]
+fn palettes_are_kept_in_the_project_and_can_be_undone() {
+    let mut stage = Stage::dimmers(1);
+    let save = |id: u32, name: &str| json!({ "type": "savePalette", "palette": { "id": id, "name": name, "colours": [[1, 0, 0], [0, 0, 1]] } });
+    let names = |stage: &Stage| -> Vec<_> {
+        let palettes = stage.show.project().palettes.iter();
+        palettes.map(|p| (p.id, p.name.clone())).collect()
+    };
+    stage.send(save(0, "Warm"));
+    stage.send(save(0, "Cold"));
+    stage.send(save(1, "Sunset"));
+    assert_eq!(names(&stage), [(1, "Sunset".into()), (2, "Cold".into())]);
+    stage.send(json!({ "type": "deletePalette", "palette": 1 }));
+    assert_eq!(names(&stage), [(2, "Cold".into())]);
+    stage.send(json!({ "type": "undo" }));
+    assert_eq!(names(&stage), [(1, "Sunset".into()), (2, "Cold".into())]);
+
+    let empty = json!({ "type": "savePalette", "palette": { "name": "Empty", "colours": [] } });
+    assert!(stage.try_send(empty).is_err());
+    assert!(stage.try_send(save(9, "Gone")).is_err());
+
+    // Shows from before palettes still open.
+    let mut old = serde_json::to_value(stage.show.project()).unwrap();
+    old.as_object_mut().unwrap().remove("palettes");
+    let old: Project = serde_json::from_value(old).unwrap();
+    assert!(old.palettes.is_empty() && old.validate().is_ok());
+}
+
+#[test]
 fn speed_masters_scale_timed_effects_without_a_jump_and_leave_beats_alone() {
     let mut stage = Stage::dimmers(2);
     stage.send(

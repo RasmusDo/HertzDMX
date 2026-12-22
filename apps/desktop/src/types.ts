@@ -128,6 +128,14 @@ export interface Effect {
   kind: EffectKind;
 }
 
+/** Colors to use in effects. An effect copies them. */
+export interface Palette {
+  /** 0 creates a new palette. */
+  id: number;
+  name: string;
+  colours: [number, number, number][];
+}
+
 export interface EffectTemplate {
   name: string;
   kind: EffectKind;
@@ -331,6 +339,7 @@ export interface Snapshot {
     timelines: Timeline[];
     media: MediaFile[];
     masters: Master[];
+    palettes: Palette[];
     presetFade: Time;
     controls: ControlMap;
   };
@@ -505,6 +514,8 @@ export type Command =
   | { type: "setControls"; controls: ControlMap }
   | { type: "undo" }
   | { type: "redo" }
+  | { type: "savePalette"; palette: Palette }
+  | { type: "deletePalette"; palette: number }
   | { type: "saveGroup"; group: Group }
   | { type: "deleteGroup"; group: number }
   | { type: "saveMaster"; master: Master }

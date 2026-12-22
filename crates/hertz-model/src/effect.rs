@@ -27,6 +27,20 @@ pub struct Effect {
     pub kind: EffectKind,
 }
 
+pub type PaletteId = u32;
+
+/// Colours to use in effects. An effect copies them, so changing a palette leaves shows as they are.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Palette {
+    /// 0 asks the engine for a new number.
+    #[serde(default)]
+    pub id: PaletteId,
+    pub name: String,
+    /// Red, green and blue from 0.0 to 1.0.
+    pub colours: Vec<[f32; 3]>,
+}
+
 /// How far each fixture runs behind the first, in degrees of one cycle.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
