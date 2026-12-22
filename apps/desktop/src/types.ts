@@ -179,6 +179,9 @@ export interface LiveScene {
   remainingMs: number | null;
 }
 
+/** What the engine sends after a change. The project is null when it is still the same. */
+export type ShowUpdate = Omit<Snapshot, "project"> & { project: Snapshot["project"] | null };
+
 export interface Snapshot {
   project: {
     version: number;

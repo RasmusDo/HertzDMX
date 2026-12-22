@@ -4,7 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { createQueue } from "./queue";
-import type { ControlStatus, EffectTemplate, FixtureProfile, LiveFrame, Snapshot } from "./types";
+import type { ControlStatus, EffectTemplate, FixtureProfile, LiveFrame, ShowUpdate, Snapshot } from "./types";
 
 interface AppState {
   show: Snapshot | null;
@@ -37,7 +37,11 @@ let gesture = Date.now();
 /** Every change made with the same number becomes one undo step. */
 export const newGesture = () => ++gesture;
 
-function receive(show: Snapshot) {
+function receive(update: ShowUpdate) {
+  const project = update.project ?? useApp.getState().show?.project;
+  // Only before the first complete show, which is on its way.
+  if (!project) return;
+  const show = { ...update, project };
   const ids = new Set(show.project.fixtures.map((f) => f.id));
   set((old) => {
     const { scenes } = show.project;
@@ -50,12 +54,14 @@ function receive(show: Snapshot) {
 }
 
 export async function start() {
-  await listen<Snapshot>("show-changed", (event) => receive(event.payload));
+  await listen<ShowUpdate>("show-changed", (event) => receive(event.payload));
   await listen<LiveFrame>("live-frame", (event) => set({ live: event.payload }));
   await listen<ControlStatus>("control-changed", (event) => set({ controls: event.payload }));
   set({ controls: await invoke<ControlStatus>("control_status") });
   set({ library: await invoke<FixtureProfile[]>("fixture_library"), templates: await invoke<EffectTemplate[]>("effect_templates") });
-  receive(await invoke<Snapshot>("snapshot"));
+  const first = await invoke<ShowUpdate>("snapshot");
+  // A complete show that already arrived is newer than this one.
+  if (!useApp.getState().show) receive(first);
   await getCurrentWindow().onCloseRequested(async (event) => {
     if (!(await mayDiscard())) event.preventDefault();
   });
