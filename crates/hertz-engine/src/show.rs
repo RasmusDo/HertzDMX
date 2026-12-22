@@ -7,9 +7,9 @@ use crate::timeline::{LiveTimeline, Timelines};
 use hertz_model::{
     Attribute, Clip, ClipId, ControlMap, Effect, EffectId, FixtureId, FixtureProfile, Group,
     GroupId, Lane, LaneId, Look, Master, MasterId, MasterKind, MediaFile, Mode, Orientation,
-    Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Project, SceneId, SceneSettings,
-    SoundOutput, StepId, StepTiming, Time, TimelineId, TimelineSettings, TouchPage, TouchPageId,
-    Universe, Values, MAIN_MASTER, UNIVERSE_SIZE,
+    OutsideBeat, Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Project, SceneId,
+    SceneSettings, SoundOutput, StepId, StepTiming, Time, TimelineId, TimelineSettings, TouchPage,
+    TouchPageId, Universe, Values, MAIN_MASTER, UNIVERSE_SIZE,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -542,11 +542,16 @@ impl Show {
         let ms = self.clocks.advance(now);
         self.player.advance(&self.state.project, &self.clocks, ms);
         self.timelines.advance(&self.state.project, ms);
-        let beats_per_ms = self.clocks.beats_per_ms(MAIN_MASTER);
+        let beats_per_ms = self.clocks.pace(MAIN_MASTER);
         self.fades.retain_mut(|fade| {
             fade.passed.add(ms, beats_per_ms);
             fade.passed.of(fade.length) < 1.0
         });
+    }
+
+    /// Lets the main tempo follow a beat from outside, or go on by itself. Call it for every frame.
+    pub fn follow_tempo(&mut self, outside: Option<OutsideBeat>) {
+        self.clocks.follow(outside);
     }
 
     /// Tells the sound player what to play and lets the timeline follow what is heard. Call it

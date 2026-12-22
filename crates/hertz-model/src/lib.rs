@@ -7,6 +7,7 @@ mod media;
 mod output;
 mod profile;
 mod shared;
+mod tempo;
 mod timeline;
 mod touch;
 
@@ -20,6 +21,7 @@ pub use profile::*;
 use serde::{Deserialize, Serialize};
 pub use shared::Shared;
 use std::collections::{BTreeMap, BTreeSet};
+pub use tempo::*;
 pub use timeline::*;
 pub use touch::*;
 

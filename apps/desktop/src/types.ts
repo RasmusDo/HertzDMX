@@ -288,6 +288,43 @@ export interface SoundStatus {
   error: string | null;
 }
 
+export interface SyncSettings {
+  /** While this is off, Hertz stays invisible to the players. */
+  on: boolean;
+  /** null follows the master deck. */
+  deck: number | null;
+  /** Makes the lights later. Below zero makes them earlier. */
+  lightDelayMs: number;
+}
+
+/** Sent as "dj-changed". */
+export interface SyncStatus {
+  state: "off" | "searching" | "waiting" | "following" | "error";
+  message: string;
+  advice: string | null;
+  /** The deck the tempo follows now. */
+  following: number | null;
+  decks: DeckStatus[];
+}
+
+export interface DeckStatus {
+  number: number;
+  name: string;
+  playing: boolean;
+  /** Sets the tempo of the mix. */
+  master: boolean;
+  /** null when the player does not say. */
+  onAir: boolean | null;
+  /** With the tempo slider. */
+  bpm: number | null;
+  /** 1 to 4, only while it plays. */
+  beat: number | null;
+  /** The number of the track in its rekordbox library. */
+  track: number | null;
+  positionMs: number | null;
+  lengthMs: number | null;
+}
+
 export interface Group {
   /** 0 creates a new group. */
   id: number;
