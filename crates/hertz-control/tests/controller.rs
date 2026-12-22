@@ -258,7 +258,9 @@ fn learning_listens_to_every_controller_and_pauses_the_mappings() {
 #[test]
 fn a_port_can_be_chosen_by_hand_and_a_busy_one_is_reported() {
     let desk = Desk::start(vec![hold_blackout(pad("Pad"))], &["Pad A", "Pad B"]);
-    desk.until("both ports", |d| d.status().ports == ["Pad A", "Pad B"]);
+    // The first scan can come before the mappings, and then no device is listed yet.
+    desk.until("the device", |d| !d.status().devices.is_empty());
+    assert_eq!(desk.status().ports, ["Pad A", "Pad B"]);
     assert_eq!(desk.status().devices[0].port, None);
 
     desk.midi.0.lock().unwrap().busy = true;
