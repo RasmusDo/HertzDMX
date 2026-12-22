@@ -7,10 +7,10 @@ use crate::playback::{LiveScene, Player};
 use crate::timeline::{LiveTimeline, Timelines};
 use hertz_model::{
     Attribute, Clip, ClipId, ControlMap, Effect, EffectId, FixtureId, FixtureProfile, Group,
-    GroupId, Lane, LaneId, Look, Master, MasterId, MasterKind, MediaFile, Mode, Orientation,
-    OutsideBeat, Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Project, SceneId,
-    SceneSettings, SoundOutput, StepId, StepTiming, Time, TimelineId, TimelineSettings, TouchPage,
-    TouchPageId, Universe, Values, MAIN_MASTER, UNIVERSE_SIZE,
+    GroupId, Lane, LaneId, LaserLimits, Look, Master, MasterId, MasterKind, MediaFile, Mode,
+    Orientation, OutsideBeat, Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Project,
+    SceneId, SceneSettings, SoundOutput, StepId, StepTiming, Time, TimelineId, TimelineSettings,
+    TouchPage, TouchPageId, Universe, Values, MAIN_MASTER, UNIVERSE_SIZE,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -68,6 +68,12 @@ pub enum Command {
         fixtures: Vec<FixtureId>,
         folder: String,
     },
+    /// Limits that no scene, effect or controller can cross. Undo leaves them alone, so that it
+    /// can never make a laser larger or brighter. Empty limits make a light an ordinary one again.
+    SetLimits {
+        fixtures: Vec<FixtureId>,
+        limits: Option<LaserLimits>,
+    },
     MoveFixtures {
         fixtures: BTreeSet<FixtureId>,
         dx: f32,
@@ -98,6 +104,10 @@ pub enum Command {
         value: f32,
     },
     SetBlackout {
+        on: bool,
+    },
+    /// Lets lasers give light, or cuts all of them. They are off whenever a show opens.
+    SetLasers {
         on: bool,
     },
     /// Shows these fixtures at full white without changing the show.
@@ -332,7 +342,7 @@ pub enum Command {
     },
     /// Fades the timeline out. A second stop during the fade ends it at once.
     StopTimeline,
-    /// Stops every scene and timeline and releases every held value.
+    /// Stops every scene and timeline, releases every held value and cuts the lasers.
     StopAll,
     SetSceneLevel {
         scene: SceneId,
@@ -424,6 +434,8 @@ pub struct Snapshot {
     pub conflicts: BTreeSet<FixtureId>,
     pub grand_master: f32,
     pub blackout: bool,
+    /// Whether lasers may give light.
+    pub lasers: bool,
     pub highlight: BTreeSet<FixtureId>,
     pub lowlight: bool,
     pub can_undo: bool,
@@ -479,6 +491,7 @@ pub struct Show {
     saved: Project,
     grand_master: f32,
     blackout: bool,
+    lasers: bool,
     highlight: BTreeSet<FixtureId>,
     lowlight: bool,
     undo: Vec<State>,
@@ -504,7 +517,8 @@ impl Default for Show {
 }
 
 impl Show {
-    pub fn new(project: Project) -> Self {
+    pub fn new(mut project: Project) -> Self {
+        project.limit_lasers();
         let mut clocks = Clocks::default();
         clocks.sync_masters(&project);
         Self {
@@ -515,6 +529,7 @@ impl Show {
             },
             grand_master: 1.0,
             blackout: false,
+            lasers: false,
             highlight: BTreeSet::new(),
             lowlight: false,
             undo: Vec::new(),
@@ -536,6 +551,7 @@ impl Show {
     pub fn restore(project: Project, programmer: Look, saved: Project) -> Self {
         let mut show = Self::new(project);
         show.saved = saved;
+        show.saved.limit_lasers();
         show.state.programmer = programmer;
         show.follow_state();
         show
@@ -592,6 +608,7 @@ impl Show {
             conflicts: self.state.project.conflicts(),
             grand_master: self.grand_master,
             blackout: self.blackout,
+            lasers: self.lasers,
             highlight: self.highlight.clone(),
             lowlight: self.lowlight,
             can_undo: !self.undo.is_empty(),
@@ -605,6 +622,8 @@ impl Show {
         match command {
             Command::SetGrandMaster { value } => self.grand_master = value.clamp(0.0, 1.0),
             Command::SetBlackout { on } => self.blackout = on,
+            Command::SetLasers { on } => self.lasers = on,
+            Command::SetLimits { fixtures, limits } => self.set_limits(&fixtures, limits)?,
             Command::SetHighlight { fixtures } => self.highlight = fixtures,
             Command::SetLowlight { on } => self.lowlight = on,
             Command::Undo => {
@@ -637,6 +656,7 @@ impl Show {
                 self.player.stop_all();
                 self.timelines.stop();
                 self.held_values.clear();
+                self.lasers = false;
             }
             Command::PlayTimeline { timeline, from_ms } => {
                 let start = self.player.next_start();
@@ -781,6 +801,31 @@ impl Show {
             let clocks = &self.clocks;
             self.origins.entry(key).or_insert_with(|| clocks.start());
         }
+    }
+
+    /// Also changes the versions that undo and redo go back to.
+    fn set_limits(
+        &mut self,
+        fixtures: &[FixtureId],
+        limits: Option<LaserLimits>,
+    ) -> Result<(), String> {
+        let mut next = self.state.clone();
+        next.set_limits(fixtures, limits)?;
+        self.state = next;
+        let project = &self.state.project;
+        let changed = fixtures.iter().filter_map(|id| project.fixture(*id));
+        for new in changed {
+            for state in self.undo.iter_mut().chain(&mut self.redo) {
+                let mut old = state.project.fixtures.iter_mut();
+                // A number can belong to another light in an older version.
+                let old = old.find(|f| f.id == new.id && f.profile_id == new.profile_id);
+                if let Some(old) = old {
+                    old.limits = new.limits;
+                }
+            }
+        }
+        self.gesture = None;
+        Ok(())
     }
 
     fn sync_beat(&mut self, master: MasterId) -> Result<(), String> {
@@ -952,6 +997,7 @@ impl Show {
             timelines: self.timelines.live(),
             ..Rendered::default()
         };
+        let mut lasers = Vec::new();
         for fixture in &self.state.project.fixtures {
             let Some(mode) = self.state.project.mode_of(fixture) else {
                 continue;
@@ -968,19 +1014,37 @@ impl Show {
             if !mode.has(Attribute::Dimmer) {
                 master *= values.remove(&Attribute::Dimmer).unwrap_or(1.0);
             }
-            rendered
-                .fixtures
-                .push(live(fixture.id, mode, &values, master));
+            if let Some(limits) = fixture.limits {
+                master = if self.lasers {
+                    master * limits.brightness
+                } else {
+                    0.0
+                };
+            }
+            let mut seen = live(fixture.id, mode, &values, master);
             mode.apply_master(&mut values, master);
             fixture.orientation.apply(&mut values);
+            let mut bytes = mode.encode(&values);
+            if let Some(limits) = &fixture.limits {
+                mode.limit(&mut bytes, limits);
+                if master <= 0.0 {
+                    mode.switch_off(&mut bytes);
+                }
+                if mode.is_switched_off(&bytes) {
+                    seen.intensity = 0.0;
+                }
+            }
+            rendered.fixtures.push(seen);
 
             let universe = rendered
                 .universes
                 .entry(fixture.universe)
                 .or_insert([0; UNIVERSE_SIZE as usize]);
             let start = usize::from(fixture.address) - 1;
-            for (slot, byte) in universe[start..].iter_mut().zip(mode.encode(&values)) {
-                *slot = byte;
+            if fixture.limits.is_some() {
+                lasers.push((fixture.universe, start, bytes));
+            } else {
+                universe[start..start + bytes.len()].copy_from_slice(&bytes);
             }
 
             let highlighted = self.highlight.contains(&fixture.id);
@@ -993,6 +1057,12 @@ impl Show {
                 let source = does.filter_map(|a| marks?.get(&a).copied()).max();
                 let held = highlighted.then_some(Source::Held);
                 *slot = held.or(source).map_or(0, |source| source as u8);
+            }
+        }
+        // Lasers go last, so that no other light on the same addresses can change them.
+        for (universe, start, bytes) in lasers {
+            if let Some(universe) = rendered.universes.get_mut(&universe) {
+                universe[start..start + bytes.len()].copy_from_slice(&bytes);
             }
         }
         rendered
@@ -1185,7 +1255,9 @@ impl State {
             | Command::PlayTimeline { .. }
             | Command::PauseTimeline
             | Command::SeekTimeline { .. }
-            | Command::StopTimeline => unreachable!("handled in Show::apply"),
+            | Command::StopTimeline
+            | Command::SetLasers { .. }
+            | Command::SetLimits { .. } => unreachable!("handled in Show::apply"),
         }
         Ok(())
     }

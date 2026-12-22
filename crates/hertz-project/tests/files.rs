@@ -35,6 +35,7 @@ fn project() -> Project {
             y: 3.5,
             orientation: Default::default(),
             folder: "Väggar".into(),
+            limits: None,
         }],
         ..Default::default()
     }
@@ -194,6 +195,8 @@ fn a_show_with_scenes_and_mappings_loses_nothing() {
         "version-2-folders",
         "version-3-timeline",
         "version-4-palettes",
+        "version-4-laser",
+        "version-5-laser-limits",
     ] {
         let path = format!("tests/shows/{name}.hertz");
         let path = Path::new(&path);

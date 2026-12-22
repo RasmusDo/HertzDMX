@@ -1,6 +1,7 @@
 import { Eraser, Moon, OctagonX, Pencil, Plus, Timer, Waves } from "lucide-react";
 import type { CSSProperties } from "react";
 import { create } from "zustand";
+import { LaserSwitch } from "./LaserSwitch";
 import { applyPreset, swatch } from "./Presets";
 import { SceneBoard } from "./SceneBoard";
 import { StageView } from "./StageView";
@@ -33,6 +34,8 @@ export function Touch() {
         {pages.map((p) => <button key={p.id} aria-pressed={p === page} onClick={() => useOpen.setState({ page: p.id })}>{p.name}</button>)}
         <button title="Makes a page where you place your own buttons and faders" onClick={add}><Plus size={13} /> Page</button>
         <span className="space" />
+        {/* The overview has its own. A page can not leave it out. */}
+        {page && <LaserSwitch className="" size={16} />}
         {page && <button aria-pressed={editing} onClick={() => useOpen.setState({ editing: !editing })}><Pencil size={13} /> {editing ? "Done" : "Edit"}</button>}
       </nav>
       {!page ? <Overview show={show} /> : editing ? <TouchPageEditor key={page.id} page={page} /> : <TouchPageView page={page} />}
@@ -106,6 +109,7 @@ function Faders({ show }: { show: Snapshot }) {
       <div className="touch-keys">
         <button className={lit ? "lit" : ""} disabled={following} title={following ? "The tempo follows the DJ" : undefined} onPointerDown={() => send({ type: "tapTempo" })}
           onKeyDown={(e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) send({ type: "tapTempo" }); }}><Timer size={18} />{following ? "DJ" : "Tap"} {bpm}</button>
+        <LaserSwitch className="" size={18} />
         <button className="stop" aria-pressed={show.blackout} onClick={() => send({ type: "setBlackout", on: !show.blackout })}><Moon size={18} />Blackout</button>
         <button onClick={() => send({ type: "stopAll" })}><OctagonX size={18} />Stop all</button>
       </div>

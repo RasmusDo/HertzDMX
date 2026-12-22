@@ -131,7 +131,7 @@ impl<'a> Rig<'a> {
             let categories = profile.map_or(&[][..], |p| &p.categories);
             let is = |names: &[&str]| categories.iter().any(|c| names.contains(&c.as_str()));
             let mixes = mode.has(Attribute::Red) || mode.has(Attribute::Cyan);
-            let reason = if is(&["Laser"]) {
+            let reason = if is(&["Laser"]) || fixture.limits.is_some() {
                 Some(Reason::Laser)
             } else if is(&["Smoke", "Hazer"]) || mode.has(Attribute::Fog) {
                 Some(Reason::Fog)

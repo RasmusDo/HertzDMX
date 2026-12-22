@@ -25,9 +25,9 @@ const KNOWN: Partial<Record<Attribute, [Category, string]>> = {
   cyan: ["Color", "Cyan filter"], magenta: ["Color", "Magenta filter"], yellow: ["Color", "Yellow filter"],
   colourTemperature: ["Color", "Color temperature"], colourWheel: ["Color", "Color wheel"], colourWheel2: ["Color", "Color wheel 2"],
   colourPreset: ["Color", "Color presets"],
-  pan: ["Position", "Pan"], tilt: ["Position", "Tilt"], panRotation: ["Position", "Pan rotation"],
+  pan: ["Position", "Pan"], tilt: ["Position", "Tilt"], pan2: ["Position", "Pan 2"], tilt2: ["Position", "Tilt 2"], panRotation: ["Position", "Pan rotation"],
   tiltRotation: ["Position", "Tilt rotation"], panTiltSpeed: ["Position", "Pan/tilt speed"],
-  strobe: ["Beam", "Strobe"], zoom: ["Beam", "Zoom"], focus: ["Beam", "Focus"], iris: ["Beam", "Iris"], frost: ["Beam", "Frost"],
+  strobe: ["Beam", "Strobe"], zoom: ["Beam", "Zoom"], zoom2: ["Beam", "Zoom 2"], focus: ["Beam", "Focus"], iris: ["Beam", "Iris"], frost: ["Beam", "Frost"],
   gobo: ["Beam", "Gobo"], goboRotation: ["Beam", "Gobo rotation"], gobo2: ["Beam", "Gobo 2"], goboRotation2: ["Beam", "Gobo 2 rotation"],
   prism: ["Beam", "Prism"], prismRotation: ["Beam", "Prism rotation"],
   effect: ["Other", "Programs"], effectSpeed: ["Other", "Program speed"], soundSensitivity: ["Other", "Sound sensitivity"],
@@ -35,6 +35,20 @@ const KNOWN: Partial<Record<Attribute, [Category, string]>> = {
 };
 const ORDER = Object.keys(KNOWN) as Attribute[];
 const place = (attribute: Attribute) => (attribute in KNOWN ? ORDER.indexOf(attribute) : ORDER.length);
+
+/** True for the part of a channel that turns a laser off. */
+export const isOff = ({ label }: Range) => /laser off|beam off|light off|blackout/i.test(label ?? "");
+
+/** Parts of a channel that have no attribute of their own, by where they are on that part. At 0 the rest of the channel is in charge. */
+function named(ranges: Range[], attribute: Attribute): Range[] {
+  if (!attribute.startsWith("other")) return [];
+  const found = ranges.flatMap(({ level, ...range }) => {
+    if (level?.attribute !== attribute || !range.label) return [];
+    const [from, to] = [level.start, level.end].map((v) => Math.round(v * 255)).sort((a, b) => a - b) as [number, number];
+    return [{ ...range, from, to }];
+  });
+  return found.length && found.every((r) => r.from > 0) ? [{ from: 0, to: 0, label: "Off" }, ...found] : found;
+}
 
 const cache = new WeakMap<Mode, Control[]>();
 
@@ -52,14 +66,15 @@ export function controlsOf(mode: Mode): Control[] {
       return;
     }
     const [category, label] = KNOWN[attribute] ?? ["Other", channel.label || attribute];
-    found.set(attribute, { attribute, label, category, default: value, choices, degrees: channel.attribute === attribute ? channel.degrees : undefined });
+    // What turns a laser on belongs with the dimmers of other lights.
+    found.set(attribute, { attribute, label, category: category === "Other" && choices.some(isOff) ? "Dimmer" : category, default: value, choices, degrees: channel.attribute === attribute ? channel.degrees : undefined });
   };
   const visit = (channel: Channel) => {
     if (channel.fine) return;
     const ranges = channel.ranges ?? [];
     add(channel.attribute, channel.default, channel, ranges.filter((r) => !r.level && r.label));
     // A part of the channel can control something else, such as strobe above the dimmer.
-    for (const { level } of ranges) if (level) add(level.attribute, 0, channel, []);
+    for (const { level } of ranges) if (level) add(level.attribute, 0, channel, level.attribute === channel.attribute ? [] : named(ranges, level.attribute));
     for (const alternative of channel.alternatives ?? []) visit(alternative.channel);
   };
   mode.channels.forEach(visit);

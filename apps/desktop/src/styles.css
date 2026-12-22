@@ -488,3 +488,16 @@ label.bar { display: flex; }
 .touch-hues button { flex: 1; height: 28px; padding: 0; }
 .touch-hues button[style] { background: hsl(var(--hue) 45% 45%); }
 .touch-hues button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--text); }
+.pad b { position: absolute; border: 1px solid var(--good); background: rgb(79 209 131 / 0.14); pointer-events: none; }
+.laser-limits { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--edge); border-radius: 6px; }
+.laser-limits .warning { color: var(--warn); }
+.laser-limits .limit span { display: flex; justify-content: space-between; }
+.laser-limits .limit input { padding: 0; accent-color: var(--accent); }
+.laser-limits .area { display: flex; flex-wrap: wrap; gap: 10px; }
+.laser-limits .sides { display: grid; gap: 4px; align-content: start; }
+.laser-limits .sides label { grid-template-columns: 52px 56px; align-items: center; }
+.choices option:disabled { opacity: 0.45; }
+.laser-switch { position: relative; overflow: hidden; touch-action: none; }
+.laser-switch.on { background: var(--warn); color: var(--on-accent); }
+.laser-switch.holding::after { content: ""; position: absolute; left: 0; bottom: 0; height: 4px; width: 100%; background: var(--warn); animation: hold 0.8s linear; }
+@keyframes hold { from { width: 0; } }
