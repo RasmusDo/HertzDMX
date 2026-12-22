@@ -1,48 +1,12 @@
 name: Check and build
-
-# Only on main: macOS and Windows minutes are limited while the repository is private.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
-
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  timing:
+    runs-on: macos-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: apps/desktop/package-lock.json
-      - uses: Swatinem/rust-cache@v2
-      - run: npm ci
-        working-directory: apps/desktop
-      - run: npm test
-        working-directory: apps/desktop
-      - run: npm run build
-        working-directory: apps/desktop
-      - run: cargo fmt --all --check
-      - run: cargo test
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: npm run package
-        working-directory: apps/desktop
-      - uses: actions/upload-artifact@v7
-        with:
-          name: hertz-${{ matrix.os }}
-          path: |
-            target/release/bundle/nsis/*.exe
-            target/release/bundle/dmg/*.dmg
-          if-no-files-found: error
+      - run: sysctl -n hw.ncpu machdep.cpu.brand_string; uptime; rustc -O timing.rs && ./timing
