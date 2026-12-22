@@ -90,6 +90,7 @@ fn dimmer(points: &[(f32, f32, Line)], beats: f32) -> EffectKind {
         duration: Time::Beats(beats),
         looped: true,
         blend: Blend::Replace,
+        random: None,
     }
 }
 

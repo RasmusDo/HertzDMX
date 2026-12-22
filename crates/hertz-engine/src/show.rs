@@ -1,6 +1,6 @@
 use crate::clock::{Clocks, LiveBeat, Origin, Passed};
 use crate::edit::{NewLane, NewLooks};
-use crate::effects::{cycles, Masters};
+use crate::effects::{cycles, places, Masters};
 use crate::lasers::LaserSlots;
 use crate::layers::{blend, cover, mark, render_look, EffectKey, Frame, Layer, Source, Sources};
 use crate::patch::Place;
@@ -11,7 +11,7 @@ use hertz_model::{
     Group, GroupId, Lane, LaneId, LaserLimits, Look, Master, MasterId, MasterKind, MediaFile, Mode,
     Orientation, OutsideBeat, Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Project,
     SceneId, SceneSettings, SoundOutput, StepId, StepTiming, Time, TimelineId, TimelineSettings,
-    Universe, Values, MAIN_MASTER, UNIVERSE_SIZE,
+    TouchPage, TouchPageId, Universe, Values, MAIN_MASTER, UNIVERSE_SIZE,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -141,6 +141,14 @@ pub enum Command {
     },
     DeletePalette {
         palette: PaletteId,
+    },
+    SaveTouchPage {
+        page: TouchPage,
+        #[serde(default)]
+        gesture: Option<u64>,
+    },
+    DeleteTouchPage {
+        page: TouchPageId,
     },
     SaveGroup {
         group: Group,
@@ -463,6 +471,8 @@ pub struct LiveEffect {
     pub effect: EffectId,
     /// Counts up. The fraction is how far the first fixture is into its round, before its phase.
     pub cycles: f64,
+    /// Only for random effects: how far each light is along the curve. 1.0 waits for its turn.
+    pub places: Vec<f32>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -725,7 +735,8 @@ impl Show {
                     }
                     Command::SavePreset { gesture, .. }
                     | Command::SaveEffect { gesture, .. }
-                    | Command::SaveClips { gesture, .. } => *gesture,
+                    | Command::SaveClips { gesture, .. }
+                    | Command::SaveTouchPage { gesture, .. } => *gesture,
                     _ => None,
                 };
                 let fade = match &edit {
@@ -977,9 +988,12 @@ impl Show {
         effects
             .map(|effect| {
                 let origin = self.origins.get(&(None, effect.id)).unwrap_or(&start);
+                let fixtures = self.state.project.members(&effect.fixtures, &effect.groups);
+                let masters = Masters::default();
                 LiveEffect {
                     effect: effect.id,
-                    cycles: cycles(effect, &self.clocks, origin, Masters::default()),
+                    cycles: cycles(effect, &self.clocks, origin, masters),
+                    places: places(effect, &fixtures, &self.clocks, origin, masters),
                 }
             })
             .collect()
@@ -1194,6 +1208,9 @@ impl State {
             Command::ClearProgrammer => self.programmer = Look::default(),
             Command::SetControls { controls } => {
                 controls.validate().map_err(|e| e.to_string())?;
+                for page in &mut self.project.touch_pages {
+                    page.keep_layers(&controls.layers);
+                }
                 self.project.controls = controls;
             }
             Command::AddLooks { looks, lane } => {
@@ -1204,6 +1221,8 @@ impl State {
             }
             Command::SavePalette { palette } => self.save_palette(palette)?,
             Command::DeletePalette { palette } => self.delete_palette(palette),
+            Command::SaveTouchPage { page, .. } => self.save_touch_page(page)?,
+            Command::DeleteTouchPage { page } => self.delete_touch_page(page),
             Command::SaveGroup { group } => self.save_group(group)?,
             Command::DeleteGroup { group } => self.delete_group(group),
             Command::SaveMaster { master } => self.save_master(master)?,

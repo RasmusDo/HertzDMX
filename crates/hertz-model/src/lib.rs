@@ -10,6 +10,7 @@ mod profile;
 mod shared;
 mod tempo;
 mod timeline;
+mod touch;
 
 pub use control::*;
 pub use effect::*;
@@ -24,13 +25,14 @@ pub use shared::Shared;
 use std::collections::{BTreeMap, BTreeSet};
 pub use tempo::*;
 pub use timeline::*;
+pub use touch::*;
 
 pub const UNIVERSE_SIZE: u16 = 512;
 pub const MAX_UNIVERSE: u16 = 256;
 /// Raise this in every build that saves something new, even when old projects still open. An older
 /// Hertz would otherwise open the project, drop what it does not know and lose it on the next save.
 /// Each new version needs an upgrade step in `hertz-project`.
-pub const PROJECT_VERSION: u32 = 5;
+pub const PROJECT_VERSION: u32 = 7;
 
 pub type FixtureId = u32;
 pub type Universe = [u8; UNIVERSE_SIZE as usize];
@@ -118,6 +120,8 @@ pub struct Project {
     pub preset_fade: Time,
     #[serde(default)]
     pub palettes: Vec<Palette>,
+    #[serde(default)]
+    pub touch_pages: Vec<TouchPage>,
     /// Every audio file the show uses. Saving packs them into the project file.
     #[serde(default)]
     pub media: Vec<MediaFile>,
@@ -137,6 +141,7 @@ impl Default for Project {
             timelines: Vec::new(),
             preset_fade: Time::default(),
             palettes: Vec::new(),
+            touch_pages: Vec::new(),
             media: Vec::new(),
         }
     }
@@ -162,6 +167,8 @@ pub enum ModelError {
     BadLimits(String),
     #[error("The timeline \"{0}\" is not valid.")]
     BadTimeline(String),
+    #[error("The touch page \"{0}\" is not valid.")]
+    BadTouchPage(String),
     #[error("The audio file \"{0}\" is in the project twice.")]
     DuplicateMedia(String),
     #[error(transparent)]
@@ -224,6 +231,12 @@ impl Project {
         unique("scenes", self.scenes.iter().map(|s| s.id))?;
         unique("masters", self.masters.iter().map(|m| m.id))?;
         unique("palettes", self.palettes.iter().map(|p| p.id))?;
+        unique("touch pages", self.touch_pages.iter().map(|p| p.id))?;
+        for page in &self.touch_pages {
+            if !page.is_valid() {
+                return Err(ModelError::BadTouchPage(page.name.clone()));
+            }
+        }
         for scene in &self.scenes {
             unique("steps", scene.steps.iter().map(|s| s.id))?;
         }

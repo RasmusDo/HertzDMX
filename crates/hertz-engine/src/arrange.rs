@@ -40,6 +40,9 @@ impl State {
     pub fn delete_timeline(&mut self, id: TimelineId) {
         self.project.timelines.retain(|t| t.id != id);
         self.project.controls.forget_timeline(id);
+        for page in &mut self.project.touch_pages {
+            page.forget_timeline(id);
+        }
         self.forget_unused_media();
     }
 

@@ -22,7 +22,7 @@ test("a path is sized and turned, and a place on it can be found again", () => {
 });
 
 test("lights follow each other by the spread, and a curve that plays once stops at its end", () => {
-  const effect = { phase: { start: 0, spread: 360 }, kind: { type: "curve", curves: [], duration: { unit: "beats", value: 2 }, loop: true, blend: "replace" } } as const;
+  const effect = { phase: { start: 0, spread: 360 }, kind: { type: "curve", curves: [], duration: { unit: "beats", value: 2 }, loop: true, blend: "replace", random: null } } as const;
   const at = (loop: boolean) => [0, 1, 2, 3].map((i) => progress({ ...effect, kind: { ...effect.kind, curves: [], loop } }, 1.5, i, 4));
   expect(at(true)).toEqual([0.5, 0.25, 0, 0.75]);
   expect(at(false)).toEqual([1, 1, 1, 0.75]);
@@ -46,4 +46,6 @@ test("moved points stay in order and inside the graph", () => {
 test("an effect can take longer or shorter", () => {
   const time = (value: number) => ({ unit: "beats", value }) as const;
   expect(stretch({ type: "colour", colours: [], delay: time(1), fade: time(0) }, 0.5)).toMatchObject({ delay: time(0.5), fade: time(0) });
+  const random = { type: "curve", curves: [], duration: time(1), loop: true, blend: "replace", random: { every: time(0.5), lights: 2 } } as const;
+  expect(stretch({ ...random, curves: [] }, 2)).toMatchObject({ duration: time(2), random: { every: time(1), lights: 2 } });
 });

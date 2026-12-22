@@ -2,7 +2,7 @@ import { type LucideIcon, Move, Palette, Spline } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { controlsOf } from "../attributes";
 import { useApp } from "../store";
-import type { Attribute, Effect, EffectKind, Fixture, Snapshot } from "../types";
+import type { Attribute, Effect, EffectKind, Fixture, Random, Snapshot, Time } from "../types";
 import { gradient, holdPart, pathAt, progress, sample } from "./shapes";
 
 type Type = EffectKind["type"];
@@ -41,7 +41,10 @@ const SHAPES = { circle: "Circle", eight: "Eight", square: "Square", points: "Cu
 
 export function titleOf(kind: EffectKind, functions: Map<Attribute, string>): string {
   if (kind.type === "colour") return "Color";
-  if (kind.type === "curve") return kind.curves.map((c) => functions.get(c.attribute) ?? c.attribute).join(" + ");
+  if (kind.type === "curve") {
+    const names = kind.curves.map((c) => functions.get(c.attribute) ?? c.attribute).join(" + ");
+    return kind.random ? `Random ${names.toLowerCase()}` : names;
+  }
   return SHAPES[kind.path.shape.type];
 }
 
@@ -77,12 +80,15 @@ const NUMBERED = 32;
 
 /** Marks where every light is right now. The numbers follow the order in which the effect travels. */
 export function Markers({ effect, lights, at }: { effect: Effect; lights: number; at: (x: number) => [x: number, y: number] }) {
-  const cycles = useApp((s) => s.live?.effects.find((e) => e.effect === effect.id)?.cycles);
-  if (cycles === undefined) return null;
+  const live = useApp((s) => s.live?.effects.find((e) => e.effect === effect.id));
+  if (!live) return null;
+  const random = effect.kind.type === "curve" && effect.kind.random !== null;
   const numbered = lights <= NUMBERED;
   // The first light is drawn last, so that it stays on top.
   return Array.from({ length: lights }, (_, i) => lights - 1 - i).map((i) => {
-    const [x, y] = at(progress(effect, cycles, i, lights));
+    const place = random ? live.places[i] ?? 1 : progress(effect, live.cycles, i, lights);
+    if (random && place >= 1) return null;
+    const [x, y] = at(place);
     return (
       <g key={i} className="marker" transform={`translate(${x} ${y})`}>
         <circle r={numbered ? 8 : 4} />
@@ -102,6 +108,27 @@ const DOTS = 4;
 export const trace = (at: (x: number) => [number, number], steps = STEPS) =>
   Array.from({ length: steps + 1 }, (_, i) => at(i / steps).map((v) => Math.round(v * 100) / 100).join(" ")).map((p, i) => `${i ? "L" : "M"}${p}`).join("");
 
+/** The lamps in the picture of a random effect, and the order in which they light up. */
+const LAMPS = { across: 4, order: [0, 5, 2, 7, 4, 1, 6, 3] };
+/** How many lamps still glow in a picture that stands still. */
+const TRAIL = 4;
+
+function RandomPreview({ kind, random, beat }: { kind: Extract<EffectKind, { type: "curve" }>; random: Random; beat?: number }) {
+  const count = LAMPS.order.length;
+  const points = kind.curves[0]?.points ?? [];
+  const beats = ({ unit, value }: Time) => (unit === "beats" ? value : (value * START_BPM) / 60000);
+  const picks = beat === undefined ? count : beat / (beats(random.every) || 1);
+  const trail = beat === undefined ? TRAIL : beats(kind.duration) / (beats(random.every) || 1);
+  return (
+    <svg className="preview" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} aria-hidden>
+      {LAMPS.order.map((turn, i) => {
+        const since = (((picks - turn) % count) + count) % count;
+        return <circle key={i} className="lamp" cx={15 + (i % LAMPS.across) * 22} cy={i < LAMPS.across ? 14 : 34} r={8} fillOpacity={0.12 + 0.88 * sample(points, Math.min(1, since / (trail || 1)))} />;
+      })}
+    </svg>
+  );
+}
+
 /** A small picture of an effect. With `beat`, dots move along it. */
 export function Preview({ kind, beat }: { kind: EffectKind; beat?: number }) {
   if (kind.type === "colour") {
@@ -110,6 +137,7 @@ export function Preview({ kind, beat }: { kind: EffectKind; beat?: number }) {
     // Twice as wide as its box, so that it can slide.
     return <span className="preview"><i style={{ background: gradient([...kind.colours, ...kind.colours], hold), translate: `${shift * 50}%` }} /></span>;
   }
+  if (kind.type === "curve" && kind.random) return <RandomPreview kind={kind} random={kind.random} beat={beat} />;
   const at = (x: number): [number, number] => {
     if (kind.type === "curve") {
       return [EDGE + x * (WIDTH - 2 * EDGE), HEIGHT - EDGE - sample(kind.curves[0]?.points ?? [], x) * (HEIGHT - 2 * EDGE)];

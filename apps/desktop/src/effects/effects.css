@@ -12,12 +12,14 @@
 .preview path { fill: none; stroke: var(--kind); stroke-width: 2.5; stroke-linejoin: round; }
 .preview .fill { fill: var(--kind); fill-opacity: 0.2; stroke: none; }
 .preview circle { fill: var(--text); }
+.preview .lamp { fill: var(--kind); stroke: var(--kind); stroke-opacity: 0.5; }
 
 .gallery { padding: 10px; display: grid; gap: 14px; }
 .gallery h3 svg { color: var(--kind); }
 .gallery h3 .hint { font-weight: 400; }
 .gallery section { display: grid; gap: 6px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
+.tiles > div { display: grid; }
 .tile { display: grid; gap: 4px; padding: 4px; text-align: center; background: var(--header); }
 .tile:hover:not(:disabled) { background: var(--hover); border-color: var(--kind); }
 .tile span:last-child { overflow: hidden; text-overflow: ellipsis; }

@@ -113,7 +113,9 @@ export function progress({ phase, kind }: Pick<Effect, "phase" | "kind">, cycles
 /** The same effect, taking `factor` times as long. */
 export function stretch(kind: EffectKind, factor: number): EffectKind {
   const longer = ({ unit, value }: Time): Time => ({ unit, value: round(value * factor) });
-  return kind.type === "colour" ? { ...kind, delay: longer(kind.delay), fade: longer(kind.fade) } : { ...kind, duration: longer(kind.duration) };
+  if (kind.type === "colour") return { ...kind, delay: longer(kind.delay), fade: longer(kind.fade) };
+  if (kind.type === "curve" && kind.random) return { ...kind, duration: longer(kind.duration), random: { ...kind.random, every: longer(kind.random.every) } };
+  return { ...kind, duration: longer(kind.duration) };
 }
 
 /** Moves the picked points together. They stay in order and inside the graph. */

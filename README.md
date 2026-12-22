@@ -7,6 +7,7 @@ What works today:
 - Patch generic fixtures and see which addresses are in use or clash.
 - Control lights with faders, a color picker and a pan/tilt pad, with undo and redo.
 - Three tabs along the top: Setup for the patch, Control for scenes and effects, and Touch with large buttons and faders
+- Touch pages of your own, where you place the buttons, faders and stage you want
   for running the show.
 - Arrange lights on a stage view that draws each kind of light, with its live color and where it points.
 - Scenes with steps, linked presets, effects, masters and tap tempo.
