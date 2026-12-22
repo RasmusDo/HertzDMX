@@ -48,7 +48,9 @@ td { font-variant-numeric: tabular-nums; }
 .app { height: 100vh; display: flex; flex-direction: column; }
 .app > .error { display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; background: #5a2530; }
 
-.top-bar { display: flex; align-items: center; min-height: 44px; gap: 2px; padding: 0 8px 0 4px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.top-bar { background: var(--panel); border-bottom: 1px solid var(--line); }
+.menu-row { display: flex; align-items: center; min-height: 30px; gap: 2px; padding: 2px 8px 0; }
+.tab-row { display: flex; align-items: center; min-height: 40px; gap: 2px; padding: 0 8px 0 4px; }
 .tabs { display: flex; align-self: stretch; margin-right: 10px; }
 .tabs button { padding: 2px 14px 0; background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; color: var(--quiet); font-size: 14px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 .tabs button:hover { color: var(--text); }
@@ -422,7 +424,6 @@ label.bar { display: flex; }
 /* Keeps Blackout and Stop all inside the smallest window. */
 @media (max-width: 1240px) {
   .tabs button { padding-inline: 9px; }
-  .top-bar .menu > button { padding-inline: 5px; }
   .top-bar .tempo { margin-right: 4px; }
   .top-bar .master input { width: 64px; }
   .top-bar .master output { display: none; }
