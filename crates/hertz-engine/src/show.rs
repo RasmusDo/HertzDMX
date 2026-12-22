@@ -1,6 +1,6 @@
 use crate::clock::{Clocks, LiveBeat, Origin, Passed};
 use crate::effects::Masters;
-use crate::layers::{blend, cover, render_look, EffectKey, Frame, Layer};
+use crate::layers::{blend, cover, mark, render_look, EffectKey, Frame, Layer, Source, Sources};
 use crate::patch::Place;
 use crate::playback::{LiveScene, Player};
 use hertz_model::{
@@ -348,11 +348,16 @@ pub struct LiveFixture {
     pub intensity: f32,
     pub pan: Option<f32>,
     pub tilt: Option<f32>,
+    /// 0.0 is steady light. Above that, slow to fast.
+    pub strobe: f32,
+    pub gobo: Option<f32>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct Rendered {
     pub universes: BTreeMap<u16, Universe>,
+    /// What decides each channel, as the number of a `Source`, or 0 for the default.
+    pub sources: BTreeMap<u16, Universe>,
     pub fixtures: Vec<LiveFixture>,
     pub scenes: Vec<LiveScene>,
     pub beats: Vec<LiveBeat>,
@@ -561,7 +566,7 @@ impl Show {
                     Command::ReleaseProgrammer { fade, .. } => Some(*fade),
                     _ => None,
                 };
-                let before = fade.map(|fade| (fade, self.compose(true), self.compose(false)));
+                let before = fade.map(|fade| (fade, self.compose(true).0, self.compose(false).0));
                 if let Command::SetValues {
                     fixtures, values, ..
                 } = &edit
@@ -676,7 +681,7 @@ impl Show {
 
     /// Fades whatever the last edit changed, starting from what was on stage.
     fn fade_from(&mut self, mut on_stage: Frame, before: &Frame, length: Time) {
-        let after = self.compose(false);
+        let after = self.compose(false).0;
         on_stage.retain(|id, values| {
             values.retain(|a, _| {
                 let value = |frame: &Frame| frame.get(id).and_then(|v| v.get(a)).copied();
@@ -713,12 +718,13 @@ impl Show {
 
     /// What the show looks like before highlight and masters. Later layers win: defaults, scenes
     /// in the order they were started, then the programmer.
-    fn compose(&self, with_fades: bool) -> Frame {
+    fn compose(&self, with_fades: bool) -> (Frame, Sources) {
         let State {
             project,
             programmer,
         } = &self.state;
         let mut frame = Frame::new();
+        let mut sources = Sources::new();
         for fixture in &project.fixtures {
             if let Some(mode) = project.mode_of(fixture) {
                 let mut values = mode.defaults();
@@ -729,12 +735,15 @@ impl Show {
                 frame.insert(fixture.id, values);
             }
         }
-        self.player.render(&mut frame, project, &self.clocks);
+        let clocks = &self.clocks;
+        self.player
+            .render(&mut frame, &mut sources, project, clocks);
         if !self.blind {
             let start = Origin::default();
             let origin = |key: EffectKey| self.origins.get(&key).unwrap_or(&start);
             let masters = Masters::default();
             let look = render_look(programmer, &frame, project, &self.clocks, masters, origin);
+            mark(&mut sources, &look, Source::Programmer);
             cover(&mut frame, look, 1.0);
         }
         for fade in self.fades.iter().filter(|_| with_fades) {
@@ -750,18 +759,19 @@ impl Show {
                 }
             }
         }
-        frame
+        (frame, sources)
     }
 
     /// Builds one frame: the show, then held values, highlight and masters.
     pub fn render(&self) -> Rendered {
-        let mut looks = self.compose(true);
+        let (mut looks, mut sources) = self.compose(true);
         for (_, fixtures, values) in &self.held_values {
             let mut layer = Layer::new(&looks);
             for id in fixtures {
                 layer.set_all(*id, values);
             }
             let held = layer.finish();
+            mark(&mut sources, &held, Source::Held);
             cover(&mut looks, held, 1.0);
         }
         let masters = self.master_levels();
@@ -800,6 +810,18 @@ impl Show {
             for (slot, byte) in universe[start..].iter_mut().zip(mode.encode(&values)) {
                 *slot = byte;
             }
+
+            let highlighted = self.highlight.contains(&fixture.id);
+            let marks = sources.get(&fixture.id);
+            let universe = rendered.sources.entry(fixture.universe);
+            let slots = &mut universe.or_insert([0; UNIVERSE_SIZE as usize])[start..];
+            for (slot, channel) in slots.iter_mut().zip(&mode.channels) {
+                let levels = channel.ranges.iter().filter_map(|r| r.level.as_ref());
+                let does = levels.map(|l| l.attribute).chain([channel.attribute]);
+                let source = does.filter_map(|a| marks?.get(&a).copied()).max();
+                let held = highlighted.then_some(Source::Held);
+                *slot = held.or(source).map_or(0, |source| source as u8);
+            }
         }
         rendered
     }
@@ -814,6 +836,8 @@ fn live(id: FixtureId, mode: &Mode, values: &Values, master: f32) -> LiveFixture
         intensity: light * master,
         pan: get(Attribute::Pan),
         tilt: get(Attribute::Tilt),
+        strobe: get(Attribute::Strobe).unwrap_or(0.0),
+        gobo: get(Attribute::Gobo),
     }
 }
 

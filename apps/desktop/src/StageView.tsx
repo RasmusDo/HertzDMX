@@ -1,12 +1,25 @@
 import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { choiceAt, controlsOf } from "./attributes";
 import { arrange, ARRANGEMENTS, pick, PICKS } from "./arrange";
 import { Groups } from "./Groups";
 import { Menu } from "./Menu";
 import { select, send, useApp } from "./store";
-import type { Fixture } from "./types";
+import type { Fixture, FixtureProfile } from "./types";
 
 const LAMP = 0.24;
 const START = { scale: 72, x: 56, y: 56 };
+
+/** Fast flashing can be harmful to look at, so the screen shows a fast strobe as at most 3 flashes a second. */
+const flash = (strobe: number, now: number) => strobe <= 0 || (now / 1000 * (1 + 2 * strobe)) % 1 < 0.5;
+
+/** The number of the gobo in the beam, or 0 when the beam is open. */
+function goboOf(profiles: FixtureProfile[], fixture: Fixture, value: number | null): number {
+  const mode = value === null ? undefined : profiles.find((p) => p.id === fixture.profileId)?.modes[fixture.mode];
+  const choices = mode && controlsOf(mode).find((c) => c.attribute === "gobo")?.choices;
+  if (!choices || value === null) return 0;
+  const at = choiceAt(choices, value);
+  return at < 0 || /open|no gobo|off|white/i.test(choices[at]!.label ?? "") ? 0 : at + 1;
+}
 
 type Drag =
   | { kind: "move"; hit: number; startX: number; startY: number; dx: number; dy: number }
@@ -95,9 +108,23 @@ export function StageView() {
 
         context.beginPath();
         context.arc(x, y, radius, 0, Math.PI * 2);
-        context.globalAlpha = state?.intensity ?? 0;
+        context.globalAlpha = state && flash(state.strobe, performance.now()) ? state.intensity : 0;
         context.fillStyle = `rgb(${r} ${g} ${b})`;
         context.fill();
+        const gobo = goboOf(show!.project.profiles, fixture, state?.gobo ?? null);
+        if (gobo) {
+          // A ring of spots. Different gobos have a different number of them.
+          context.beginPath();
+          const spots = 2 + (gobo % 7);
+          for (let i = 0; i < spots; i++) {
+            const angle = (i / spots) * Math.PI * 2;
+            const [sx, sy] = [x + Math.cos(angle) * radius * 0.65, y + Math.sin(angle) * radius * 0.65];
+            context.moveTo(sx + radius * 0.16, sy);
+            context.arc(sx, sy, radius * 0.16, 0, Math.PI * 2);
+          }
+          context.fillStyle = "#000";
+          context.fill();
+        }
         context.globalAlpha = 1;
         context.lineWidth = 1.5;
         context.strokeStyle = "#b9bec7";

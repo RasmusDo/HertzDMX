@@ -311,11 +311,16 @@ export interface LiveFixture {
   intensity: number;
   pan: number | null;
   tilt: number | null;
+  /** 0 is steady light. Above that, slow to fast. */
+  strobe: number;
+  gobo: number | null;
 }
 
 export interface LiveFrame {
   fixtures: LiveFixture[];
   universes: Record<string, number[]>;
+  /** One digit per channel: 0 default, 1 scene, 2 programmer, 3 highlight or a held button. */
+  sources: Record<string, string>;
   /** Only outputs that are on, in the order of the settings. */
   outputs: OutputStatus[];
   scenes: LiveScene[];

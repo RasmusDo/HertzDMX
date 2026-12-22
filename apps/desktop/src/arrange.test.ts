@@ -9,6 +9,7 @@ test("lights line up in the order they were picked", () => {
   expect(arrange(lights, "row")).toEqual([[3, 2, 2], [1, 3, 2], [2, 4, 2]]);
   expect(arrange(lights, "grid")).toEqual([[3, 2, 2], [1, 3, 2], [2, 2, 3]]);
   expect(arrange(lights, "mirror")).toEqual([[3, 6, 2], [1, 9, 4], [2, 2, 9]]);
+  expect(arrange(lights, "turn")).toEqual([[3, 9, 5], [1, 7, 2], [2, 2, 9]]);
   expect(arrange([at(1, 0, 0), at(2, 1, 0)], "circle")).toEqual([[1, 1, 0], [2, 1, 2]]);
 });
 

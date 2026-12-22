@@ -2,7 +2,7 @@
 
 use crate::clock::{Clocks, Origin, Passed};
 use crate::effects::Masters;
-use crate::layers::{cover, crossfade, render_look, Frame};
+use crate::layers::{cover, crossfade, mark, render_look, Frame, Source, Sources};
 use hertz_model::{Project, Scene, SceneId, Step, StepId, Time, Wait, MAIN_MASTER};
 use serde::Serialize;
 
@@ -170,7 +170,13 @@ impl Player {
     }
 
     /// Plays every running scene on top of `frame`.
-    pub fn render(&self, frame: &mut Frame, project: &Project, clocks: &Clocks) {
+    pub fn render(
+        &self,
+        frame: &mut Frame,
+        sources: &mut Sources,
+        project: &Project,
+        clocks: &Clocks,
+    ) {
         for playback in &self.running {
             let Some(scene) = project.scene(playback.scene) else {
                 continue;
@@ -190,7 +196,11 @@ impl Player {
                 };
                 mixed = crossfade(mixed, look, voice.mix, frame);
             }
-            cover(frame, mixed, playback.level * playback.fade_level(scene));
+            let level = playback.level * playback.fade_level(scene);
+            if level > 0.0 {
+                mark(sources, &mixed, Source::Scene);
+            }
+            cover(frame, mixed, level);
         }
     }
 

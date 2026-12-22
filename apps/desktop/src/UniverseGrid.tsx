@@ -2,6 +2,7 @@ import { type CSSProperties, useEffect, useMemo, useState } from "react";
 import { select, send, useApp } from "./store";
 
 const ADDRESSES = Array.from({ length: 512 }, (_, i) => i);
+const SOURCES = ["Default", "Scene", "Programmer", "Highlight or held"];
 
 /** All 512 channels of one universe: which light uses each channel, and the value being sent. */
 export function UniverseGrid() {
@@ -10,6 +11,8 @@ export function UniverseGrid() {
   const selection = useApp((s) => s.selection);
   const planned = useApp((s) => s.planned);
   const data = useApp((s) => s.live?.universes[universe]);
+
+  const sources = useApp((s) => s.live?.sources[universe]);
 
   const owners = useMemo(() => {
     const cells: number[][] = ADDRESSES.map(() => []);
@@ -51,6 +54,7 @@ export function UniverseGrid() {
           Universe
           <input type="number" min={1} max={256} value={universe || ""} onChange={(e) => setUniverse(e.target.valueAsNumber || 0)} />
         </label>
+        <span className="legend">{SOURCES.map((name, i) => <span key={name} data-source={i}><i />{name}</span>)}</span>
         {target !== null && <span className="hint">Drop to move {dragged?.name} to {target}</span>}
       </header>
       <div className="cells">
@@ -60,7 +64,7 @@ export function UniverseGrid() {
           const start = ids.length > 0 && ids[0] !== owners[i - 1]?.[0];
           const state = ids.length > 1 ? "clash" : ids.some((id) => selection.includes(id)) ? "picked" : ids.length ? "used" : "";
           return (
-            <div key={i} className={`${state} ${start ? "start" : ""}`} style={{ "--level": `${value / 2.55}%` } as CSSProperties}
+            <div key={i} data-source={ids.length ? sources?.[i] : undefined} className={`${state} ${start ? "start" : ""}`} style={{ "--level": `${value / 2.55}%` } as CSSProperties}
               title={ids.map((id) => show?.project.fixtures.find((f) => f.id === id)?.name).join(", ") || undefined}
               data-target={(target === null ? marked.has(i) : i + 1 >= target && i + 1 < target + length) ? "" : undefined}
               onPointerDown={(e) => {

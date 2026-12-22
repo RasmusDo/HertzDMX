@@ -768,3 +768,23 @@ fn a_plan_shows_where_lights_go_without_moving_them() {
     assert_eq!(plan(move_up).unwrap(), expected);
     assert!(plan(json!({ "type": "undo" })).is_err());
 }
+
+#[test]
+fn the_monitor_knows_where_each_value_comes_from() {
+    let mut stage = Stage::new(&["moving-head-rgbw", "dimmer"]);
+    let sources = |stage: &Stage| stage.show.render().sources[&1][..10].to_vec();
+    assert_eq!(sources(&stage), [0; 10]);
+
+    stage.set(2, json!({ "dimmer": 1.0 }));
+    stage.send(json!({ "type": "createScene", "name": "Scene" }));
+    stage.send(json!({ "type": "clearProgrammer" }));
+    stage.send(json!({ "type": "go", "scene": 1 }));
+    stage.wait(1000);
+    // The fine byte belongs to the same pan as the coarse one.
+    stage.set(1, json!({ "pan": 0.2 }));
+    assert_eq!(sources(&stage), [2, 2, 0, 0, 0, 0, 0, 0, 0, 1]);
+    stage.set(2, json!({ "dimmer": 1.0 }));
+    assert_eq!(sources(&stage)[9], 2);
+    stage.send(json!({ "type": "setHighlight", "fixtures": [2] }));
+    assert_eq!(sources(&stage)[9], 3);
+}

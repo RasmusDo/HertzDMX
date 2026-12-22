@@ -9,6 +9,25 @@ use std::collections::BTreeMap;
 /// Values for each fixture. A complete frame has every attribute the fixture can show.
 pub type Frame = BTreeMap<FixtureId, Values>;
 
+/// What decides a DMX value. Later ones win.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Source {
+    Scene = 1,
+    Programmer,
+    /// Highlight, or a button held on a controller.
+    Held,
+}
+
+/// Where values come from. Anything not in here is at its default.
+pub type Sources = BTreeMap<FixtureId, BTreeMap<Attribute, Source>>;
+
+pub fn mark(sources: &mut Sources, layer: &Frame, source: Source) {
+    for (id, values) in layer {
+        let marks = sources.entry(*id).or_default();
+        marks.extend(values.keys().map(|attribute| (*attribute, source)));
+    }
+}
+
 pub struct Layer<'a> {
     below: &'a Frame,
     set: Frame,
