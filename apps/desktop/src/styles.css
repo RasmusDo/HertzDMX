@@ -307,7 +307,7 @@ label.bar { display: flex; }
 .timeline > .bar input.number:not([type]) { width: 62px; }
 .timeline > .bar input[type="range"] { width: 110px; padding: 0; accent-color: var(--accent); }
 .timeline > .error { padding: 6px 8px 0; }
-.position { min-width: 130px; display: inline-flex; gap: 10px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.play-position { min-width: 130px; display: inline-flex; gap: 10px; font-size: 15px; font-variant-numeric: tabular-nums; }
 .timeline-body { flex: 1; min-height: 0; display: flex; margin-top: 8px; border-top: 1px solid var(--line); }
 .timeline-scroll { flex: 1; min-width: 0; overflow: auto; position: relative; background: var(--field); }
 .timeline-content { position: relative; }
@@ -339,9 +339,9 @@ label.bar { display: flex; }
 .edge.start { left: 0; }
 .edge.end { right: 0; }
 .edge:hover { background: var(--accent); }
-.curve { position: absolute; overflow: visible; pointer-events: none; }
-.curve polyline { fill: none; stroke: var(--text); stroke-width: 2; }
-.curve circle { fill: var(--accent); stroke: var(--text); stroke-width: 1.5; pointer-events: auto; cursor: move; }
+.clip-curve { position: absolute; overflow: visible; pointer-events: none; }
+.clip-curve polyline { fill: none; stroke: var(--text); stroke-width: 2; }
+.clip-curve circle { fill: var(--accent); stroke: var(--text); stroke-width: 1.5; pointer-events: auto; cursor: move; }
 .playhead { position: absolute; left: -1px; top: 0; bottom: 0; width: 2px; background: var(--bad); z-index: 2; pointer-events: none; }
 .clip-details { width: 270px; flex: none; overflow-y: auto; padding: 10px; display: grid; gap: 8px; align-content: start; border-left: 1px solid var(--edge); }
 .clip-details h3 { font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
@@ -355,3 +355,4 @@ label.bar { display: flex; }
 .sound-settings { width: 420px; }
 .sound-settings > div { display: grid; gap: 14px; }
 .sound-settings input[type="range"] { padding: 0; accent-color: var(--accent); }
+.bar input[type="search"] { flex: 1 1 80px; }

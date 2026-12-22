@@ -410,7 +410,7 @@ const usePosition = (timeline: number, cursor: number) => useApp((s) => s.live?.
 
 function Position({ timeline, cursor }: { timeline: Timeline; cursor: number }) {
   const ms = usePosition(timeline.id, cursor);
-  return <output className="position" title="Time, then bar and beat">{clock(ms)}<span className="hint">{barAndBeat(ms, timeline.bpm, timeline.firstBeatMs)}</span></output>;
+  return <output className="play-position" title="Time, then bar and beat">{clock(ms)}<span className="hint">{barAndBeat(ms, timeline.bpm, timeline.firstBeatMs)}</span></output>;
 }
 
 function Playhead({ timeline, cursor, pxPerMs, scroll }: { timeline: number; cursor: number; pxPerMs: number; scroll: React.RefObject<HTMLDivElement | null> }) {

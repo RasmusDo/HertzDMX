@@ -78,7 +78,7 @@ export function ClipView({ clip, project, bpm, pxPerMs, view, top, picked, muted
   };
 
   return (
-    <div className={classes} title={name} style={{ left, top: top + 3, width, height: CLIP_HEIGHT, "--hue": scene ? (scene.id * 67) % 360 : 175 } as React.CSSProperties}
+    <div className={classes} title={width < 120 ? name : undefined} style={{ left, top: top + 3, width, height: CLIP_HEIGHT, "--hue": scene ? (scene.id * 67) % 360 : 175 } as React.CSSProperties}
       onPointerDown={(event) => { if (event.button === 0) onGrab(event, null); }} onContextMenu={onMenu} onDoubleClick={addPoint}>
       {content.type === "audio" && <Waveform media={content.media} offsetMs={clip.offsetMs} pxPerMs={pxPerMs} from={from} to={to} />}
       {marks.map(({ ms, index }, i) => (
@@ -120,7 +120,7 @@ function Curve({ clip, name, points, pxPerMs, from, to, onPreview, onChange }: {
   };
   const text = (value: number) => (name === "level" ? `${Math.round(value * 100)}%` : `${value}x`);
   return (
-    <svg className="curve" style={{ left: from, top: LABEL_HEIGHT }} width={to - from} height={BODY}>
+    <svg className="clip-curve" style={{ left: from, top: LABEL_HEIGHT }} width={to - from} height={BODY}>
       <polyline points={line.map((p) => `${x(p.ms)},${y(p.value)}`).join(" ")} />
       {points.map((point, i) => (
         <circle key={i} cx={x(point.atMs)} cy={y(point.value)} r={5} onPointerDown={(event) => drag(event, i)} onDoubleClick={(event) => event.stopPropagation()}
