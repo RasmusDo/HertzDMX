@@ -212,7 +212,7 @@ function Editor({ timeline, project }: { timeline: Timeline; project: Project })
       const content: ClipContent = { type: "audio", media: media.id, volume: [] };
       const clip: Clip = { id: 0, lane: lane.id, startMs: cursor, lengthMs: durationMs, offsetMs: 0, content };
       // The first sound sets the tempo. Later ones must not move what is already in place.
-      const beat = timeline.clips.length ? null : await hearBeat(media.id);
+      const beat = timeline.clips.length ? null : await hearBeat(media.id).catch(() => null);
       if (beat) setTempo(timeline, tempoOf(clip, beat));
       send({ type: "saveClips", timeline: id, clips: [clip], media: [media] });
     } finally {
