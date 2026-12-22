@@ -788,3 +788,19 @@ fn the_monitor_knows_where_each_value_comes_from() {
     stage.send(json!({ "type": "setHighlight", "fixtures": [2] }));
     assert_eq!(sources(&stage)[9], 3);
 }
+
+#[test]
+fn lights_move_along_the_addresses_together() {
+    let mut stage = Stage::new(&["rgb", "dimmer", "rgb"]);
+    let addresses = |stage: &Stage| -> Vec<u16> {
+        let fixtures = &stage.show.project().fixtures;
+        fixtures.iter().map(|f| f.address).collect()
+    };
+    let shift = |by: i32| json!({ "type": "moveAddresses", "fixtures": [1, 2], "by": by });
+    stage.send(shift(10));
+    assert_eq!(addresses(&stage), [11, 14, 5]);
+    for by in [-11, 500, i32::MAX] {
+        assert!(stage.try_send(shift(by)).is_err());
+    }
+    assert_eq!(addresses(&stage), [11, 14, 5]);
+}

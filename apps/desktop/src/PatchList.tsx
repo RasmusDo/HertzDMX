@@ -1,5 +1,7 @@
 import { Fragment, type MouseEvent, useState } from "react";
 import { byFolder, FolderButton, useClosed } from "./fields";
+import { openContextMenu } from "./ContextMenu";
+import { lightMenu } from "./lightMenu";
 import { select, useApp } from "./store";
 import type { Fixture } from "./types";
 
@@ -78,7 +80,8 @@ export function PatchList() {
                 const channels = mode?.channels.length ?? 1;
                 const conflict = show.conflicts.includes(f.id);
                 return (
-                  <tr key={f.id} className={selection.includes(f.id) ? "selected" : ""} onClick={(e) => choose(e, f.id)}>
+                  <tr key={f.id} className={selection.includes(f.id) ? "selected" : ""} onClick={(e) => choose(e, f.id)}
+                    onContextMenu={(e) => openContextMenu(e, lightMenu(f.id))}>
                     <td>{f.id}</td>
                     <td><button aria-pressed={selection.includes(f.id)}>{f.name}</button></td>
                     <td className={conflict ? "conflict" : ""} title={conflict ? "Shares channels with another fixture" : undefined}>

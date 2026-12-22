@@ -70,6 +70,11 @@ pub enum Command {
         dx: f32,
         dy: f32,
     },
+    /// Moves fixtures along the DMX addresses of their universe, keeping the space between them.
+    MoveAddresses {
+        fixtures: Vec<FixtureId>,
+        by: i32,
+    },
     /// Puts fixtures at exact places on the stage view: number, x and y.
     PlaceFixtures {
         positions: Vec<(FixtureId, f32, f32)>,
@@ -893,6 +898,7 @@ impl State {
                 fixture.address = address;
                 self.project.validate().map_err(|e| e.to_string())?;
             }
+            Command::MoveAddresses { fixtures, by } => self.move_addresses(&fixtures, by)?,
             Command::MoveFixtures { fixtures, dx, dy } => {
                 for f in &mut self.project.fixtures {
                     if fixtures.contains(&f.id) {

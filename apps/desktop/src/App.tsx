@@ -2,6 +2,7 @@ import { Cable, CirclePlus, Clapperboard, Eraser, EyeOff, Grid3x3, Keyboard, Lay
 import { useEffect, useState } from "react";
 import { AboutDialog } from "./AboutDialog";
 import { BackupsDialog, RecoveryDialog } from "./Backups";
+import { ContextMenu } from "./ContextMenu";
 import { forwardKeys, stopLearning } from "./keys";
 import { Menu } from "./Menu";
 import { OutputDialog } from "./OutputDialog";
@@ -74,7 +75,7 @@ function MenuBar({ onOutputs, onBackups, onAbout }: { onOutputs: () => void; onB
         { label: "Redo", shortcut: `${MOD}Y`, disabled: !show?.canRedo, run: () => send({ type: "redo" }) },
         { label: "Select all lights", shortcut: `${MOD}A`, run: selectAll },
         { label: show?.lowlight ? "Highlight without dimming the others" : "Highlight and dim the others", run: () => send({ type: "setLowlight", on: !show?.lowlight }) },
-        { label: "Remove selected lights", shortcut: "Delete", disabled: !selection.length, run: () => send({ type: "unpatch", fixtures: selection }) },
+        { label: "Delete selected lights", shortcut: "Delete", disabled: !selection.length, run: () => send({ type: "unpatch", fixtures: selection }) },
       ]} />
       <Menu label="Layout" items={LAYOUTS.map((name) => ({ label: name, run: () => applyLayout(name) }))} />
       <Menu label="Window" items={(Object.keys(PANELS) as PanelId[]).map((id) => ({ label: PANELS[id], run: () => showPanel(id) }))} />
@@ -192,6 +193,7 @@ export function App() {
       )}
       <Workspace />
       <StatusBar onOutputs={openOutputs} />
+      <ContextMenu />
       <RecoveryDialog />
       {backupsOpen && <BackupsDialog onClose={() => setBackupsOpen(false)} />}
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}

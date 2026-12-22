@@ -1,5 +1,6 @@
 import { Plus, Trash2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { openContextMenu } from "./ContextMenu";
 import { NumberField, TextField } from "./fields";
 import { send, useApp } from "./store";
 import type { Master } from "./types";
@@ -64,10 +65,12 @@ function Title({ text, action, title, disabled, onAdd }: { text: string; action:
 
 function Row({ master, name, children }: { master: Master | null; name?: string; children: ReactNode }) {
   return (
-    <div className="master-row">
+    <div className="master-row" onContextMenu={(e) => {
+      if (master) openContextMenu(e, [{ label: "Delete", danger: true, run: () => send({ type: "deleteMaster", master: master.id }) }]);
+    }}>
       {master ? <TextField label="Name" value={master.name} onChange={(text) => send({ type: "saveMaster", master: { ...master, name: text } })} /> : <span>{name}</span>}
       {children}
-      {master && <button aria-label={`Remove ${master.name}`} title="Remove" onClick={() => send({ type: "deleteMaster", master: master.id })}><Trash2 size={12} /></button>}
+      {master && <button aria-label={`Delete ${master.name}`} title="Delete" onClick={() => send({ type: "deleteMaster", master: master.id })}><Trash2 size={12} /></button>}
     </div>
   );
 }

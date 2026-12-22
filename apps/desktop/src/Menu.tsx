@@ -4,6 +4,10 @@ export interface MenuItem {
   label: string;
   shortcut?: string;
   disabled?: boolean;
+  /** For deleting things. */
+  danger?: boolean;
+  /** Opens on a right-click on the item. */
+  onContextMenu?: (event: MouseEvent) => void;
   run: (event: MouseEvent) => void;
 }
 
@@ -30,7 +34,7 @@ export function Menu({ label, items, up, disabled, title }: { label: string; ite
       {open && (
         <div>
           {items.map((item, i) => (
-            <button key={i} disabled={item.disabled} onClick={(event) => { setOpen(false); item.run(event); }}>
+            <button key={i} disabled={item.disabled} onContextMenu={item.onContextMenu} onClick={(event) => { setOpen(false); item.run(event); }}>
               <span>{item.label}</span><kbd>{item.shortcut}</kbd>
             </button>
           ))}

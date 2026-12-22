@@ -1,7 +1,9 @@
 import { Play, Plus, Square, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { openContextMenu } from "./ContextMenu";
 import { byFolder, FolderButton, useClosed } from "./fields";
 import { isProgrammerEmpty, send, useApp } from "./store";
+import { showPanel } from "./workspace";
 
 export function SceneList() {
   const show = useApp((s) => s.show);
@@ -29,14 +31,20 @@ export function SceneList() {
             {inside.map((s) => {
               const on = running.includes(String(s.id));
               return (
-                <li key={s.id} className={open === s.id ? "selected" : ""}>
+                <li key={s.id} className={open === s.id ? "selected" : ""} onContextMenu={(e) => openContextMenu(e, [
+                  on ? { label: "Stop", run: () => send({ type: "stop", scene: s.id }) } : { label: "Start", run: () => send({ type: "go", scene: s.id }) },
+                  { label: "Open and rename", run: () => { useApp.setState({ scene: s.id }); showPanel("scene"); } },
+                  { label: "Add the programmer as a step", disabled: empty, run: () => send({ type: "addStep", scene: s.id }) },
+                  null,
+                  { label: "Delete", danger: true, run: () => send({ type: "deleteScene", scene: s.id }) },
+                ])}>
                   <button aria-label={on ? `Stop ${s.name}` : `Start ${s.name}`} className={on ? "running" : ""}
                     onClick={() => send(on ? { type: "stop", scene: s.id } : { type: "go", scene: s.id })}>
                     {on ? <Square size={12} /> : <Play size={12} />}
                   </button>
                   <button className="name" onClick={() => useApp.setState({ scene: s.id })}>{s.name}</button>
                   <span className="hint">{s.steps.length}</span>
-                  <button aria-label={`Remove ${s.name}`} title="Remove" onClick={() => send({ type: "deleteScene", scene: s.id })}><Trash2 size={12} /></button>
+                  <button aria-label={`Delete ${s.name}`} title="Delete" onClick={() => send({ type: "deleteScene", scene: s.id })}><Trash2 size={12} /></button>
                 </li>
               );
             })}

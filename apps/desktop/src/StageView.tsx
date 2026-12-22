@@ -1,7 +1,9 @@
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { choiceAt, controlsOf } from "./attributes";
 import { arrange, ARRANGEMENTS, pick, PICKS } from "./arrange";
+import { openContextMenu } from "./ContextMenu";
 import { Groups } from "./Groups";
+import { lightMenu } from "./lightMenu";
 import { Menu } from "./Menu";
 import { select, send, useApp } from "./store";
 import type { Fixture, FixtureProfile } from "./types";
@@ -24,7 +26,7 @@ function goboOf(profiles: FixtureProfile[], fixture: Fixture, value: number | nu
 type Drag =
   | { kind: "move"; hit: number; startX: number; startY: number; dx: number; dy: number }
   | { kind: "box"; startX: number; startY: number; x: number; y: number; keep: number[] }
-  | { kind: "pan"; startX: number; startY: number; viewX: number; viewY: number };
+  | { kind: "pan"; moved: boolean; startX: number; startY: number; viewX: number; viewY: number };
 
 /** Cuts the middle, because the number at the end tells similar lights apart. */
 function shorten(context: CanvasRenderingContext2D, name: string, width: number): string {
@@ -179,18 +181,20 @@ export function StageView() {
     y: view.current.y + f.y * view.current.scale,
   });
 
+  const lightAt = (x: number, y: number) => useApp.getState().show?.project.fixtures.findLast((f) => {
+    const at = screen(f);
+    return Math.hypot(at.x - x, at.y - y) <= LAMP * 1.4 * view.current.scale;
+  });
+
   const down = (event: PointerEvent<HTMLCanvasElement>) => {
     const { offsetX: x, offsetY: y } = event.nativeEvent;
     event.currentTarget.setPointerCapture(event.pointerId);
     if (event.button !== 0) {
-      drag.current = { kind: "pan", startX: x, startY: y, viewX: view.current.x, viewY: view.current.y };
+      drag.current = { kind: "pan", moved: false, startX: x, startY: y, viewX: view.current.x, viewY: view.current.y };
       return;
     }
-    const { show, selection } = useApp.getState();
-    const hit = show?.project.fixtures.findLast((f) => {
-      const at = screen(f);
-      return Math.hypot(at.x - x, at.y - y) <= LAMP * 1.4 * view.current.scale;
-    });
+    const { selection } = useApp.getState();
+    const hit = lightAt(x, y);
     const adding = event.shiftKey || event.ctrlKey || event.metaKey;
     if (!hit) {
       if (!adding) select([]);
@@ -212,6 +216,7 @@ export function StageView() {
       current.dx = Math.round((x - current.startX) / view.current.scale);
       current.dy = Math.round((y - current.startY) / view.current.scale);
     } else if (current?.kind === "pan") {
+      current.moved ||= Math.hypot(x - current.startX, y - current.startY) > 4;
       view.current.x = current.viewX + x - current.startX;
       view.current.y = current.viewY + y - current.startY;
     } else if (current?.kind === "box") {
@@ -226,9 +231,16 @@ export function StageView() {
     }
   };
 
-  const up = () => {
+  const all = () => select(useApp.getState().show?.project.fixtures.map((f) => f.id) ?? []);
+  const reset = () => { view.current = { ...START }; };
+  const up = (event: PointerEvent<HTMLCanvasElement>) => {
     const current = drag.current;
     drag.current = null;
+    // Dragging with the right button moves the view, so the menu waits for the button to go up.
+    if (current?.kind === "pan" && !current.moved && event.button === 2) {
+      const hit = lightAt(current.startX, current.startY);
+      openContextMenu(event, hit ? lightMenu(hit.id) : [{ label: "Select all", run: all }, { label: "Reset view", run: reset }]);
+    }
     // A click on one of several selected lights picks only that one. A drag moves them all.
     if (current?.kind === "move" && !current.dx && !current.dy) select([current.hit]);
     if (current?.kind === "move" && (current.dx || current.dy)) {
@@ -242,10 +254,10 @@ export function StageView() {
         onPointerCancel={() => { drag.current = null; }} onContextMenu={(e) => e.preventDefault()} />
       {empty && <p className="hint">Lights you add appear here.</p>}
       <div className="stage-tools">
-        <button onClick={() => select(useApp.getState().show?.project.fixtures.map((f) => f.id) ?? [])}>All</button>
+        <button onClick={all}>All</button>
         <Helpers />
         <Groups />
-        <button onClick={() => { view.current = { ...START }; }}>Reset view</button>
+        <button onClick={reset}>Reset view</button>
       </div>
     </div>
   );

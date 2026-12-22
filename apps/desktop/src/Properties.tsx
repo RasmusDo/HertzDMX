@@ -107,7 +107,7 @@ export function Properties() {
           </tbody>
         </table>
       )}
-      <button onClick={() => send({ type: "unpatch", fixtures: selection })}>Remove {only ? "light" : `${fixtures.length} lights`}</button>
+      <button onClick={() => send({ type: "unpatch", fixtures: selection })}>Delete {only ? "light" : `${fixtures.length} lights`}</button>
     </div>
   );
 }

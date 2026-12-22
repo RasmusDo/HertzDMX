@@ -394,6 +394,7 @@ export type Command =
   | { type: "rename"; fixtures: number[]; name: string }
   | { type: "setMode"; fixtures: number[]; mode: number }
   | { type: "setOrientation"; fixtures: number[]; orientation: Orientation }
+  | { type: "moveAddresses"; fixtures: number[]; by: number }
   | { type: "setFolder"; fixtures: number[]; folder: string }
   | { type: "placeFixtures"; positions: [id: number, x: number, y: number][] }
   | { type: "unpatch"; fixtures: number[] }

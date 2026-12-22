@@ -143,6 +143,16 @@ impl State {
         self.check()
     }
 
+    pub fn move_addresses(&mut self, ids: &[FixtureId], by: i32) -> Result<(), String> {
+        for id in ids {
+            let fixture = self.fixture_mut(*id)?;
+            let address = i32::from(fixture.address).saturating_add(by);
+            // 0 is no address, so the check below refuses it.
+            fixture.address = u16::try_from(address).unwrap_or(0);
+        }
+        self.check()
+    }
+
     pub fn rename(&mut self, ids: &[FixtureId], name: &str) -> Result<(), String> {
         let name = name.trim();
         if name.is_empty() {

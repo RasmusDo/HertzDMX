@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import { Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
+import { openContextMenu } from "./ContextMenu";
 import { Plan } from "./Plan";
 import { ShareSearch } from "./ShareSearch";
 import { send, showError } from "./store";
@@ -60,7 +61,7 @@ function LibrarySearch({ picked, onPick }: { picked: FixtureSummary | null; onPi
 
   const remove = async (fixture: FixtureSummary) => {
     const sure = await ask("Lights that are already in a project keep working.", {
-      title: `Remove ${fixture.name} from the library?`, kind: "warning", okLabel: "Remove", cancelLabel: "Keep",
+      title: `Delete ${fixture.name} from the library?`, kind: "warning", okLabel: "Delete", cancelLabel: "Keep",
     });
     if (!sure) return;
     try {
@@ -81,12 +82,14 @@ function LibrarySearch({ picked, onPick }: { picked: FixtureSummary | null; onPi
       {message && <p className="hint" role="status">{message}</p>}
       <ul className="fixture-list">
         {found?.map((f) => (
-          <li key={f.id} className={picked?.id === f.id ? "selected" : ""}>
+          <li key={f.id} className={picked?.id === f.id ? "selected" : ""} onContextMenu={(e) => {
+            if (f.own) openContextMenu(e, [{ label: "Delete from the library", danger: true, run: () => void remove(f).catch(showError) }]);
+          }}>
             <button aria-pressed={picked?.id === f.id} onClick={() => onPick(f)}>
               <span>{f.name}</span>
               <small>{f.manufacturer}, {channels(f.modes)}</small>
             </button>
-            {f.own && <button aria-label={`Remove ${f.name}`} title="Remove from the library" onClick={() => void remove(f).catch(showError)}><Trash2 size={12} /></button>}
+            {f.own && <button aria-label={`Delete ${f.name}`} title="Delete from the library" onClick={() => void remove(f).catch(showError)}><Trash2 size={12} /></button>}
           </li>
         ))}
         {found?.length === 0 && <li className="hint">No fixture matches. You can import a file or search GDTF Share.</li>}

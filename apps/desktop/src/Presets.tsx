@@ -1,6 +1,7 @@
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { type CSSProperties, useState } from "react";
 import { controlsOf, type Category } from "./attributes";
+import { openContextMenu } from "./ContextMenu";
 import { TextField, TimeField } from "./fields";
 import { isProgrammerEmpty, select, send, useApp } from "./store";
 import type { Attribute, Preset, Snapshot } from "./types";
@@ -103,7 +104,7 @@ export function Presets() {
           <button disabled={open.kind.type === "selection" ? !selection.length : isProgrammerEmpty(show)}
             title={open.kind.type === "selection" ? "Replaces it with the selected lights" : "Replaces it with the programmer. Scenes that use it change too."}
             onClick={() => update(open)}>Update</button>
-          <button onClick={() => { send({ type: "deletePreset", preset: open.id }); setPicked(null); }}><Trash2 size={12} /> Remove</button>
+          <button onClick={() => { send({ type: "deletePreset", preset: open.id }); setPicked(null); }}><Trash2 size={12} /> Delete</button>
           <span className="hint">Drag presets to move them.</span>
         </div>
       )}
@@ -131,6 +132,13 @@ export function Presets() {
           return (
             <button key={slot} aria-pressed={active || open?.id === preset.id} draggable={editing} style={color ? { "--swatch": color } as CSSProperties : undefined}
               onDragStart={(e) => { e.dataTransfer.setData("text/plain", String(preset.id)); setPicked(preset.id); }}
+              onContextMenu={(e) => openContextMenu(e, [
+                { label: "Rename and edit", run: () => { setEditing(true); setPicked(preset.id); } },
+                { label: preset.kind.type === "selection" ? "Replace with selected lights" : "Replace with the programmer",
+                  disabled: preset.kind.type === "selection" ? !selection.length : isProgrammerEmpty(show), run: () => update(preset) },
+                null,
+                { label: "Delete", danger: true, run: () => { send({ type: "deletePreset", preset: preset.id }); setPicked(null); } },
+              ])}
               onClick={() => use(preset)} {...drop}>
               <span>{preset.name}</span><small>{NAMES[preset.kind.type]}</small>
             </button>

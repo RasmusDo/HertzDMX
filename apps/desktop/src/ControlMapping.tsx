@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { openContextMenu } from "./ContextMenu";
 import { learn } from "./keys";
 import { actionFrom, actionValue, addLayer, addMapping, changeMapping, describe, removeLayer, removeMapping, shape, words } from "./mappings";
 import { send, showError, useApp } from "./store";
@@ -56,7 +57,7 @@ function Row({ map, mapping }: { map: ControlMap; mapping: Mapping }) {
   const names = targets.map((id) => project.fixtures.find((f) => f.id === id)?.name ?? "a removed light").join(", ");
 
   return (
-    <tr>
+    <tr onContextMenu={(e) => openContextMenu(e, [{ label: "Delete", danger: true, run: () => save(removeMapping(map, mapping.id)) }])}>
       <td>{describe(control)}</td>
       <td>
         <select aria-label="Action" value={value}
@@ -135,7 +136,7 @@ function Row({ map, mapping }: { map: ControlMap; mapping: Mapping }) {
           </label>
         )}
       </td>
-      <td><button aria-label="Remove mapping" title="Remove" onClick={() => save(removeMapping(map, mapping.id))}><Trash2 size={13} /></button></td>
+      <td><button aria-label="Delete mapping" title="Delete" onClick={() => save(removeMapping(map, mapping.id))}><Trash2 size={13} /></button></td>
     </tr>
   );
 }
@@ -190,13 +191,13 @@ export function ControlMapping() {
       <h3>Layers</h3>
       <p className="hint">A layer lets the same control do another job while the layer is on.</p>
       {map.layers.map((l) => (
-        <div className="bar" key={l.id}>
+        <div className="bar" key={l.id} onContextMenu={(e) => openContextMenu(e, [{ label: "Delete layer and its mappings", danger: true, run: () => save(removeLayer(map, l.id)) }])}>
           <LayerName name={l.name} onChange={(name) => save({ ...map, layers: map.layers.map((o) => (o.id === l.id ? { ...o, name } : o)) })} />
           <button aria-pressed={status?.layers.includes(l.id)}
             onClick={() => void invoke("set_control_layer", { layer: l.id, on: !status?.layers.includes(l.id) }).catch(showError)}>
             {status?.layers.includes(l.id) ? "On" : "Off"}
           </button>
-          <button aria-label={`Remove ${l.name}`} title="Remove the layer and its mappings" onClick={() => save(removeLayer(map, l.id))}><Trash2 size={13} /></button>
+          <button aria-label={`Delete ${l.name}`} title="Delete the layer and its mappings" onClick={() => save(removeLayer(map, l.id))}><Trash2 size={13} /></button>
         </div>
       ))}
       <div className="bar"><button onClick={() => save(addLayer(map))}><Plus size={13} /> Add layer</button></div>
