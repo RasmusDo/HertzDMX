@@ -21,7 +21,6 @@ const HISTORY_LIMIT: usize = 200;
 /// How much light is left on the other lights with lowlight on.
 const LOWLIGHT: f32 = 0.1;
 
-/// Every change to a show, whether it comes from the screen, MIDI or the keyboard.
 /// One step of one scene.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub struct StepPlace {
@@ -29,6 +28,7 @@ pub struct StepPlace {
     pub step: StepId,
 }
 
+/// Every change to a show, whether it comes from the screen, MIDI or the keyboard.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(
     tag = "type",
