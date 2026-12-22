@@ -93,6 +93,8 @@ td { font-variant-numeric: tabular-nums; }
 .patch-list > input { width: calc(100% - 16px); margin: 8px; }
 .patch-list th { position: sticky; top: 0; background: var(--panel); }
 .patch-list button { background: none; border: 0; padding: 0; }
+.folder { display: inline-flex; align-items: center; gap: 6px; padding: 4px 2px; background: none; border: 0; font-weight: 600; }
+.patch-list .folder { margin-right: 12px; }
 .patch-list tbody tr:hover { background: #1e2023; }
 .patch-list .selected, .patch-list tbody .selected:hover { background: #1d2f4d; }
 

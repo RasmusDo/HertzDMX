@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { controlsOf } from "./attributes";
-import { TextField } from "./fields";
+import { FolderField, TextField } from "./fields";
 import { send, useApp } from "./store";
 import type { Fixture, Orientation } from "./types";
 
@@ -67,6 +67,11 @@ export function Properties() {
       <label>
         {only ? "Name" : "Name for all, numbered"}
         <TextField label="Name" value={only?.name ?? ""} onChange={(name) => send({ type: "rename", fixtures: selection, name })} />
+      </label>
+      <label>
+        Folder
+        <FolderField value={fixtures.every((f) => f.folder === first.folder) ? first.folder : ""} folders={show.project.fixtures.map((f) => f.folder)}
+          onChange={(folder) => send({ type: "setFolder", fixtures: selection, folder })} />
       </label>
       {profile && (
         <label>

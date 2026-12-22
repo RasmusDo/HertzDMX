@@ -39,6 +39,9 @@ pub struct Fixture {
     pub y: f32,
     #[serde(default)]
     pub orientation: Orientation,
+    /// Where it is listed. Empty is the top of the list.
+    #[serde(default)]
+    pub folder: String,
 }
 
 /// How a moving light hangs. Everything else in Hertz works as if it stood upright.

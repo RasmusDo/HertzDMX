@@ -1,5 +1,6 @@
 import { Play, Plus, Square, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { byFolder, FolderButton, useClosed } from "./fields";
 import { isProgrammerEmpty, send, useApp } from "./store";
 
 export function SceneList() {
@@ -8,9 +9,11 @@ export function SceneList() {
   // As text, so the list redraws when a scene starts or stops and not on every frame.
   const running = useApp((s) => s.live?.scenes.filter((r) => r.phase !== "fadeOut").map((r) => r.scene).join() ?? "").split(",");
   const [search, setSearch] = useState("");
+  const { isClosed, toggle } = useClosed();
   if (!show) return null;
   const { scenes } = show.project;
   const empty = isProgrammerEmpty(show);
+  const found = scenes.filter((s) => s.name.toLowerCase().includes(search.trim().toLowerCase()));
   return (
     <div className="panel">
       <div className="bar">
@@ -19,22 +22,27 @@ export function SceneList() {
           onClick={() => send({ type: "createScene", name: `Scene ${scenes.length + 1}` })}><Plus size={13} /></button>
       </div>
       {!scenes.length && <p className="hint">Set some lights, then press + to store them as a scene.</p>}
-      <ul className="scene-list">
-        {scenes.filter((s) => s.name.toLowerCase().includes(search.trim().toLowerCase())).map((s) => {
-          const on = running.includes(String(s.id));
-          return (
-            <li key={s.id} className={open === s.id ? "selected" : ""}>
-              <button aria-label={on ? `Stop ${s.name}` : `Start ${s.name}`} className={on ? "running" : ""}
-                onClick={() => send(on ? { type: "stop", scene: s.id } : { type: "go", scene: s.id })}>
-                {on ? <Square size={12} /> : <Play size={12} />}
-              </button>
-              <button className="name" onClick={() => useApp.setState({ scene: s.id })}>{s.name}</button>
-              <span className="hint">{s.steps.length}</span>
-              <button aria-label={`Remove ${s.name}`} title="Remove" onClick={() => send({ type: "deleteScene", scene: s.id })}><Trash2 size={12} /></button>
-            </li>
-          );
-        })}
-      </ul>
+      {byFolder(found, (s) => s.folder).map(([folder, inside]) => (
+        <section key={folder}>
+          {folder && <FolderButton name={folder} count={inside.length} closed={isClosed(folder)} onClick={() => toggle(folder)} />}
+          {!isClosed(folder) && <ul className="scene-list">
+            {inside.map((s) => {
+              const on = running.includes(String(s.id));
+              return (
+                <li key={s.id} className={open === s.id ? "selected" : ""}>
+                  <button aria-label={on ? `Stop ${s.name}` : `Start ${s.name}`} className={on ? "running" : ""}
+                    onClick={() => send(on ? { type: "stop", scene: s.id } : { type: "go", scene: s.id })}>
+                    {on ? <Square size={12} /> : <Play size={12} />}
+                  </button>
+                  <button className="name" onClick={() => useApp.setState({ scene: s.id })}>{s.name}</button>
+                  <span className="hint">{s.steps.length}</span>
+                  <button aria-label={`Remove ${s.name}`} title="Remove" onClick={() => send({ type: "deleteScene", scene: s.id })}><Trash2 size={12} /></button>
+                </li>
+              );
+            })}
+          </ul>}
+        </section>
+      ))}
     </div>
   );
 }

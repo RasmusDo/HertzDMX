@@ -1358,6 +1358,7 @@ mod tests {
                 id: 0,
                 name: "Front".into(),
                 fixtures: vec![2],
+                folder: String::new(),
             },
         });
         desk.midi([0x90, 5, 127]);

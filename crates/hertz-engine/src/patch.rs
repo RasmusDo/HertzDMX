@@ -62,6 +62,7 @@ impl State {
                 x: (slot % STAGE_COLUMNS) as f32,
                 y: (slot / STAGE_COLUMNS) as f32,
                 orientation: Orientation::default(),
+                folder: String::new(),
             });
         }
         self.check()
@@ -120,6 +121,13 @@ impl State {
     ) -> Result<(), String> {
         for id in ids {
             self.fixture_mut(*id)?.orientation = orientation;
+        }
+        Ok(())
+    }
+
+    pub fn set_folder(&mut self, ids: &[FixtureId], folder: &str) -> Result<(), String> {
+        for id in ids {
+            self.fixture_mut(*id)?.folder = folder.trim().into();
         }
         Ok(())
     }

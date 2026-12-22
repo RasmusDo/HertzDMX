@@ -9,7 +9,7 @@ const LAMP = 0.24;
 const START = { scale: 72, x: 56, y: 56 };
 
 type Drag =
-  | { kind: "move"; startX: number; startY: number; dx: number; dy: number }
+  | { kind: "move"; hit: number; startX: number; startY: number; dx: number; dy: number }
   | { kind: "box"; startX: number; startY: number; x: number; y: number; keep: number[] }
   | { kind: "pan"; startX: number; startY: number; viewX: number; viewY: number };
 
@@ -175,7 +175,7 @@ export function StageView() {
       return;
     }
     if (!selection.includes(hit.id)) select([hit.id]);
-    drag.current = { kind: "move", startX: x, startY: y, dx: 0, dy: 0 };
+    drag.current = { kind: "move", hit: hit.id, startX: x, startY: y, dx: 0, dy: 0 };
   };
 
   const move = (event: PointerEvent) => {
@@ -202,6 +202,8 @@ export function StageView() {
   const up = () => {
     const current = drag.current;
     drag.current = null;
+    // A click on one of several selected lights picks only that one. A drag moves them all.
+    if (current?.kind === "move" && !current.dx && !current.dy) select([current.hit]);
     if (current?.kind === "move" && (current.dx || current.dy)) {
       send({ type: "moveFixtures", fixtures: useApp.getState().selection, dx: current.dx, dy: current.dy });
     }

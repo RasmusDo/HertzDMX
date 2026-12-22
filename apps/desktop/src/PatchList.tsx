@@ -1,4 +1,5 @@
-import { type MouseEvent, useState } from "react";
+import { Fragment, type MouseEvent, useState } from "react";
+import { byFolder, FolderButton, useClosed } from "./fields";
 import { select, useApp } from "./store";
 import type { Fixture } from "./types";
 
@@ -17,16 +18,19 @@ export function PatchList() {
   const selection = useApp((s) => s.selection);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<{ column: Column; down: boolean }>({ column: "ID", down: false });
+  const { isClosed, toggle } = useClosed();
   if (!show?.project.fixtures.length) return <p className="panel hint">No lights yet. Add one in the Add fixtures tab.</p>;
   const { profiles } = show.project;
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-  const fixtures = show.project.fixtures
+  const folders = byFolder(show.project.fixtures
     .filter((f) => {
       const profile = profiles.find((p) => p.id === f.profileId);
-      const text = `${f.id} ${f.name} ${f.universe}.${pad(f.address)} ${profile?.manufacturer} ${profile?.name}`.toLowerCase();
+      const text = `${f.id} ${f.name} ${f.folder} ${f.universe}.${pad(f.address)} ${profile?.manufacturer} ${profile?.name}`.toLowerCase();
       return words.every((word) => text.includes(word));
     })
-    .sort((a, b) => compare[sort.column](a, b) * (sort.down ? -1 : 1));
+    .sort((a, b) => compare[sort.column](a, b) * (sort.down ? -1 : 1)), (f) => f.folder);
+  // As listed, which is the order that a shift-click follows.
+  const fixtures = folders.flatMap(([folder, inside]) => (isClosed(folder) ? [] : inside));
 
   const choose = (event: MouseEvent, id: number) => {
     const last = selection.at(-1);
@@ -59,24 +63,36 @@ export function PatchList() {
           </tr>
         </thead>
         <tbody>
-          {fixtures.map((f) => {
-            const mode = profiles.find((p) => p.id === f.profileId)?.modes[f.mode];
-            const channels = mode?.channels.length ?? 1;
-            const conflict = show.conflicts.includes(f.id);
-            return (
-              <tr key={f.id} className={selection.includes(f.id) ? "selected" : ""} onClick={(e) => choose(e, f.id)}>
-                <td>{f.id}</td>
-                <td><button aria-pressed={selection.includes(f.id)}>{f.name}</button></td>
-                <td className={conflict ? "conflict" : ""} title={conflict ? "Shares channels with another fixture" : undefined}>
-                  {f.universe}.{pad(f.address)}{channels > 1 && ` to ${pad(f.address + channels - 1)}`}
-                </td>
-                <td>{mode?.name}</td>
-              </tr>
-            );
-          })}
+          {folders.map(([folder, inside]) => (
+            <Fragment key={folder}>
+              {folder && (
+                <tr>
+                  <td colSpan={4}>
+                    <FolderButton name={folder} count={inside.length} closed={isClosed(folder)} onClick={() => toggle(folder)} />
+                    <button className="hint" onClick={() => select(inside.map((f) => f.id))}>Select all</button>
+                  </td>
+                </tr>
+              )}
+              {!isClosed(folder) && inside.map((f) => {
+                const mode = profiles.find((p) => p.id === f.profileId)?.modes[f.mode];
+                const channels = mode?.channels.length ?? 1;
+                const conflict = show.conflicts.includes(f.id);
+                return (
+                  <tr key={f.id} className={selection.includes(f.id) ? "selected" : ""} onClick={(e) => choose(e, f.id)}>
+                    <td>{f.id}</td>
+                    <td><button aria-pressed={selection.includes(f.id)}>{f.name}</button></td>
+                    <td className={conflict ? "conflict" : ""} title={conflict ? "Shares channels with another fixture" : undefined}>
+                      {f.universe}.{pad(f.address)}{channels > 1 && ` to ${pad(f.address + channels - 1)}`}
+                    </td>
+                    <td>{mode?.name}</td>
+                  </tr>
+                );
+              })}
+            </Fragment>
+          ))}
         </tbody>
       </table>
-      {!fixtures.length && <p className="panel hint">No light matches.</p>}
+      {!folders.length && <p className="panel hint">No light matches.</p>}
     </div>
   );
 }

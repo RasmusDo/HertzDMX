@@ -83,6 +83,7 @@ mod tests {
                 x: 2.0,
                 y: 3.5,
                 orientation: Default::default(),
+                folder: "Väggar".into(),
             }],
             ..Default::default()
         }

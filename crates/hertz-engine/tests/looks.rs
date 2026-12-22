@@ -710,3 +710,31 @@ fn looks_survive_saving_and_older_files_still_open() {
     let opened: Project = serde_json::from_value(endless).unwrap();
     assert!(opened.validate().is_err());
 }
+
+#[test]
+fn folders_are_kept_and_can_be_undone() {
+    let mut stage = Stage::dimmers(2);
+    stage.send(json!({ "type": "setFolder", "fixtures": [1, 2], "folder": " Truss " }));
+    stage.send(json!({ "type": "setFolder", "fixtures": [2], "folder": "" }));
+    let folders = |stage: &Stage| -> Vec<String> {
+        let fixtures = &stage.show.project().fixtures;
+        fixtures.iter().map(|f| f.folder.clone()).collect()
+    };
+    assert_eq!(folders(&stage), ["Truss", ""]);
+    stage.send(json!({ "type": "undo" }));
+    assert_eq!(folders(&stage), ["Truss", "Truss"]);
+    assert!(stage
+        .try_send(json!({ "type": "setFolder", "fixtures": [9], "folder": "A" }))
+        .is_err());
+}
+
+#[test]
+fn values_can_differ_between_lights_in_one_change() {
+    let mut stage = Stage::dimmers(3);
+    stage.send(json!({ "type": "setEach", "gesture": 1, "values": [
+        [1, { "dimmer": 0.0 }], [2, { "dimmer": 0.5 }], [3, { "dimmer": 2.0, "red": 1.0 }],
+    ] }));
+    assert_eq!(stage.dmx(), [0, 128, 255]);
+    stage.send(json!({ "type": "undo" }));
+    assert_eq!(stage.dmx(), [0, 0, 0]);
+}

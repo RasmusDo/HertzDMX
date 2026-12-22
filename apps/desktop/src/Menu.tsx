@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useRef, useState } from "react";
 
 export interface MenuItem {
   label: string;
   shortcut?: string;
   disabled?: boolean;
-  run: () => void;
+  run: (event: MouseEvent) => void;
 }
 
-export function Menu({ label, items, up, disabled }: { label: string; items: MenuItem[]; up?: boolean; disabled?: boolean }) {
+export function Menu({ label, items, up, disabled, title }: { label: string; items: MenuItem[]; up?: boolean; disabled?: boolean; title?: string }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
@@ -26,11 +26,11 @@ export function Menu({ label, items, up, disabled }: { label: string; items: Men
 
   return (
     <div className={up ? "menu up" : "menu"} ref={root}>
-      <button disabled={disabled} aria-expanded={open} onClick={() => setOpen(!open)}>{label}</button>
+      <button title={title} disabled={disabled} aria-expanded={open} onClick={() => setOpen(!open)}>{label}</button>
       {open && (
         <div>
-          {items.map((item) => (
-            <button key={item.label} disabled={item.disabled} onClick={() => { setOpen(false); item.run(); }}>
+          {items.map((item, i) => (
+            <button key={i} disabled={item.disabled} onClick={(event) => { setOpen(false); item.run(event); }}>
               <span>{item.label}</span><kbd>{item.shortcut}</kbd>
             </button>
           ))}

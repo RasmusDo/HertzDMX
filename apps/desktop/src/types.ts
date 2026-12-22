@@ -97,6 +97,8 @@ export interface Fixture {
   x: number;
   y: number;
   orientation: Orientation;
+  /** Where it is listed. Empty is the top of the list. */
+  folder: string;
 }
 
 export interface Orientation { invertPan: boolean; invertTilt: boolean; swap: boolean }
@@ -176,6 +178,7 @@ export interface SceneSettings {
   beatMaster: number | null;
   speedMaster: number | null;
   restartEffects: boolean;
+  folder: string;
 }
 
 export interface StepTiming {
@@ -194,6 +197,7 @@ export interface Group {
   id: number;
   name: string;
   fixtures: number[];
+  folder: string;
 }
 
 export interface Master {
@@ -333,6 +337,7 @@ export type Command =
   | { type: "rename"; fixtures: number[]; name: string }
   | { type: "setMode"; fixtures: number[]; mode: number }
   | { type: "setOrientation"; fixtures: number[]; orientation: Orientation }
+  | { type: "setFolder"; fixtures: number[]; folder: string }
   | { type: "placeFixtures"; positions: [id: number, x: number, y: number][] }
   | { type: "unpatch"; fixtures: number[] }
   | { type: "readdress"; fixture: number; universe: number; address: number }

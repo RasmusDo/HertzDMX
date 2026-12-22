@@ -46,6 +46,8 @@ pub struct Group {
     pub name: String,
     /// In the order the fixtures were picked.
     pub fixtures: Vec<FixtureId>,
+    #[serde(default)]
+    pub folder: String,
 }
 
 /// What the programmer, a scene step or a look preset holds. Presets apply first, then values,
@@ -136,6 +138,8 @@ pub struct SceneSettings {
     /// Starts effects again on every step instead of running them through the whole scene.
     #[serde(default)]
     pub restart_effects: bool,
+    #[serde(default)]
+    pub folder: String,
 }
 
 impl SceneSettings {
@@ -147,6 +151,7 @@ impl SceneSettings {
             beat_master: None,
             speed_master: None,
             restart_effects: false,
+            folder: String::new(),
         }
     }
 }

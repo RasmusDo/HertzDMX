@@ -1,11 +1,11 @@
 import { ArrowDown, ArrowUp, Pause, Play, Plus, SkipForward, Square, Trash2 } from "lucide-react";
-import { TextField, TimeField } from "./fields";
+import { FolderField, TextField, TimeField } from "./fields";
 import { MasterChoice } from "./Masters";
 import { isProgrammerEmpty, send, useApp } from "./store";
 import type { Scene, SceneSettings, StepTiming } from "./types";
 
-const settingsOf = ({ name, loop, fadeOut, beatMaster, speedMaster, restartEffects }: Scene): SceneSettings =>
-  ({ name, loop, fadeOut, beatMaster, speedMaster, restartEffects });
+const settingsOf = ({ name, loop, fadeOut, beatMaster, speedMaster, restartEffects, folder }: Scene): SceneSettings =>
+  ({ name, loop, fadeOut, beatMaster, speedMaster, restartEffects, folder });
 
 export function SceneSteps() {
   const show = useApp((s) => s.show);
@@ -29,6 +29,7 @@ export function SceneSteps() {
       </div>
       <div className="bar">
         <TextField label="Scene name" value={scene.name} onChange={(name) => change({ name })} />
+        <FolderField value={scene.folder} folders={show.project.scenes.map((s) => s.folder)} onChange={(folder) => change({ folder })} />
         <label className="check"><input type="checkbox" checked={scene.loop} onChange={(e) => change({ loop: e.target.checked })} />Loop</label>
         <span className="hint">Fade out</span>
         <TimeField label="Fade out" value={scene.fadeOut} onChange={(fadeOut) => change({ fadeOut })} />
@@ -55,6 +56,8 @@ export function SceneSteps() {
                   </label>
                 </td>
                 <td className="tools">
+                  <button disabled={!run} aria-pressed={!!run && run.nextStep === step.id} title="Plays this step after the current one"
+                    onClick={() => send({ type: "setNextStep", scene: id, step: step.id })}>Next</button>
                   <button title="Loads this step into the programmer to change it" onClick={() => send({ type: "loadStep", scene: id, step: step.id })}>Edit</button>
                   <button disabled={empty} title="Replaces this step with the programmer" onClick={() => send({ type: "storeStep", scene: id, step: step.id, merge: false })}>Store</button>
                   <button aria-label="Move up" disabled={i === 0} onClick={() => send({ type: "moveStep", scene: id, step: step.id, to: i - 1 })}><ArrowUp size={12} /></button>

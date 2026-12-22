@@ -60,6 +60,11 @@ pub enum Command {
         fixtures: Vec<FixtureId>,
         orientation: Orientation,
     },
+    /// An empty name puts them back at the top of the list.
+    SetFolder {
+        fixtures: Vec<FixtureId>,
+        folder: String,
+    },
     MoveFixtures {
         fixtures: BTreeSet<FixtureId>,
         dx: f32,
@@ -840,6 +845,7 @@ impl State {
                 fixtures,
                 orientation,
             } => self.set_orientation(&fixtures, orientation)?,
+            Command::SetFolder { fixtures, folder } => self.set_folder(&fixtures, &folder)?,
             Command::PlaceFixtures { positions } => self.place_on_stage(&positions)?,
             Command::Unpatch { fixtures } => {
                 self.project.fixtures.retain(|f| !fixtures.contains(&f.id));
