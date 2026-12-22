@@ -264,17 +264,18 @@ mod tests {
                 gesture: 1,
             })
             .unwrap();
-        thread::sleep(Duration::from_secs(1));
-        let sent = sent.lock().unwrap();
+        // Virtual build machines can sleep far too long, so the engine is compared with plain sleeps.
+        let start = Instant::now();
+        let mut sleeps = 0;
+        while start.elapsed() < Duration::from_secs(1) {
+            thread::sleep(FRAME);
+            sleeps += 1;
+        }
+        let sent = sent.lock().unwrap().clone();
         assert_eq!(sent.last().unwrap().1, 255);
-        // 40 are expected. The wide range keeps the test reliable on busy build machines.
-        let gaps: Vec<_> = sent
-            .windows(2)
-            .map(|pair| (pair[1].0 - pair[0].0).as_millis())
-            .collect();
         assert!(
-            (25..=45).contains(&sent.len()),
-            "{} frames, milliseconds between them: {gaps:?}",
+            sent.len() + 8 >= sleeps && sent.len() <= 45,
+            "{} frames during {sleeps} sleeps",
             sent.len()
         );
     }
