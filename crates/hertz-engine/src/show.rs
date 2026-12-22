@@ -7,8 +7,9 @@ use crate::timeline::{LiveTimeline, Timelines};
 use hertz_model::{
     Attribute, Clip, ClipId, ControlMap, Effect, EffectId, FixtureId, FixtureProfile, Group,
     GroupId, Lane, LaneId, Look, Master, MasterId, MasterKind, MediaFile, Mode, Orientation,
-    Preset, PresetId, PresetKind, PresetUse, Project, SceneId, SceneSettings, SoundOutput, StepId,
-    StepTiming, Time, TimelineId, TimelineSettings, Universe, Values, MAIN_MASTER, UNIVERSE_SIZE,
+    Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Project, SceneId, SceneSettings,
+    SoundOutput, StepId, StepTiming, Time, TimelineId, TimelineSettings, Universe, Values,
+    MAIN_MASTER, UNIVERSE_SIZE,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -114,6 +115,12 @@ pub enum Command {
     Redo,
 
     // Groups, presets, scenes and masters. Saving something with the number 0 creates it.
+    SavePalette {
+        palette: Palette,
+    },
+    DeletePalette {
+        palette: PaletteId,
+    },
     SaveGroup {
         group: Group,
     },
@@ -510,6 +517,15 @@ impl Show {
             group_masters: BTreeMap::new(),
             held_masters: BTreeMap::new(),
         }
+    }
+
+    /// Opens a show with changes that are not in `saved`, the version on disk.
+    pub fn restore(project: Project, programmer: Look, saved: Project) -> Self {
+        let mut show = Self::new(project);
+        show.saved = saved;
+        show.state.programmer = programmer;
+        show.follow_state();
+        show
     }
 
     /// Moves scenes, effects and tempo on to `now`, counted from any fixed moment. Call it before
@@ -1056,6 +1072,8 @@ impl State {
                 controls.validate().map_err(|e| e.to_string())?;
                 self.project.controls = controls;
             }
+            Command::SavePalette { palette } => self.save_palette(palette)?,
+            Command::DeletePalette { palette } => self.delete_palette(palette),
             Command::SaveGroup { group } => self.save_group(group)?,
             Command::DeleteGroup { group } => self.delete_group(group),
             Command::SaveMaster { master } => self.save_master(master)?,

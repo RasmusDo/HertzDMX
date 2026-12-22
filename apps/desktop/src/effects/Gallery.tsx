@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { send, useApp } from "../store";
 import type { EffectKind, EffectTemplate } from "../types";
+import { usePalettes } from "./Palettes";
 import { canShow, KINDS, Preview } from "./parts";
 
 const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -21,7 +22,7 @@ function Tile({ template, reason, onAdd }: { template: EffectTemplate; reason: s
     <button className="tile" disabled={reason !== null} title={reason ?? undefined} onClick={onAdd}
       onPointerEnter={enter} onPointerLeave={leave} onFocus={enter} onBlur={leave}>
       {over ? <Moving kind={template.kind} /> : <Preview kind={template.kind} />}
-      <span>{template.name.replace("Colour", "Color")}</span>
+      <span>{template.name}</span>
     </button>
   );
 }
@@ -31,6 +32,7 @@ export function Gallery() {
   const project = useApp((s) => s.show?.project);
   const templates = useApp((s) => s.templates);
   const selection = useApp((s) => s.selection);
+  const palettes = usePalettes();
   if (!project) return null;
   const add = (kind: EffectKind) => send({
     type: "saveEffect",
@@ -47,7 +49,11 @@ export function Gallery() {
           <section key={type} className={type}>
             <h3><Icon size={15} />{title}<span className="hint">{selection.length && reason ? reason : about}</span></h3>
             <div className="tiles">
-              {templates.filter((t) => t.kind.type === type).map((t) => <Tile key={t.name} template={t} reason={reason} onAdd={() => add(t.kind)} />)}
+              {templates.filter((t) => t.kind.type === type).map((t) => <Tile key={t.name} template={{ ...t, name: t.name.replace("Colour", "Color") }} reason={reason} onAdd={() => add(t.kind)} />)}
+              {type === "colour" && palettes.map(({ id, name, colours }) => {
+                const kind: EffectKind = { type, colours, delay: { unit: "beats", value: 0 }, fade: { unit: "beats", value: 1 } };
+                return <Tile key={id} template={{ name, kind }} reason={reason} onAdd={() => add(kind)} />;
+              })}
             </div>
           </section>
         );

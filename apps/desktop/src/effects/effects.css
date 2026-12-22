@@ -98,8 +98,18 @@
 .paint button { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding-inline: 7px; }
 .paint > input[type="color"] { width: 64px; height: 44px; padding: 3px; }
 .paint > input:not([type="color"]) { width: 84px; }
-.quick { display: grid; grid-template-columns: repeat(7, 22px); gap: 4px; }
+.quick { display: grid; grid-template-columns: repeat(7, 22px); gap: 4px; max-height: 68px; overflow-y: auto; padding-right: 10px; }
 .quick button { width: 22px; min-height: 20px; height: 20px; padding: 0; }
+
+.effects .palettes { display: grid; gap: 6px; padding: 8px; background: var(--header); border: 1px solid var(--line); border-radius: 6px; }
+.effects .palettes input { width: 150px; }
+.effects .saved { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 6px; }
+.effects .saved:empty { display: none; }
+.effects .saved input { width: 100%; }
+.effects .saved button { display: grid; gap: 3px; padding: 4px; text-align: center; }
+.effects .saved i { display: flex; height: 18px; border-radius: 3px; overflow: hidden; }
+.effects .saved b { flex: 1; }
+.effects .saved span { overflow: hidden; text-overflow: ellipsis; }
 
 @container effects (max-width: 620px) {
   .columns { flex: none; height: auto; grid-template: auto auto / minmax(0, 1fr); }

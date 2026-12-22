@@ -3,8 +3,8 @@
 use crate::show::State;
 use hertz_model::{
     next_id, Attribute, Effect, EffectId, FixtureId, Group, GroupId, Look, Master, MasterId,
-    MasterKind, Preset, PresetId, PresetKind, PresetUse, Scene, SceneId, SceneSettings, Shared,
-    Step, StepId, StepTiming, Values,
+    MasterKind, Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Scene, SceneId,
+    SceneSettings, Shared, Step, StepId, StepTiming, Values,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -54,6 +54,20 @@ impl State {
         group.id = number(group.id, groups.iter().map(|g| g.id), "group")?;
         upsert(groups, group, |g| g.id);
         Ok(())
+    }
+
+    pub fn save_palette(&mut self, mut palette: Palette) -> Result<(), String> {
+        if palette.colours.is_empty() {
+            return Err("A palette needs at least one color.".into());
+        }
+        let palettes = &mut self.project.palettes;
+        palette.id = number(palette.id, palettes.iter().map(|p| p.id), "palette")?;
+        upsert(palettes, palette, |p| p.id);
+        Ok(())
+    }
+
+    pub fn delete_palette(&mut self, id: PaletteId) {
+        self.project.palettes.retain(|p| p.id != id);
     }
 
     /// Effects, masters and selection presets keep the fixtures the group had.

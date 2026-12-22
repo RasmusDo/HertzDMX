@@ -5,7 +5,7 @@ import type { MenuItem } from "./Menu";
 /** `null` draws a line between two parts of the menu. */
 export type ContextItem = MenuItem | null;
 
-const useMenu = create<{ items: ContextItem[]; x: number; y: number }>(() => ({ items: [], x: 0, y: 0 }));
+const useMenu = create<{ items: ContextItem[]; x: number; y: number; at: Element | null }>(() => ({ items: [], x: 0, y: 0, at: null }));
 const close = () => useMenu.setState({ items: [] });
 
 type Point = SyntheticEvent & { clientX: number; clientY: number };
@@ -17,12 +17,12 @@ export function openContextMenu(event: Point, items: ContextItem[]) {
   // The keyboard has no position, so the menu opens at the element instead.
   const at = event.currentTarget.getBoundingClientRect();
   const pointed = event.clientX > 0 || event.clientY > 0;
-  useMenu.setState({ items, x: pointed ? event.clientX : at.left + 8, y: pointed ? event.clientY : at.top + 8 });
+  useMenu.setState({ items, at: event.target as Element, x: pointed ? event.clientX : at.left + 8, y: pointed ? event.clientY : at.top + 8 });
 }
 
 /** Mounted once for the whole window. */
 export function ContextMenu() {
-  const { items, x, y } = useMenu();
+  const { items, x, y, at } = useMenu();
   const root = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const menu = root.current;
@@ -34,6 +34,18 @@ export function ContextMenu() {
     menu.focus();
     return () => { if (menu.contains(document.activeElement) || document.activeElement === document.body) before?.focus(); };
   }, [items, x, y]);
+  useLayoutEffect(() => {
+    if (!items.length) return;
+    // On Linux a tooltip can cover the open menu and catch the click, so they wait until it closes.
+    const titles: [Element, string][] = [];
+    for (let element = at; element; element = element.parentElement) {
+      const title = element.getAttribute("title");
+      if (title === null) continue;
+      titles.push([element, title]);
+      element.removeAttribute("title");
+    }
+    return () => titles.forEach(([element, title]) => { if (!element.hasAttribute("title")) element.setAttribute("title", title); });
+  }, [items, at]);
   useEffect(() => {
     // Text fields keep the menu of the system, with copy and paste.
     const block = (event: MouseEvent) => {

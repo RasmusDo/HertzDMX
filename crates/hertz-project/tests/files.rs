@@ -189,7 +189,11 @@ fn the_first_build_keeps_its_16_bit_channels() {
 #[test]
 fn a_show_with_scenes_and_mappings_loses_nothing() {
     let pc = Computer::new();
-    for name in ["version-1-scenes", "version-2-folders"] {
+    for name in [
+        "version-1-scenes",
+        "version-2-folders",
+        "version-3-timeline",
+    ] {
         let path = format!("tests/shows/{name}.hertz");
         let path = Path::new(&path);
         let mut zip = ZipArchive::new(fs::File::open(path).unwrap()).unwrap();

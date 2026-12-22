@@ -102,6 +102,40 @@ export function applyLayout(name: LayoutName) {
   }
 }
 
+const OWN = "hertz.layouts";
+type OwnLayouts = Record<string, ReturnType<DockviewApi["toJSON"]>>;
+
+/** Layouts saved on this computer, by name. */
+export function ownLayouts(): OwnLayouts {
+  try {
+    return JSON.parse(localStorage.getItem(OWN) ?? "{}") as OwnLayouts;
+  } catch {
+    return {};
+  }
+}
+
+/** Saves how the panels are arranged now. The same name replaces the layout. */
+export function saveLayout(name: string) {
+  if (api) localStorage.setItem(OWN, JSON.stringify({ ...ownLayouts(), [name]: api.toJSON() }));
+}
+
+export function deleteLayout(name: string) {
+  const { [name]: _, ...rest } = ownLayouts();
+  localStorage.setItem(OWN, JSON.stringify(rest));
+}
+
+export function openLayout(name: string) {
+  const layout = ownLayouts()[name];
+  if (!api || !layout) return;
+  try {
+    api.fromJSON(layout);
+  } catch {
+    // Saved by a version with other panels.
+    applyLayout("Patch");
+    throw new Error(`The layout ${name} does not fit this version of Hertz.`);
+  }
+}
+
 /** Shows a panel, putting it back if it was closed. */
 export function showPanel(id: PanelId) {
   (api?.getPanel(id) ?? add(id)).api.setActive();

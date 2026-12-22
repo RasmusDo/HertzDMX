@@ -1,8 +1,7 @@
 use crate::{
-    add_json, read_json, read_show, unpack_media, write_archive, MediaStore, Opened, ProjectError,
-    SHOW,
+    add_json, read_json, read_show, unpack_media, write_archive, MediaStore, ProjectError, SHOW,
 };
-use hertz_model::{MediaId, Project};
+use hertz_model::{Look, MediaId, Project};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, TryLockError};
@@ -12,6 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use zip::ZipArchive;
 
 const INFO: &str = "backup.json";
+const PROGRAMMER: &str = "programmer.json";
 const EXTENSION: &str = "hertz";
 const LOCK: &str = "lock";
 
@@ -47,6 +47,17 @@ pub struct Backup {
     pub time: u64,
     /// The project file it belongs to. Empty if the show was never saved.
     pub path: Option<PathBuf>,
+}
+
+/// A backup that was read back.
+#[derive(Debug)]
+pub struct Restored {
+    pub path: Option<PathBuf>,
+    pub project: Project,
+    /// Values that were not stored in the show yet. Only recovery copies have them.
+    pub programmer: Look,
+    /// As in `Opened`.
+    pub missing: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -89,8 +100,13 @@ impl Backups {
     }
 
     /// Updates the recovery copy with unsaved work.
-    pub fn protect(&self, project: &Project, path: Option<&Path>) -> Result<(), ProjectError> {
-        self.write(&self.recovery_path(), project, path, now())
+    pub fn protect(
+        &self,
+        project: &Project,
+        programmer: &Look,
+        path: Option<&Path>,
+    ) -> Result<(), ProjectError> {
+        self.write(&self.recovery_path(), project, programmer, path, now())
     }
 
     /// Drops the recovery copy, because the work was saved or given up.
@@ -119,7 +135,8 @@ impl Backups {
                 return Ok(());
             }
         }
-        self.write(&self.free_history_path(time), project, path, time)?;
+        let to = self.free_history_path(time);
+        self.write(&to, project, &Look::default(), path, time)?;
         self.prune(time)
     }
 
@@ -131,14 +148,20 @@ impl Backups {
         Ok(backups)
     }
 
-    pub fn load(&self, id: &str) -> Result<(Backup, Opened), ProjectError> {
+    pub fn load(&self, id: &str) -> Result<Restored, ProjectError> {
         // Only names from the list, never a path from elsewhere.
         let backup = self.list()?.into_iter().find(|backup| backup.id == id);
         let backup = backup.ok_or(ProjectError::NoBackup)?;
         let mut zip = ZipArchive::new(File::open(self.history_path(id))?)?;
         let project = read_show(&mut zip)?;
         let missing = unpack_media(&mut zip, &project, &self.media)?;
-        Ok((backup, Opened { project, missing }))
+        Ok(Restored {
+            path: backup.path,
+            project,
+            // Most backups have none. Damage here must not cost the rest of the show.
+            programmer: read_json(&mut zip, PROGRAMMER).unwrap_or_default(),
+            missing,
+        })
     }
 
     /// Moves unsaved work from runs that ended without settling it to the list of backups, and
@@ -207,6 +230,7 @@ impl Backups {
         &self,
         to: &Path,
         project: &Project,
+        programmer: &Look,
         path: Option<&Path>,
         time: u64,
     ) -> Result<(), ProjectError> {
@@ -220,6 +244,9 @@ impl Backups {
         };
         write_archive(to, |zip| {
             add_json(zip, INFO, &info)?;
+            if !programmer.is_empty() {
+                add_json(zip, PROGRAMMER, programmer)?;
+            }
             add_json(zip, SHOW, project)
         })
     }
@@ -333,7 +360,7 @@ fn remove(path: &Path) -> Result<(), ProjectError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hertz_model::Group;
+    use hertz_model::{Attribute, Group};
 
     fn show(name: &str) -> Project {
         Project {
@@ -355,8 +382,15 @@ mod tests {
         crashed.session = "crashed".into();
         crashed.session_lock = File::create(crashed.session_lock_path()).ok();
         crashed.session_lock.as_ref().unwrap().try_lock().unwrap();
-        crashed.protect(&show("first"), Some(path)).unwrap();
-        crashed.protect(&show("second"), Some(path)).unwrap();
+        let programmer = Look {
+            values: [(1, [(Attribute::Red, 0.3)].into())].into(),
+            ..Default::default()
+        };
+        let empty = Look::default();
+        crashed.protect(&show("1"), &empty, Some(path)).unwrap();
+        crashed
+            .protect(&show("2"), &programmer, Some(path))
+            .unwrap();
 
         // Another Hertz starts while the first one is still running.
         let mut other = Backups::start(folder.path());
@@ -366,15 +400,16 @@ mod tests {
         drop(crashed);
         let found = other.recover().unwrap();
         assert_eq!(found.len(), 1);
-        let (backup, opened) = other.load(&found[0].id).unwrap();
-        assert_eq!(backup.path.as_deref(), Some(path));
-        assert_eq!(opened.project, show("second"));
+        let restored = other.load(&found[0].id).unwrap();
+        assert_eq!(restored.path.as_deref(), Some(path));
+        assert_eq!(restored.project, show("2"));
+        assert_eq!(restored.programmer, programmer);
 
         // Offered once, and still in the list afterwards.
         assert_eq!(other.recover().unwrap(), []);
         assert_eq!(other.list().unwrap(), found);
 
-        other.protect(&show("saved"), None).unwrap();
+        other.protect(&show("saved"), &empty, None).unwrap();
         other.settle().unwrap();
         other.finish().unwrap();
         drop(other);

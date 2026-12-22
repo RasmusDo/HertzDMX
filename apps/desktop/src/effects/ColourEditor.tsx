@@ -5,6 +5,7 @@ import { TextField } from "../fields";
 import { newGesture } from "../store";
 import type { Effect, EffectKind } from "../types";
 import { Markers, useSize, useTempo } from "./parts";
+import { Palettes, usePalettes } from "./Palettes";
 import { fromHex, gradient, holdPart, type Rgb, toHex } from "./shapes";
 
 type Colour = Extract<EffectKind, { type: "colour" }>;
@@ -24,6 +25,8 @@ export function ColourEditor({ effect, kind, lights, onChange }: {
   const dragged = useRef<number | null>(null);
   const bpm = useTempo(effect.beatMaster);
   const { colours } = kind;
+  const known = new Set(QUICK.map(([, hex]) => hex));
+  const own = [...new Set(usePalettes().flatMap((p) => p.colours.map(toHex)))].filter((hex) => !known.has(hex));
   const at = Math.min(picked, colours.length - 1);
   const colour = colours[at];
 
@@ -51,7 +54,7 @@ export function ColourEditor({ effect, kind, lights, onChange }: {
       </div>
       <div className="stops" tabIndex={-1} onKeyDown={(e) => { if (e.key === "Delete" || e.key === "Backspace") remove(at); }} style={{ gridTemplateColumns: `repeat(${colours.length}, minmax(0, 1fr))` }}>
         {colours.map((c, i) => (
-          <button key={i} aria-pressed={i === at} aria-label={`Color ${i + 1}, ${toHex(c)}`} title="Drag to move this color" draggable onClick={() => setPicked(i)} onFocus={() => setPicked(i)}
+          <button key={i} aria-pressed={i === at} aria-label={`Color ${i + 1}, ${toHex(c)}`} draggable onClick={() => setPicked(i)} onFocus={() => setPicked(i)}
             onDragStart={(e) => { dragged.current = i; e.dataTransfer.setData("text/plain", toHex(c)); setPicked(i); }}
             onDragOver={(e) => { if (dragged.current !== null) e.preventDefault(); }}
             onDrop={(e) => { e.preventDefault(); if (dragged.current !== null) move(dragged.current, i); }}
@@ -76,7 +79,7 @@ export function ColourEditor({ effect, kind, lights, onChange }: {
             if (/^#[\da-f]{6}$/i.test(code)) paint(fromHex(code));
           }} />
           <div className="quick">
-            {QUICK.map(([name, hex]) => <button key={name} aria-label={name} title={name} style={{ background: hex }} onClick={() => paint(fromHex(hex))} />)}
+            {[...QUICK, ...own.map((hex) => [hex, hex] as const)].map(([name, hex]) => <button key={name} aria-label={name} title={name} style={{ background: hex }} onClick={() => paint(fromHex(hex))} />)}
           </div>
           <span className="space" />
           <button aria-label="Move earlier" title="Move earlier" disabled={at === 0} onClick={() => move(at, at - 1)}><ArrowLeft size={14} /></button>
@@ -85,6 +88,7 @@ export function ColourEditor({ effect, kind, lights, onChange }: {
           <button onClick={() => insert([1, 1, 1])}><Plus size={14} /> Add color</button>
         </div>
       )}
+      <Palettes colours={colours} onUse={(next) => { onChange({ colours: next }); setPicked(0); }} />
     </div>
   );
 }
