@@ -17,8 +17,17 @@ import { count, leftOut, summary } from "./words";
 
 const ENERGIES: [Energy, string, string][] = [
   ["calm", "Calm", "Slow colors and soft movement"], ["groove", "Groove", "Waves and color changes on the beat"],
-  ["peak", "Peak", "Pulses, chases and fast movement"], ["strobe", "Strobe", "Fast flashing, which can harm people with photosensitive epilepsy"],
+  ["build", "Build-up", "Gets faster and brighter for four bars, then dark for one beat"],
+  ["drop", "Drop", "Bursts of strobes, blinder hits and moving heads that jump, for the first four bars after a build-up"],
+  ["peak", "Peak", "Pulses, chases and fast movement"], ["strobe", "Strobe", "The whole stage flashes until you stop it"],
 ];
+/** The usual advice for events with an audience. */
+const SAFE_LIMIT = 4;
+const LIMITS = [3, 15] as const;
+/** Fast flashing can be harmful to look at on a screen too, so the preview never flashes more often in a second. */
+const PREVIEW_LIMIT = 3;
+/** For looks that are in the show already, which can flash at any speed. */
+const SLOW = 0.2;
 const FIRST = ["Ocean", "Sunset", "Neon", "Fire"];
 const MOST_SEEDS = 9999;
 const MOST_COLOURS = 6;
@@ -36,7 +45,7 @@ interface State extends Omit<Choices, "fixtures" | "schemes"> {
 }
 
 /** Kept while the panel is closed. */
-const useChoices = create<State>(() => ({ seed: 1, selected: false, energies: ["calm", "groove", "peak"], loops: true, schemes: FIRST, palettes: [], own: [], song: null }));
+const useChoices = create<State>(() => ({ seed: 1, selected: false, energies: ["calm", "groove", "build", "drop", "peak"], loops: true, strobeLimit: SAFE_LIMIT, schemes: FIRST, palettes: [], own: [], song: null }));
 const change = useChoices.setState;
 
 const toggle = <T,>(list: T[], item: T) => (list.includes(item) ? list.filter((other) => other !== item) : [...list, item]);
@@ -141,7 +150,7 @@ function MusicSettings({ timelines, song }: { timelines: Timeline[]; song: Song 
 
 function Settings({ schemes, palettes, selection, timelines, song }: { schemes: Scheme[]; palettes: Palette[]; selection: number; timelines: Timeline[]; song: Song | null }) {
   const state = useChoices();
-  const { seed, selected, energies, loops, own } = state;
+  const { seed, selected, energies, loops, strobeLimit, own } = state;
   const setOwn = (index: number, scheme: Scheme) => change({ own: own.with(index, scheme) });
   return (
     <div className="settings">
@@ -180,6 +189,14 @@ function Settings({ schemes, palettes, selection, timelines, song }: { schemes: 
       <label className="check" title="Movements and dimmer effects without a color, to play on top of any scene">
         <input type="checkbox" checked={loops} onChange={(e) => change({ loops: e.target.checked })} />Loops to play on top of other scenes
       </label>
+      <div className="bar strobe-limit">
+        <span>Strobe limit</span>
+        <NumberField label="Strobe limit in flashes per second" value={strobeLimit} min={LIMITS[0]} max={LIMITS[1]} onChange={(value) => change({ strobeLimit: value })} />
+        <span className="hint">flashes per second</span>
+      </div>
+      <span className={strobeLimit > SAFE_LIMIT ? "hint warning" : "hint"}>{strobeLimit > SAFE_LIMIT
+        ? "Faster than the usual advice for an audience. This can trigger seizures in people with photosensitive epilepsy, so warn them at the door."
+        : "Fast flashing can trigger seizures. Four per second or slower is the usual advice for an audience."}</span>
       <h3>Variation</h3>
       <div className="bar">
         <NumberField label="Variation" value={seed} min={1} max={MOST_SEEDS} onChange={(value) => change({ seed: Math.round(value) })} />
@@ -210,7 +227,7 @@ export function Autoscript() {
   const bpm = timeline?.bpm ?? liveBpm;
   const waiting = state.selected && !selection.length && !song?.inShow;
   const choices: Choices = {
-    seed: state.seed, energies: state.energies, loops: state.loops, fixtures: state.selected ? selection : NONE,
+    seed: state.seed, energies: state.energies, loops: state.loops, strobeLimit: state.strobeLimit, fixtures: state.selected ? selection : NONE,
     schemes: waiting ? NONE : [...ready.filter((s) => state.schemes.includes(s.name)), ...palettes.filter((p) => state.palettes.includes(p.id)), ...state.own]
       .map(({ name, colours }) => ({ name, colours })),
   };
@@ -220,6 +237,8 @@ export function Autoscript() {
   const scenes = (song?.inShow ? plan?.inShow.filter((s) => s.energy && state.energies.includes(s.energy)) : plan?.scenes) ?? NONE;
   const look = scenes.find((s) => s.name === open) ?? scenes[0];
   const along = song && !waiting ? music.value : null;
+  const flashes = ["strobe", "drop", "build"].includes(look?.energy ?? "") || (look?.name.startsWith("Strobe") ?? false);
+  const speed = !flashes ? 1 : song?.inShow ? SLOW : PREVIEW_LIMIT / state.strobeLimit;
 
   useEffect(() => {
     if (!result.value || !result.args || !look) return setPreview(null);
@@ -262,8 +281,8 @@ export function Autoscript() {
       <Settings schemes={ready} palettes={palettes} selection={selection.length} timelines={timelines} song={song} />
       <div className="result">
         <div className="stage-preview">
-          <Stage preview={problem ? null : preview} slow={look?.energy === "strobe"} />
-          <span className="hint">{problem ?? (look && `${look.name}${look.energy === "strobe" ? ", slower than on the lights" : ""}`)}</span>
+          <Stage preview={problem ? null : preview} speed={speed} />
+          <span className="hint">{problem ?? (look && `${look.name}${speed < 1 ? ", slower than on the lights" : ""}`)}</span>
         </div>
         {song && along && (
           <Music along={along} looks={scenes} shown={look} chosen={song.energies} onShow={(s) => setOpen(s.name)} onChoose={(part, energy) => {

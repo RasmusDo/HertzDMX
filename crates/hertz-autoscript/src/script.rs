@@ -1,10 +1,11 @@
 //! Puts groups, presets, palettes and scenes together.
 
 use crate::colours::{self, Rgb, Scheme};
+use crate::drops::{light_up, Bank};
 use crate::random::Random;
-use crate::rig::{alternate, full, ids, lines, rows, Colour, LeftOut, Light, Rig};
+use crate::rig::{alternate, full, ids, lines, rows, Colour, Kind, LeftOut, Light, Rig};
 use crate::travel::{
-    blink, colours as colour_effect, hit, mirror, spark, swell, travel, Motion, Run, Travel,
+    blink, colours as colour_effect, flash, hit, mirror, spark, swell, travel, Motion, Run, Travel,
     HAS_MIDDLE,
 };
 use hertz_engine::NewLooks;
@@ -15,6 +16,7 @@ use hertz_model::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::RangeInclusive;
 
 /// The folder of the groups, and the one for loops that go on top of any look.
 pub const GROUPS: &str = "Auto groups";
@@ -30,6 +32,10 @@ const STAY: f32 = 8.0;
 pub enum Energy {
     Calm,
     Groove,
+    /// Leads into the loudest part.
+    Build,
+    /// The first bars of the loudest part.
+    Drop,
     Peak,
     Strobe,
 }
@@ -46,7 +52,12 @@ pub struct Choices {
     pub energies: BTreeSet<Energy>,
     /// Also makes movements and dimmer effects to play on top of any look.
     pub loops: bool,
+    /// Flashes per second. No strobe is faster than this, at any tempo.
+    pub strobe_limit: f32,
 }
+
+/// The lowest one still allows a pulse on every beat.
+const STROBE_LIMITS: RangeInclusive<f32> = 3.0..=15.0;
 
 /// One new scene, for the list in the interface.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -78,7 +89,9 @@ pub fn script(project: &Project, choices: &Choices) -> Result<Script, String> {
             return Err(format!("Give each scheme 1 to {MOST_COLOURS} colors."));
         }
     }
+    let limit = choices.strobe_limit;
     let mut maker = Maker::new(project, &rig);
+    maker.strobe_limit = limit.clamp(*STROBE_LIMITS.start(), *STROBE_LIMITS.end());
     maker.groups();
     let positions = maker.positions();
     if rig.coloured().is_empty() {
@@ -97,7 +110,7 @@ pub fn script(project: &Project, choices: &Choices) -> Result<Script, String> {
         }
     }
     if choices.loops {
-        maker.loops();
+        maker.loops(choices.energies.contains(&Energy::Strobe));
     }
     let mut script = maker.out;
     if script.made.is_empty() {
@@ -107,9 +120,10 @@ pub fn script(project: &Project, choices: &Choices) -> Result<Script, String> {
     Ok(script)
 }
 
-struct Maker<'a> {
+pub(crate) struct Maker<'a> {
     project: &'a Project,
-    rig: &'a Rig<'a>,
+    pub rig: &'a Rig<'a>,
+    pub strobe_limit: f32,
     /// The lights and their order are the same as the last time, so earlier results still fit.
     same_rig: bool,
     /// Every group that effects can follow, by its lights.
@@ -118,11 +132,11 @@ struct Maker<'a> {
     out: Script,
 }
 
-struct Positions {
-    forward: PresetId,
-    fan: PresetId,
-    cross: PresetId,
-    up: PresetId,
+pub(crate) struct Positions {
+    pub forward: PresetId,
+    pub fan: PresetId,
+    pub cross: PresetId,
+    pub up: PresetId,
 }
 
 /// A name that is not taken yet, with a number behind it when needed.
@@ -141,6 +155,7 @@ impl<'a> Maker<'a> {
         Self {
             project,
             rig,
+            strobe_limit: *STROBE_LIMITS.start(),
             same_rig: false,
             by_lights: by_lights.map(|g| (g.fixtures.clone(), g.id)).collect(),
             first_page: project
@@ -319,7 +334,7 @@ impl<'a> Maker<'a> {
 
     // Parts of a look.
 
-    fn effect(
+    pub fn effect(
         &self,
         fixtures: Vec<FixtureId>,
         start: f32,
@@ -343,7 +358,7 @@ impl<'a> Maker<'a> {
         }
     }
 
-    fn run(&self, look: &mut Look, runs: Vec<Run>, spread: f32, kind: &EffectKind) {
+    pub fn run(&self, look: &mut Look, runs: Vec<Run>, spread: f32, kind: &EffectKind) {
         for run in runs {
             let (start, spread) = run.phase(spread);
             // One light has nobody to be behind, and all lights together need no spread.
@@ -353,20 +368,20 @@ impl<'a> Maker<'a> {
     }
 
     /// Chases light up one or two lights at a time on every line, whatever its length.
-    fn chase(&self, look: &mut Look, lights: &[&Light], how: Travel, beats: f32) {
+    pub fn chase(&self, look: &mut Look, lights: &[&Light], how: Travel, beats: f32) {
         for run in travel(lights, how) {
             let part = (if run.length > 6 { 2.0 } else { 1.0 }) / run.length.max(2) as f32;
             self.run(look, vec![run], 360.0, &blink(part, beats));
         }
     }
 
-    fn sparkle(&self, look: &mut Look, lights: &[&Light], random: &mut Random, beats: f32) {
+    pub fn sparkle(&self, look: &mut Look, lights: &[&Light], random: &mut Random, beats: f32) {
         let mut mixed = ids(lights);
         random.shuffle(&mut mixed);
         look.add_effect(self.effect(mixed, 0.0, 360.0, spark(0.25, beats)));
     }
 
-    fn movement(
+    pub fn movement(
         &self,
         look: &mut Look,
         movers: &[&Light],
@@ -490,6 +505,8 @@ impl<'a> Maker<'a> {
             } else {
                 Time::Ms(300.0)
             },
+            // Every step of these begins with a hit.
+            restart_effects: matches!(energy, Some(Energy::Build | Energy::Drop)),
             folder: folder.into(),
             ..SceneSettings::new(name.clone())
         };
@@ -546,9 +563,27 @@ impl<'a> Maker<'a> {
         } else {
             colours.iter().map(|c| self.colour(*c)).collect()
         };
+        let hits = [Energy::Build, Energy::Drop];
+        let white = !coloured.is_empty() && hits.iter().any(|e| choices.energies.contains(e));
+        let white = white.then(|| self.colour([1.0; 3]));
 
         for (name, energy) in RECIPES {
             if !choices.energies.contains(&energy) {
+                continue;
+            }
+            let random = &mut Random::new(choices.seed, &format!("{}/{name}", scheme.name));
+            if hits.contains(&energy) {
+                let bank = Bank {
+                    maker: self,
+                    split: self.split(&coloured, colours.len(), random),
+                    colours: &presets,
+                    white,
+                    positions: positions.as_ref(),
+                };
+                if let Some(shots) = bank.shots(name, random) {
+                    let name = format!("{folder} {name}");
+                    self.scene(name, &folder, Some(energy), shots);
+                }
                 continue;
             }
             let several = colours.len() > 1;
@@ -565,7 +600,6 @@ impl<'a> Maker<'a> {
             if !possible {
                 continue;
             }
-            let random = &mut Random::new(choices.seed, &format!("{}/{name}", scheme.name));
             let used = match name {
                 "center out" | "pulse" | "chase" | "sparkle" | "hits" | "strobe" => &every,
                 _ => &lit,
@@ -686,15 +720,21 @@ impl<'a> Maker<'a> {
                 _ => {
                     paint(&mut look, &split, 0);
                     aim(&mut look, &|p| p.forward);
-                    let (strobes, others): (Vec<&Light>, Vec<&Light>) =
-                        every.iter().partition(|l| l.has(Attribute::Strobe));
-                    for light in strobes {
-                        let values = look.values.entry(light.id).or_default();
-                        values.insert(Attribute::Strobe, 0.8);
-                    }
-                    if !others.is_empty() {
-                        look.add_effect(self.effect(ids(&others), 0.0, 0.0, blink(0.5, 0.25)));
-                    }
+                    // The strobe channel of every model has other speeds, and together they would
+                    // flash faster than the limit. The dimmers keep all lights in step.
+                    let flashing = rig.only(|l| l.kind != Kind::Blinder);
+                    let (flashing, glowing) = if flashing.is_empty() {
+                        (every.clone(), Vec::new())
+                    } else {
+                        (flashing, rig.kind(Kind::Blinder))
+                    };
+                    light_up(&mut look, &glowing, 0.3);
+                    look.add_effect(self.effect(
+                        ids(&flashing),
+                        0.0,
+                        0.0,
+                        flash(self.strobe_limit),
+                    ));
                 }
             }
             let timing = StepTiming {
@@ -710,7 +750,7 @@ impl<'a> Maker<'a> {
 
     /// Parts of a look, to play on top of any scene. They do not depend on the seed, so making more
     /// looks later does not add them again.
-    fn loops(&mut self) {
+    fn loops(&mut self, strobe: bool) {
         let every: Vec<&Light> = self.rig.lights.iter().collect();
         let movers = self.rig.movers();
         let mut loops: Vec<(&str, Look)> = Vec::new();
@@ -748,6 +788,19 @@ impl<'a> Maker<'a> {
                 );
             });
         }
+        let blinders = self.rig.kind(Kind::Blinder);
+        if !blinders.is_empty() {
+            add("Blinder hits", &|look| {
+                look.add_effect(self.effect(ids(&blinders), 0.0, 0.0, hit(0.0, 4.0)));
+            });
+        }
+        // With its speed in the name, so that another limit gives another loop.
+        let strobing = format!("Strobe {} a second", self.strobe_limit);
+        if strobe {
+            add(&strobing, &|look| {
+                look.add_effect(self.effect(ids(&every), 0.0, 0.0, flash(self.strobe_limit)));
+            });
+        }
         if !movers.is_empty() {
             for (name, motion, size) in [
                 ("Move in circles", Motion::Circle, [60.0, 40.0]),
@@ -781,7 +834,7 @@ impl<'a> Maker<'a> {
 }
 
 /// From calm to wild, as they appear in the scene list.
-pub(crate) const RECIPES: [(&str, Energy); 12] = [
+pub(crate) const RECIPES: [(&str, Energy); 17] = [
     ("wash", Energy::Calm),
     ("drift", Energy::Calm),
     ("breathe", Energy::Calm),
@@ -789,6 +842,11 @@ pub(crate) const RECIPES: [(&str, Energy); 12] = [
     ("center out", Energy::Groove),
     ("color chase", Energy::Groove),
     ("swap", Energy::Groove),
+    ("build", Energy::Build),
+    ("climb", Energy::Build),
+    ("drop", Energy::Drop),
+    ("slam", Energy::Drop),
+    ("strobe chase", Energy::Drop),
     ("pulse", Energy::Peak),
     ("chase", Energy::Peak),
     ("sparkle", Energy::Peak),
