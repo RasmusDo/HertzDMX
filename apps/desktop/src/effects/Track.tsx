@@ -84,7 +84,7 @@ function Boxes({ kind, span, bpm, picked, onPick }: { kind: Colour; span: number
   };
   return (
     <div className="boxes" ref={area} role="group" aria-label="Colors by beat" onPointerDown={down} onPointerMove={move} onPointerUp={() => { from.current = null; }} onPointerCancel={() => { from.current = null; }}
-      onKeyDown={key} style={{ background: gradient(colours, holdPart(kind, bpm)), backgroundSize: `${100 / rounds}% 100%` }}>
+      onKeyDown={key} style={{ backgroundImage: gradient(colours, holdPart(kind, bpm)), backgroundSize: `${100 / rounds}% 100%` }}>
       {Array.from({ length: shown }, (_, i) => {
         const box = i % count;
         const first = i < count;

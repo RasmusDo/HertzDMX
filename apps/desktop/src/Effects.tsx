@@ -73,7 +73,8 @@ function InScene({ lights }: { lights: number[] }) {
 /** Everything about how a track moves across the lights, to compare and copy. */
 const wayOf = (effect: Effect) => {
   const pattern = seenPattern(effect);
-  return pattern.direction === "random" && effect.kind.type === "curve" ? "random" : pattern.direction === "together" ? "together" : textOf([pattern, effect.phase.spread]);
+  // A curve picks lights at random by itself, so nothing else can be compared.
+  return pattern.direction === "random" || pattern.direction === "together" ? pattern.direction : textOf([pattern, effect.phase.spread]);
 };
 
 function Panel({ step }: { step?: StepPlace }) {
