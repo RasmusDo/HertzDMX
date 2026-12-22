@@ -14,6 +14,8 @@ function Dialog({ onClose, children }: { onClose: () => void; children: (close: 
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
+    // Otherwise the browser picks the first button, which may be the one that gives up the work.
+    dialog.current?.querySelector<HTMLElement>(".primary")?.focus();
   }, []);
   return <dialog ref={dialog} className="backups" onClose={onClose}><div>{children(() => dialog.current?.close())}</div></dialog>;
 }
@@ -38,7 +40,7 @@ export function RecoveryDialog() {
         <footer>
           <span />
           <button onClick={close}>Don't restore</button>
-          <button className="primary" autoFocus onClick={() => void restore(recovered.id)}>Restore</button>
+          <button className="primary" onClick={() => void restore(recovered.id)}>Restore</button>
         </footer>
       </>}
     </Dialog>
