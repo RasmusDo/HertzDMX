@@ -7,8 +7,9 @@ import { forwardKeys, stopLearning } from "./keys";
 import { Menu } from "./Menu";
 import { OutputDialog } from "./OutputDialog";
 import { summarize } from "./outputs";
-import { fileName, isProgrammerEmpty, newProject, openProject, saveProject, select, send, useApp } from "./store";
-import { applyLayout, LAYOUTS, PANELS, type PanelId, showPanel, Workspace } from "./workspace";
+import { attempt, fileName, isProgrammerEmpty, newProject, openProject, saveProject, select, send, useApp } from "./store";
+import { LayoutsDialog } from "./LayoutsDialog";
+import { applyLayout, LAYOUTS, openLayout, ownLayouts, PANELS, type PanelId, showPanel, Workspace } from "./workspace";
 
 const selectAll = () => select(useApp.getState().show?.project.fixtures.map((f) => f.id) ?? []);
 const SNEAK_MS = 2000;
@@ -64,7 +65,7 @@ function Tool({ icon: Icon, label, onClick, disabled, pressed, title }: {
   );
 }
 
-function MenuBar({ onOutputs, onBackups, onAbout }: { onOutputs: () => void; onBackups: () => void; onAbout: () => void }) {
+function MenuBar({ onOutputs, onBackups, onAbout, onLayouts }: { onOutputs: () => void; onBackups: () => void; onAbout: () => void; onLayouts: () => void }) {
   const show = useApp((s) => s.show);
   const path = useApp((s) => s.path);
   const selection = useApp((s) => s.selection);
@@ -86,7 +87,11 @@ function MenuBar({ onOutputs, onBackups, onAbout }: { onOutputs: () => void; onB
         { label: show?.lowlight ? "Highlight without dimming the others" : "Highlight and dim the others", run: () => send({ type: "setLowlight", on: !show?.lowlight }) },
         { label: "Delete selected lights", shortcut: "Delete", disabled: !selection.length, run: () => send({ type: "unpatch", fixtures: selection }) },
       ]} />
-      <Menu label="Layout" items={LAYOUTS.map((name) => ({ label: name, run: () => applyLayout(name) }))} />
+      <Menu label="Layout" items={[
+        ...LAYOUTS.map((name) => ({ label: name, run: () => applyLayout(name) })),
+        ...Object.keys(ownLayouts()).map((name) => ({ label: name, run: () => void attempt(async () => openLayout(name)) })),
+        { label: "Save or delete layouts", run: onLayouts },
+      ]} />
       <Menu label="Window" items={(Object.keys(PANELS) as PanelId[]).map((id) => ({ label: PANELS[id], run: () => showPanel(id) }))} />
       <Menu label="Help" items={[{ label: "About Hertz", run: onAbout }]} />
       <span className="project-name">{fileName(path)}{show?.unsaved && " (unsaved)"}</span>
@@ -189,11 +194,12 @@ export function App() {
   const [outputsOpen, setOutputsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [backupsOpen, setBackupsOpen] = useState(false);
+  const [layoutsOpen, setLayoutsOpen] = useState(false);
   const openOutputs = () => setOutputsOpen(true);
   const error = useApp((s) => s.error);
   return (
     <div className="app">
-      <MenuBar onOutputs={openOutputs} onBackups={() => setBackupsOpen(true)} onAbout={() => setAboutOpen(true)} />
+      <MenuBar onOutputs={openOutputs} onBackups={() => setBackupsOpen(true)} onAbout={() => setAboutOpen(true)} onLayouts={() => setLayoutsOpen(true)} />
       <Toolbar onOutputs={openOutputs} />
       {error && (
         <div className="error" role="alert">
@@ -206,6 +212,7 @@ export function App() {
       <ContextMenu />
       <RecoveryDialog />
       {backupsOpen && <BackupsDialog onClose={() => setBackupsOpen(false)} />}
+      {layoutsOpen && <LayoutsDialog onClose={() => setLayoutsOpen(false)} />}
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
       {outputsOpen && <OutputDialog onClose={() => setOutputsOpen(false)} />}
     </div>
