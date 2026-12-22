@@ -1,0 +1,214 @@
+//! Effects: animations that run on top of fixed values.
+
+use crate::{Attribute, FixtureId, GroupId, MasterId, Time};
+use serde::{Deserialize, Serialize};
+
+pub type EffectId = u32;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Effect {
+    /// Unique within one look. 0 asks the engine for a new number.
+    #[serde(default)]
+    pub id: EffectId,
+    /// In the order the effect travels.
+    #[serde(default)]
+    pub fixtures: Vec<FixtureId>,
+    /// Fixtures added to these groups later join the effect.
+    #[serde(default)]
+    pub groups: Vec<GroupId>,
+    #[serde(default)]
+    pub phase: Phase,
+    /// Falls back to the scene's master, then to the main one.
+    #[serde(default)]
+    pub beat_master: Option<MasterId>,
+    #[serde(default)]
+    pub speed_master: Option<MasterId>,
+    pub kind: EffectKind,
+}
+
+/// How far each fixture runs behind the first, in degrees of one cycle.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Phase {
+    pub start: f32,
+    /// Divided over the fixtures. 360 spreads one whole cycle, a negative value runs backwards.
+    pub spread: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum EffectKind {
+    /// Holds each colour for `delay`, then takes `fade` to reach the next.
+    Colour {
+        /// Red, green and blue from 0.0 to 1.0.
+        colours: Vec<[f32; 3]>,
+        delay: Time,
+        fade: Time,
+    },
+    Curve {
+        curves: Vec<Curve>,
+        duration: Time,
+        #[serde(rename = "loop")]
+        looped: bool,
+        #[serde(default)]
+        blend: Blend,
+    },
+    Position {
+        path: Path,
+        duration: Time,
+        /// Moves around the position below instead of `path.center`.
+        #[serde(default)]
+        relative: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Curve {
+    pub attribute: Attribute,
+    /// Sorted by `x`.
+    pub points: Vec<CurvePoint>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CurvePoint {
+    /// Time within the cycle, from 0.0 to 1.0.
+    pub x: f32,
+    /// Value from 0.0 to 1.0.
+    pub y: f32,
+    /// The line from this point to the next.
+    #[serde(default)]
+    pub line: Line,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Line {
+    #[default]
+    Linear,
+    Smooth,
+    Hold,
+    /// Control points as in CSS `cubic-bezier`, relative to the two curve points.
+    Bezier {
+        from: [f32; 2],
+        to: [f32; 2],
+    },
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Blend {
+    #[default]
+    Replace,
+    /// The highest of the curve and the value below wins.
+    Highest,
+    /// Swings around the value below. 0.5 on the curve leaves it unchanged.
+    Relative,
+}
+
+/// A closed path. Pan is horizontal and tilt is vertical, both from 0.0 to 1.0 of their range.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Path {
+    pub shape: Shape,
+    /// Width and height.
+    pub size: [f32; 2],
+    pub center: [f32; 2],
+    /// Degrees.
+    #[serde(default)]
+    pub rotation: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Shape {
+    Circle,
+    Eight,
+    Square,
+    /// Corners from -0.5 to 0.5, scaled by `size`.
+    Points {
+        points: Vec<[f32; 2]>,
+    },
+}
+
+/// A ready-made effect to start from.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectTemplate {
+    pub name: &'static str,
+    pub kind: EffectKind,
+}
+
+pub fn effect_templates() -> Vec<EffectTemplate> {
+    const RGB: &[[f32; 3]] = &[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    const RAINBOW: &[[f32; 3]] = &[
+        [1.0, 0.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 1.0, 1.0],
+        [0.0, 0.0, 1.0],
+        [1.0, 0.0, 1.0],
+    ];
+    let colour = |name, colours: &[[f32; 3]], delay, fade| EffectTemplate {
+        name,
+        kind: EffectKind::Colour {
+            colours: colours.to_vec(),
+            delay: Time::Beats(delay),
+            fade: Time::Beats(fade),
+        },
+    };
+    let curve = |name, points: &[(f32, f32)], line| EffectTemplate {
+        name,
+        kind: EffectKind::Curve {
+            curves: vec![Curve {
+                attribute: Attribute::Dimmer,
+                points: points
+                    .iter()
+                    .map(|&(x, y)| CurvePoint { x, y, line })
+                    .collect(),
+            }],
+            duration: Time::Beats(2.0),
+            looped: true,
+            blend: Blend::Replace,
+        },
+    };
+    let position = |name, shape| EffectTemplate {
+        name,
+        kind: EffectKind::Position {
+            path: Path {
+                shape,
+                size: [0.25, 0.25],
+                center: [0.5, 0.5],
+                rotation: 0.0,
+            },
+            duration: Time::Beats(8.0),
+            relative: true,
+        },
+    };
+    vec![
+        colour("Colour fade", RGB, 0.0, 1.0),
+        colour("Colour steps", RGB, 1.0, 0.0),
+        colour("Rainbow fade", RAINBOW, 0.0, 1.0),
+        colour("Rainbow steps", RAINBOW, 1.0, 0.0),
+        curve("Ramp", &[(0.0, 0.0), (1.0, 1.0)], Line::Linear),
+        curve("Sine", &[(0.0, 0.0), (0.5, 1.0), (1.0, 0.0)], Line::Smooth),
+        curve(
+            "Pulse",
+            &[(0.0, 1.0), (1.0, 0.0)],
+            Line::Bezier {
+                from: [0.2, 0.8],
+                to: [0.4, 1.0],
+            },
+        ),
+        curve("On and off", &[(0.0, 1.0), (0.5, 0.0)], Line::Hold),
+        position("Circle", Shape::Circle),
+        position("Eight", Shape::Eight),
+        position("Square", Shape::Square),
+    ]
+}

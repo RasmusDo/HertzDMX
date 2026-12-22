@@ -1,7 +1,14 @@
 //! Owns the show, turns it into DMX and keeps the output running.
 
+mod clock;
+mod edit;
+mod effects;
+mod layers;
+mod playback;
 mod runtime;
 mod show;
 
+pub use clock::LiveBeat;
+pub use playback::{LiveScene, Phase};
 pub use runtime::{Engine, Event, LiveFrame, OutputStatus};
 pub use show::{Command, LiveFixture, Rendered, Show, Snapshot};

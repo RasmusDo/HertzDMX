@@ -1,9 +1,15 @@
 //! Shared types for a Hertz show. This crate knows nothing about files, networks or screens.
 
+mod effect;
+mod look;
 mod profile;
+mod shared;
 
+pub use effect::*;
+pub use look::*;
 pub use profile::*;
 use serde::{Deserialize, Serialize};
+pub use shared::Shared;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const UNIVERSE_SIZE: u16 = 512;
@@ -37,6 +43,17 @@ pub struct Project {
     /// Copies of every profile in use, so the file opens on any computer.
     pub profiles: Vec<FixtureProfile>,
     pub fixtures: Vec<Fixture>,
+    #[serde(default)]
+    pub groups: Vec<Group>,
+    #[serde(default)]
+    pub presets: Vec<Shared<Preset>>,
+    #[serde(default)]
+    pub scenes: Vec<Shared<Scene>>,
+    #[serde(default)]
+    pub masters: Vec<Master>,
+    /// How long presets take to appear when used live.
+    #[serde(default)]
+    pub preset_fade: Time,
 }
 
 impl Default for Project {
@@ -45,6 +62,11 @@ impl Default for Project {
             version: PROJECT_VERSION,
             profiles: Vec::new(),
             fixtures: Vec::new(),
+            groups: Vec::new(),
+            presets: Vec::new(),
+            scenes: Vec::new(),
+            masters: Vec::new(),
+            preset_fade: Time::default(),
         }
     }
 }
@@ -59,6 +81,10 @@ pub enum ModelError {
     Address(String, u16),
     #[error("Two fixtures share the ID {0}.")]
     DuplicateId(FixtureId),
+    #[error("Two {0} share a number, or one has none.")]
+    BadId(&'static str),
+    #[error("The preset \"{0}\" contains another look preset.")]
+    NestedPreset(String),
     #[error("The fixture profile \"{0}\" is not valid.")]
     BadProfile(String),
 }
@@ -99,6 +125,18 @@ impl Project {
                 return Err(ModelError::Address(fixture.name.clone(), fixture.address));
             }
         }
+        unique("groups", self.groups.iter().map(|g| g.id))?;
+        unique("presets", self.presets.iter().map(|p| p.id))?;
+        unique("scenes", self.scenes.iter().map(|s| s.id))?;
+        unique("masters", self.masters.iter().map(|m| m.id))?;
+        for scene in &self.scenes {
+            unique("steps", scene.steps.iter().map(|s| s.id))?;
+        }
+        for preset in &self.presets {
+            if self.has_nested_look(preset) {
+                return Err(ModelError::NestedPreset(preset.name.clone()));
+            }
+        }
         Ok(())
     }
 
@@ -131,6 +169,16 @@ impl Project {
             .position(|w| w.iter().all(|taken| !taken))
             .map(|i| i as u16 + 1)
     }
+}
+
+fn unique(what: &'static str, ids: impl Iterator<Item = u32>) -> Result<(), ModelError> {
+    let mut seen = BTreeSet::from([0]);
+    for id in ids {
+        if !seen.insert(id) {
+            return Err(ModelError::BadId(what));
+        }
+    }
+    Ok(())
 }
 
 /// Somewhere DMX can be sent. `send` runs on the frame loop, so it must never block.
