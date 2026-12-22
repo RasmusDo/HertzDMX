@@ -4,7 +4,7 @@ import type { Plan } from "./types";
 import { leftOut, partName, summary } from "./words";
 
 const plan: Plan = {
-  scenes: [{ scene: 1, name: "Ocean wave", folder: "Ocean", energy: "groove" }], groups: 3, presets: 0, palettes: 1, inShow: [],
+  scenes: [{ scene: 1, name: "Ocean wave", folder: "Ocean", energy: "groove", function: null }], groups: 3, presets: 0, palettes: 1, schemes: [1], inShow: [],
   leftOut: [{ fixture: 1, reason: "fog" }, { fixture: 2, reason: "laser" }, { fixture: 3, reason: "laser" }],
 };
 

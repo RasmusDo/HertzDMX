@@ -11,7 +11,7 @@ use hertz_model::{
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Finished groups, palettes, presets and scenes that may use each other.
+/// Finished groups, palettes, presets and scenes that may use each other, and buttons for them.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct NewLooks {
@@ -19,6 +19,8 @@ pub struct NewLooks {
     pub palettes: Vec<Palette>,
     pub presets: Vec<Preset>,
     pub scenes: Vec<Scene>,
+    /// New Touch pages have the number 0. Any other replaces the page with that number.
+    pub pages: Vec<TouchPage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -33,6 +35,7 @@ impl NewLooks {
             && self.palettes.is_empty()
             && self.presets.is_empty()
             && self.scenes.is_empty()
+            && self.pages.is_empty()
     }
 }
 
@@ -176,11 +179,12 @@ impl State {
                     && known_master(s.settings.speed_master)
                     && s.steps.iter().all(|step| complete(&step.look))
             });
-        if sound {
-            Ok(())
-        } else {
-            Err("The new looks use something that is not in the show.".into())
+        if !sound {
+            return Err("The new looks use something that is not in the show.".into());
         }
+        new.pages
+            .into_iter()
+            .try_for_each(|page| self.save_touch_page(page))
     }
 
     pub fn save_group(&mut self, mut group: Group) -> Result<(), String> {

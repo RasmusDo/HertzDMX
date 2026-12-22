@@ -2,7 +2,7 @@
 
 use crate::rig::{halves, ids, lines, Light};
 use hertz_model::{
-    Attribute, Blend, Curve, CurvePoint, EffectKind, FixtureId, Line, Path, Shape, Time,
+    Attribute, Blend, Curve, CurvePoint, EffectKind, FixtureId, Line, Path, Random, Shape, Time,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -116,6 +116,55 @@ pub fn fall([high, low]: [f32; 2], beats: f32) -> EffectKind {
     };
     let points = [(0.0, high, fall), (1.0, low, Line::Linear)];
     dimmer(&points, Time::Beats(beats))
+}
+
+/// Hits that die away within `length`, each at a beat of its own and with its own level.
+pub fn hits(at: &[(f32, f32)], length: f32, beats: f32) -> EffectKind {
+    let fall = Line::Bezier {
+        from: [0.2, 0.8],
+        to: [0.4, 1.0],
+    };
+    let mut points = Vec::new();
+    if at.first().is_none_or(|(beat, _)| *beat > 0.0) {
+        points.push((0.0, 0.0, Line::Hold));
+    }
+    for (i, (beat, level)) in at.iter().enumerate() {
+        let next = at.get(i + 1).map_or(beats, |(next, _)| *next);
+        points.push((beat / beats, *level, fall));
+        points.push(((beat + length).min(next) / beats, 0.0, Line::Hold));
+    }
+    // Two points at one place would leave out the hit.
+    for i in 1..points.len() {
+        if points[i].0 <= points[i - 1].0 {
+            points[i - 1].0 = points[i].0 - 0.001;
+        }
+    }
+    dimmer(&points, Time::Beats(beats))
+}
+
+/// Flashes on lights that are hard to predict, `lights` at a time.
+pub fn random_flash(per_second: f32, lights: u32) -> EffectKind {
+    let every = Time::Ms(1000.0 / per_second);
+    random(every, Time::Ms(FLASH_MS), lights, Line::Hold)
+}
+
+/// Lights come on here and there and die away.
+pub fn random_spark(every: f32, length: f32, lights: u32) -> EffectKind {
+    random(
+        Time::Beats(every),
+        Time::Beats(length),
+        lights,
+        Line::Linear,
+    )
+}
+
+fn random(every: Time, length: Time, lights: u32, line: Line) -> EffectKind {
+    let points = [(0.0, 1.0, line), (1.0, 0.0, Line::Hold)];
+    let mut kind = dimmer(&points, length);
+    if let EffectKind::Curve { random, .. } = &mut kind {
+        *random = Some(Random { every, lights });
+    }
+    kind
 }
 
 /// Comes up from dark, and starts again at the end.

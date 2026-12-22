@@ -16,12 +16,12 @@ import { TouchPageView } from "./TouchPageView";
 import type { Action, Command, Preset, Snapshot } from "./types";
 
 /** The page that is open, which stays open while another tab is shown. null is the overview. */
-const useOpen = create<{ page: number | null; editing: boolean }>(() => ({ page: null, editing: false }));
+export const useOpenPage = create<{ page: number | null; editing: boolean }>(() => ({ page: null, editing: false }));
 
 /** Large buttons and faders for running the show: an overview that fills itself, and pages the user makes. */
 export function Touch() {
   const show = useApp((s) => s.show);
-  const open = useOpen();
+  const open = useOpenPage();
   if (!show) return <main />;
   const pages = show.project.touchPages;
   const page = pages.find((p) => p.id === open.page);
@@ -29,18 +29,18 @@ export function Touch() {
   const add = () => {
     const id = Math.max(0, ...pages.map((p) => p.id)) + 1;
     send({ type: "saveTouchPage", page: { id: 0, name: `Page ${pages.length + 1}`, items: [] } });
-    useOpen.setState({ page: id, editing: true });
+    useOpenPage.setState({ page: id, editing: true });
   };
   return (
     <main className="touch-tab">
       <nav className="board-tabs" aria-label="Touch pages">
-        <button aria-pressed={!page} onClick={() => useOpen.setState({ page: null, editing: false })}>Overview</button>
-        {pages.map((p) => <button key={p.id} aria-pressed={p === page} onClick={() => useOpen.setState({ page: p.id })}>{p.name}</button>)}
+        <button aria-pressed={!page} onClick={() => useOpenPage.setState({ page: null, editing: false })}>Overview</button>
+        {pages.map((p) => <button key={p.id} aria-pressed={p === page} onClick={() => useOpenPage.setState({ page: p.id })}>{p.name}</button>)}
         <button title="Makes a page where you place your own buttons and faders" onClick={add}><Plus size={13} /> New page</button>
         <span className="space" />
         {/* The overview has its own. A page can not leave it out. */}
         {page && <LaserSwitch className="" size={16} />}
-        {(page || !!show.project.scenes.length) && <button aria-pressed={editing} title={page ? "Add, move and remove what is on this page" : "Move scenes and sort them into folders"} onClick={() => useOpen.setState({ editing: !editing })}><Pencil size={13} /> {editing ? "Done" : page ? "Edit page" : "Sort scenes"}</button>}
+        {(page || !!show.project.scenes.length) && <button aria-pressed={editing} title={page ? "Add, move and remove what is on this page" : "Move scenes and sort them into folders"} onClick={() => useOpenPage.setState({ editing: !editing })}><Pencil size={13} /> {editing ? "Done" : page ? "Edit page" : "Sort scenes"}</button>}
       </nav>
       {!page ? <Overview show={show} editing={editing} /> : editing ? <TouchPageEditor key={page.id} page={page} /> : <TouchPageView page={page} />}
     </main>

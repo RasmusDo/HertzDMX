@@ -10,10 +10,11 @@ mod random;
 mod rig;
 mod script;
 mod song;
+mod toolkit;
 mod travel;
 
 pub use colours::{schemes, Scheme};
 pub use preview::{preview, Preview};
 pub use rig::{LeftOut, Reason};
-pub use script::{script, Choices, Energy, Made, Script};
+pub use script::{script, Choices, Energy, Function, Made, Parts, Script};
 pub use song::{along, in_show, Along, Part, Placed, Song};

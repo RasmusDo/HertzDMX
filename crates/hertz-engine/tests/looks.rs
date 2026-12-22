@@ -999,6 +999,43 @@ fn finished_looks_are_added_together_or_not_at_all() {
 }
 
 #[test]
+fn new_looks_bring_their_touch_buttons() {
+    let mut stage = Stage::dimmers(1);
+    let button = |id: u32, scene: u32| {
+        json!({
+            "id": id, "x": 2 * id, "y": 0, "width": 2, "height": 1,
+            "content": { "type": "control", "action": { "type": "scene", "scene": scene } },
+        })
+    };
+    let looks = |scene: u32, page: Value| {
+        json!({ "type": "addLooks", "looks": {
+            "scenes": [{ "id": scene, "name": "New", "loop": true, "fadeOut": ms(0), "steps": [] }],
+            "pages": [page],
+        }})
+    };
+    stage.send(looks(
+        1,
+        json!({ "id": 0, "name": "Looks", "items": [button(1, 1)] }),
+    ));
+    let page = stage.show.project().touch_pages[0].clone();
+    assert_eq!((page.id, page.items.len()), (1, 1));
+
+    // A page that is there already gets more buttons.
+    let before = stage.show.project().clone();
+    let both = [button(1, 1), button(2, 2)];
+    stage.send(looks(2, json!({ "id": 1, "name": "Looks", "items": both })));
+    assert_eq!(stage.show.project().touch_pages.len(), 1);
+    assert_eq!(stage.show.project().touch_pages[0].items.len(), 2);
+    stage.send(json!({ "type": "undo" }));
+    assert_eq!(*stage.show.project(), before);
+
+    // Without the scene for a button, nothing is added.
+    let missing = looks(2, json!({ "id": 0, "name": "", "items": [button(1, 9)] }));
+    assert!(stage.try_send(missing).is_err());
+    assert_eq!(*stage.show.project(), before);
+}
+
+#[test]
 fn a_new_tempo_keeps_a_colour_effect_on_its_step() {
     let mut stage = Stage::new(&["rgb"]);
     // At 120 BPM, a step takes one beat of 500 ms plus 100 ms.

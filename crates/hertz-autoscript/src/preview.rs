@@ -1,9 +1,9 @@
 //! Plays a new look on a copy of the show, so that it can be seen before it is added.
 
 use crate::rig::{full, Rig};
-use hertz_engine::{Command, NewLooks, Show};
+use hertz_engine::{Command, LiveFixture, NewLooks, Show};
 use hertz_model::{
-    FixtureId, Look, Project, Scene, SceneId, SceneSettings, Step, StepTiming, Time, Wait,
+    FixtureId, Look, Mode, Project, Scene, SceneId, SceneSettings, Step, StepTiming, Time, Wait,
     MAIN_MASTER,
 };
 use serde::Serialize;
@@ -20,9 +20,43 @@ const BEATS: f32 = 16.0;
 pub struct Preview {
     pub frames_per_second: u32,
     pub fixtures: Vec<FixtureId>,
-    /// For every fixture in turn: red, green, blue, pan, tilt and strobe from 0 to 255. The colour
+    /// The parts of lights that show something of their own.
+    pub zones: Vec<PreviewZone>,
+    /// For every fixture and then every zone in turn: red, green, blue, pan, tilt and strobe from 0 to 255. The colour
     /// includes the intensity.
     pub frames: Vec<Vec<u8>>,
+}
+
+/// Where a part of a light is on the stage view.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewZone {
+    pub fixture: FixtureId,
+    pub middle: [f32; 2],
+    /// Half its width and height.
+    pub half: [f32; 2],
+}
+
+fn zones(project: &Project) -> Vec<PreviewZone> {
+    let zoned = project
+        .fixtures
+        .iter()
+        .filter(|f| project.zone_count(f) > 0);
+    let zones = zoned.flat_map(|fixture| {
+        let zones = project.mode_of(fixture).map(Mode::zones);
+        zones
+            .unwrap_or_default()
+            .into_iter()
+            .map(|zone| PreviewZone {
+                fixture: fixture.id,
+                middle: [
+                    fixture.x + zone.place[0] * fixture.size,
+                    fixture.y + zone.place[1] * fixture.size,
+                ],
+                half: zone.half.map(|half| half * fixture.size),
+            })
+    });
+    zones.collect()
 }
 
 /// `on_top` shows the look over lights that are on, for loops that only change part of a look.
@@ -81,21 +115,33 @@ pub fn preview(
     let mut preview = Preview {
         frames_per_second: FRAMES_PER_SECOND,
         fixtures: show.project().fixtures.iter().map(|f| f.id).collect(),
+        zones: zones(show.project()),
         frames: Vec::with_capacity(count as usize),
     };
     let byte = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
     for frame in 0..count {
         show.advance(Duration::from_secs(1) * frame / FRAMES_PER_SECOND);
-        let lights = show.render().fixtures.into_iter().flat_map(|light| {
-            // A smoke machine, for example, has no dimmer and would look like a light that is on.
-            let used = !left_out.contains(&light.id);
-            let level = if used { light.intensity } else { 0.0 };
-            let [red, green, blue] = light.colour.map(|part| byte(part * level));
-            let aim = |value: Option<f32>| byte(value.unwrap_or(0.5));
-            let (pan, tilt) = (aim(light.pan), aim(light.tilt));
-            [red, green, blue, pan, tilt, byte(light.strobe)]
+        let lights = show.render().fixtures;
+        // A smoke machine, for example, has no dimmer and would look like a light that is on.
+        let used = |light: &LiveFixture| !left_out.contains(&light.id);
+        let whole = lights.iter().map(|light| {
+            let level = if used(light) { light.intensity } else { 0.0 };
+            let aim = [light.pan, light.tilt].map(|value| value.unwrap_or(0.5));
+            (light.colour, level, aim, light.strobe)
         });
-        preview.frames.push(lights.collect());
+        let zones = lights.iter().flat_map(|light| {
+            let parts = light.zones.iter();
+            parts.map(move |zone| {
+                let level = if used(light) { zone.intensity } else { 0.0 };
+                (zone.colour, level, [0.5; 2], zone.strobe)
+            })
+        });
+        let bytes = whole.chain(zones).flat_map(|(colour, level, aim, strobe)| {
+            let [red, green, blue] = colour.map(|part| byte(part * level));
+            let [pan, tilt] = aim.map(byte);
+            [red, green, blue, pan, tilt, byte(strobe)]
+        });
+        preview.frames.push(bytes.collect());
     }
     Ok(preview)
 }

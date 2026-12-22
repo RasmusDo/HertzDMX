@@ -4,7 +4,7 @@
 use crate::sound::Sounds;
 use hertz_autoscript::{Along, Choices, LeftOut, Made, Preview, Scheme, Script, Song};
 use hertz_engine::{Command, Engine, NewLooks};
-use hertz_model::{Clip, Project, SceneId};
+use hertz_model::{Clip, PaletteId, Project, SceneId, TouchPage};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use tauri::State;
@@ -17,6 +17,8 @@ pub struct Plan {
     groups: usize,
     presets: usize,
     palettes: usize,
+    /// The palettes for the color schemes, new or already in the show.
+    schemes: Vec<PaletteId>,
     left_out: Vec<LeftOut>,
     /// The looks that were added to the show before.
     in_show: Vec<Made>,
@@ -36,6 +38,7 @@ pub fn autoscript_plan(engine: State<Engine>, choices: Choices) -> Result<Plan, 
         groups: script.looks.groups.len(),
         presets: script.looks.presets.len(),
         palettes: script.looks.palettes.len(),
+        schemes: script.palettes,
         left_out: script.left_out,
         in_show: hertz_autoscript::in_show(&project),
     })
@@ -106,14 +109,17 @@ pub fn autoscript_add(
     sounds: State<Sounds>,
     choices: Choices,
     song: Option<Song>,
+    pages: Vec<TouchPage>,
 ) -> Result<(), String> {
     let project = engine.project()?;
-    let (looks, lane) = match song {
+    let (mut looks, lane) = match song {
         None => (hertz_autoscript::script(&project, &choices)?.looks, None),
         Some(song) => {
             let (looks, along) = place(&project, &sounds, &choices, &song)?;
             (looks, Some(along.lane(song.timeline)))
         }
     };
+    // The buttons have the numbers of the scenes in the plan, which are the same in every call.
+    looks.pages = pages;
     engine.apply(Command::AddLooks { looks, lane })
 }

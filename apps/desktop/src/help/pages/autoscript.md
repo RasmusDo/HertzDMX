@@ -4,18 +4,53 @@ Autoscript makes groups, presets, scenes and effects from your lights and where 
 
 1. Add your lights and place them on the stage view as they stand in the room. The top is the back of the stage.
 2. Open [Autoscript](panel:autoscript) from the row of tools.
-3. Choose **Color schemes**, or make one with **Own colors**.
-4. Choose the kinds of **Looks**: **Calm**, **Groove**, **Build-up**, **Drop**, **Peak** or **Strobe**.
+3. Under **What to make**, choose **Whole looks** and their kinds: **Calm**, **Groove**, **Build-up**, **Drop**, **Peak** or
+   **Strobe**.
+4. Choose **Color schemes**, or make one with **Own colors**.
 5. Press a look in the list to see it on the small stage. Nothing reaches your lights or your show yet. **Another one** gives other
    patterns, and the same number always gives the same ones.
 6. Press **Add to the show**. One undo takes everything away again.
 
 What you get are ordinary scenes and presets that you can change. For lights that move, all looks use the position presets
-Forward, Fan out, Cross and Straight up. Aim those four at your real stage first, and every look follows.
+Forward, Fan out, Cross, Straight up and Crowd. Aim those five at your real stage first, and every look follows.
 
 **Loops to play on top of other scenes** adds scenes that only move the lights or change the dimmer.
 
-Lasers and smoke machines are left out. A light with several pixels gets one color for the whole light.
+Lasers and smoke machines are left out.
+
+## Only for some lights
+
+Select lights on the stage view, right-click one of them and choose **Autoscript for these lights**. You can also press
+**Selected** and **Single functions** in the panel. Each scene then does one thing for these lights:
+
+- **Movement**: fans, snaps, sweeps, waves, ballyhoo, can-can and fly-outs.
+- **Zoom and gobos**: also prisms, for lights that have them.
+- **Dimmer**: pulses, chases, and drum patterns such as "Kick and snare" and "Half-time".
+- **Strobe**: all together, in turns, at random or on the snare.
+- **Color**: single colors, color changes and chases.
+
+Combine them as you like. A new movement replaces the one before, and the dimmer, strobe and colors go on. **Speed** makes them
+half or twice as fast as the beat. Movements are not visible until the lights are on, for example with "Full" from **Dimmer**.
+
+## Moving heads
+
+Autoscript tells beams, spots and washes apart by what they are called and what they can do. Beams move the furthest and get their
+prism in drops. Spots move less and show gobos. Washes take twice the time when there are other moving heads.
+
+**Delay between moving heads** lets each head follow the one next to it, so that the beams trail each other. **None** moves them all
+at once, and **Long** keeps them one beat apart.
+
+## Buttons on a Touch page
+
+Choose a page under "Buttons for them on" before you add the looks, or a new page. Every look gets a button, and so does every
+palette. A strobe from **Single functions** flashes for as long as you hold its button. When the page is full, the rest goes on
+new pages.
+
+## Colors
+
+With **One set for all palettes**, there is one set of looks, and every color scheme becomes a palette. [Turn a palette on](help:touch),
+and all looks change to its colors. White strobes stay white. **A set for each scheme** makes all looks again for every scheme. Along a song
+it always does that, so that the colors change with the music.
 
 ## Build-ups and drops
 
@@ -27,7 +62,18 @@ does what suits it:
 - Moving heads jump to a new position with every hit.
 - Color lights keep the colors and pulse on the beat.
 
+A strobe with a white bar and color segments, such as the Varytec NerveStrobe HP, does both at once: the bar flashes and the
+segments keep the colors.
+
+Some looks follow the drums of drum and bass. "two-step" and "roller" hit the snare on 2 and 4, and "halftime" waits for 3.
+
 To play them by hand, start the build-up on the first beat of a bar and press the drop when the music drops.
+
+## Lights with several zones
+
+For lights with parts that can show different things, such as pixel bars, Autoscript adds three looks. In "zone wave" the colors
+flow through all the zones, in "zone chase" a light runs through them, and the loop "Zone chase" does that on top of any scene.
+Choose a mode with many zones when you add the light, because a mode with few channels has only one or two.
 
 ## Strobe speed
 

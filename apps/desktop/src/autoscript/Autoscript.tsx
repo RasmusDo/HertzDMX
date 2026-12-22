@@ -6,14 +6,16 @@ import { START_BPM } from "../effects/parts";
 import { fromHex, type Rgb, toHex } from "../effects/shapes";
 import { FolderButton, NumberField, TextField, useClosed } from "../fields";
 import { attempt, useApp } from "../store";
+import { useOpenPage } from "../Touch";
 import type { Palette, Project, Timeline } from "../types";
 import { beatLater, faster, findTempo, setTempo } from "../tempo";
-import { showPanel } from "../workspace";
+import { openTab, showPanel } from "../workspace";
 import { wholeLights } from "../zones";
 import "./autoscript.css";
 import { Music } from "./Music";
 import { Stage } from "./Stage";
-import type { Along, Choices, Energy, Plan, Preview, Scheme, Song } from "./types";
+import { pagesFor, type Target } from "./pages";
+import type { Along, Choices, Energy, Function, Plan, Preview, Scheme, Song } from "./types";
 import { count, leftOut, summary } from "./words";
 
 const ENERGIES: [Energy, string, string][] = [
@@ -21,6 +23,18 @@ const ENERGIES: [Energy, string, string][] = [
   ["build", "Build-up", "Gets faster and brighter for four bars, then dark for one beat"],
   ["drop", "Drop", "Bursts of strobes, blinder hits and moving heads that jump, for the first four bars after a build-up"],
   ["peak", "Peak", "Pulses, chases and fast movement"], ["strobe", "Strobe", "The whole stage flashes until you stop it"],
+];
+const FUNCTIONS: [Function, string, string][] = [
+  ["movement", "Movement", "Fans, snaps, waves, sweeps and fly-outs for moving heads"],
+  ["beam", "Zoom and gobos", "Zoom, gobos and prisms, for the lights that have them"],
+  ["dimmer", "Dimmer", "Pulses, chases and drum patterns such as kick and snare"],
+  ["strobe", "Strobe", "Flashes all together, in turns, at random or on the snare"],
+  ["colour", "Color", "Single colors, color changes and chases"],
+];
+const SPEEDS: [number, string][] = [[0.5, "Half"], [1, "Normal"], [2, "Double"]];
+/** In beats. */
+const TRAILS: [number, string, string][] = [
+  [0, "None", "All moving heads move at the same time"], [0.25, "Short", "A quarter of a beat"], [0.5, "Medium", "Half a beat"], [1, "Long", "One beat"],
 ];
 /** Flashes per second. The first is the usual advice for events with an audience. */
 const STROBES: [number, string][] = [[4, "Gentle"], [8, "Medium"], [12, "Fast"], [15, "Fastest"]];
@@ -32,7 +46,12 @@ const MOST_COLOURS = 6;
 const NONE: never[] = [];
 const BARS = [4, 8, 16];
 
-interface State extends Omit<Choices, "fixtures" | "schemes"> {
+interface State extends Omit<Choices, "fixtures" | "schemes" | "parts"> {
+  /** Single functions instead of whole looks. */
+  single: boolean;
+  functions: Function[];
+  speed: number;
+  page: Target;
   /** Only the selected lights. */
   selected: boolean;
   /** Names of the ready-made schemes, and IDs of the user's palettes. */
@@ -43,8 +62,14 @@ interface State extends Omit<Choices, "fixtures" | "schemes"> {
 }
 
 /** Kept while the panel is closed. */
-const useChoices = create<State>(() => ({ seed: 1, selected: false, energies: ["calm", "groove", "build", "drop", "peak"], loops: true, strobeLimit: 12, schemes: FIRST, palettes: [], own: [], song: null }));
+const useChoices = create<State>(() => ({ single: false, functions: ["movement", "dimmer", "strobe", "colour"], speed: 1, page: "none", trail: 0.5, oneSet: true, seed: 1, selected: false, energies: ["calm", "groove", "build", "drop", "peak"], loops: true, strobeLimit: 12, schemes: FIRST, palettes: [], own: [], song: null }));
 const change = useChoices.setState;
+
+/** Opens the panel to make single functions for the selected lights. */
+export function autoscriptSelection() {
+  change({ selected: true, single: true, song: null });
+  showPanel("autoscript");
+}
 
 const toggle = <T,>(list: T[], item: T) => (list.includes(item) ? list.filter((other) => other !== item) : [...list, item]);
 const codes = (colours: Rgb[]) => colours.map(toHex).join();
@@ -148,8 +173,8 @@ function MusicSettings({ timelines, song }: { timelines: Timeline[]; song: Song 
 
 function Settings({ schemes, palettes, selection, timelines, song }: { schemes: Scheme[]; palettes: Palette[]; selection: number; timelines: Timeline[]; song: Song | null }) {
   const state = useChoices();
-  const { seed, selected, energies, loops, strobeLimit, own } = state;
-  const setOwn = (index: number, scheme: Scheme) => change({ own: own.with(index, scheme) });
+  const { seed, selected, energies, loops, strobeLimit, single, functions } = state;
+  const strobes = !single || functions.includes("strobe") || functions.includes("dimmer");
   return (
     <div className="settings">
       <h3>Lights</h3>
@@ -157,7 +182,62 @@ function Settings({ schemes, palettes, selection, timelines, song }: { schemes: 
         <button aria-pressed={!selected} onClick={() => change({ selected: false })}>All lights</button>
         <button aria-pressed={selected} title="Select lights on the stage view first" onClick={() => change({ selected: true })}>Selected ({selection})</button>
       </div>
-      <MusicSettings timelines={timelines} song={song} />
+      <h3>What to make</h3>
+      <div className="bar">
+        <button aria-pressed={!single} title="Scenes that use all of these lights together" onClick={() => change({ single: false })}>Whole looks</button>
+        <button aria-pressed={single} title="Scenes that only move, dim, flash or color these lights, to combine as you like" onClick={() => change({ single: true, song: null })}>Single functions</button>
+      </div>
+      {single ? (
+        <>
+          <div className="bar">
+            {FUNCTIONS.map(([name, label, title]) => (
+              <button key={name} aria-pressed={functions.includes(name)} title={title} onClick={() => change({ functions: toggle(functions, name) })}>{label}</button>
+            ))}
+          </div>
+          <h3>Speed</h3>
+          <div className="bar">
+            {SPEEDS.map(([value, label]) => <button key={value} aria-pressed={state.speed === value} title="Compared to the beat of the music" onClick={() => change({ speed: value })}>{label}</button>)}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="bar">
+            {ENERGIES.map(([energy, label, title]) => (
+              <button key={energy} aria-pressed={energies.includes(energy)} title={title} onClick={() => change({ energies: toggle(energies, energy) })}>{label}</button>
+            ))}
+          </div>
+          <label className="check" title="Movements and dimmer effects without a color, to play on top of any scene">
+            <input type="checkbox" checked={loops} onChange={(e) => change({ loops: e.target.checked })} />Loops to play on top of other scenes
+          </label>
+        </>
+      )}
+      {(!single || functions.includes("movement")) && (
+        <>
+          <h3>Delay between moving heads</h3>
+          <div className="bar">
+            {TRAILS.map(([value, label, title]) => <button key={value} aria-pressed={state.trail === value} title={title} onClick={() => change({ trail: value })}>{label}</button>)}
+          </div>
+          <span className="hint">Each head follows the one next to it, so that the beams trail each other.</span>
+        </>
+      )}
+      {strobes && <StrobeSettings strobeLimit={strobeLimit} />}
+      {(!single || functions.includes("colour")) && <ColourSettings schemes={schemes} palettes={palettes} song={song} />}
+      {!single && <MusicSettings timelines={timelines} song={song} />}
+      <h3>Variation</h3>
+      <div className="bar">
+        <NumberField label="Variation" value={seed} min={1} max={MOST_SEEDS} onChange={(value) => change({ seed: Math.round(value) })} />
+        <button title="Tries other patterns, directions and movements" onClick={() => change({ seed: 1 + Math.floor(Math.random() * MOST_SEEDS) })}><Dices size={14} /> Another one</button>
+      </div>
+    </div>
+  );
+}
+
+function ColourSettings({ schemes, palettes, song }: { schemes: Scheme[]; palettes: Palette[]; song: Song | null }) {
+  const state = useChoices();
+  const { own } = state;
+  const setOwn = (index: number, scheme: Scheme) => change({ own: own.with(index, scheme) });
+  return (
+    <>
       <h3>Color schemes</h3>
       <div className="schemes">
         {schemes.map((s) => (
@@ -178,15 +258,19 @@ function Settings({ schemes, palettes, selection, timelines, song }: { schemes: 
       <div className="bar">
         <button onClick={() => change({ own: [...own, { name: `My colors ${own.length + 1}`, colours: [[1, 0, 0], [0, 0, 1]] }] })}><Plus size={13} /> Own colors</button>
       </div>
-      <h3>Looks</h3>
-      <div className="bar">
-        {ENERGIES.map(([energy, label, title]) => (
-          <button key={energy} aria-pressed={energies.includes(energy)} title={title} onClick={() => change({ energies: toggle(energies, energy) })}>{label}</button>
-        ))}
-      </div>
-      <label className="check" title="Movements and dimmer effects without a color, to play on top of any scene">
-        <input type="checkbox" checked={loops} onChange={(e) => change({ loops: e.target.checked })} />Loops to play on top of other scenes
-      </label>
+      {!state.single && !song && (
+        <div className="bar">
+          <button aria-pressed={state.oneSet} title="One set of looks. Every color scheme becomes a palette, and the looks change color with the palette that is on." onClick={() => change({ oneSet: true })}>One set for all palettes</button>
+          <button aria-pressed={!state.oneSet} title="Makes all looks again for every color scheme, in a folder of its own" onClick={() => change({ oneSet: false })}>A set for each scheme</button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function StrobeSettings({ strobeLimit }: { strobeLimit: number }) {
+  return (
+    <>
       <h3>Strobe speed</h3>
       <div className="bar strobe-limit">
         {STROBES.map(([value, label]) => <button key={value} aria-pressed={strobeLimit === value} title={`${value} flashes per second`} onClick={() => change({ strobeLimit: value })}>{label}</button>)}
@@ -196,12 +280,7 @@ function Settings({ schemes, palettes, selection, timelines, song }: { schemes: 
       <span className={strobeLimit > SAFE_LIMIT ? "hint warning" : "hint"}>{strobeLimit > SAFE_LIMIT
         ? "Can trigger seizures in people with photosensitive epilepsy, so warn them at the door."
         : "Four per second or slower is the usual advice for an audience, because faster flashing can trigger seizures."}</span>
-      <h3>Variation</h3>
-      <div className="bar">
-        <NumberField label="Variation" value={seed} min={1} max={MOST_SEEDS} onChange={(value) => change({ seed: Math.round(value) })} />
-        <button title="Tries other patterns, directions and movements" onClick={() => change({ seed: 1 + Math.floor(Math.random() * MOST_SEEDS) })}><Dices size={14} /> Another one</button>
-      </div>
-    </div>
+    </>
   );
 }
 
@@ -215,7 +294,7 @@ export function Autoscript() {
   const { isClosed, toggle: toggleFolder } = useClosed();
   const [open, setOpen] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [added, setAdded] = useState<{ text: string; song: Song | null; isThere: (project: Project) => boolean } | null>(null);
+  const [added, setAdded] = useState<{ text: string; song: Song | null; page: number | null; isThere: (project: Project) => boolean } | null>(null);
   const [adding, setAdding] = useState(false);
 
   const known = new Set(ready.map((s) => codes(s.colours)));
@@ -223,11 +302,13 @@ export function Autoscript() {
   const timelines = (project?.timelines ?? NONE).filter((t) => t.clips.some((clip) => clip.content.type === "audio"));
   // The timeline or its sound may be gone.
   const timeline = timelines.find((t) => t.id === state.song?.timeline);
-  const song = timeline ? state.song : null;
+  const song = timeline && !state.single ? state.song : null;
   const bpm = timeline?.bpm ?? liveBpm;
   const waiting = state.selected && !selection.length && !song?.inShow;
   const choices: Choices = {
-    seed: state.seed, energies: state.energies, loops: state.loops, strobeLimit: state.strobeLimit, fixtures: state.selected ? selection : NONE,
+    seed: state.seed, energies: state.energies, loops: state.loops, strobeLimit: state.strobeLimit, trail: state.trail, fixtures: state.selected ? selection : NONE,
+    // A song changes colors by changing looks.
+    oneSet: state.oneSet && !song, parts: state.single ? { functions: state.functions, speed: state.speed } : null,
     schemes: waiting ? NONE : [...ready.filter((s) => state.schemes.includes(s.name)), ...palettes.filter((p) => state.palettes.includes(p.id)), ...state.own]
       .map(({ name, colours }) => ({ name, colours })),
   };
@@ -250,9 +331,13 @@ export function Autoscript() {
   if (!project) return null;
   const folders = [...new Set(scenes.map((s) => s.folder))].map((folder) => [folder, scenes.filter((s) => s.folder === folder)] as const);
   const isNew = added?.isThere(project) ?? false;
+  // A page may have been deleted.
+  const target = typeof state.page === "number" && !project.touchPages.some((p) => p.id === state.page) ? "none" : state.page;
+  const pages = song?.inShow ? [] : pagesFor(scenes, target, project.touchPages, project.scenes, plan?.schemes);
   const canAdd = scenes.length > 0 && !adding && (!song || (along !== null && music.isNew));
   const what = plan && [
     !song?.inShow && summary(plan), along && timeline && `${count(along.clips.length, "clip")} on “${timeline.name}”`,
+    pages.length > 0 && `buttons on ${count(pages.length, "Touch page")}`,
   ].filter(Boolean).join(", and ");
   const add = () => attempt(async () => {
     const first = scenes[0]?.scene;
@@ -260,10 +345,10 @@ export function Autoscript() {
     if (!args || !what) return;
     setAdding(true);
     try {
-      await invoke("autoscript_add", { ...args });
+      await invoke("autoscript_add", { ...args, pages });
       const lanes = timeline?.lanes.length ?? 0;
       setAdded({
-        text: what, song,
+        text: what, song, page: pages[0] ? pages[0].id || Math.max(0, ...project.touchPages.map((p) => p.id)) + 1 : null,
         isThere: (p) => (song ? (p.timelines.find((t) => t.id === song.timeline)?.lanes.length ?? 0) > lanes : p.scenes.some((s) => s.id === first)),
       });
     } finally {
@@ -272,7 +357,8 @@ export function Autoscript() {
   });
   const problem = !project.fixtures.length ? "Add lights and place them on the stage view first. Hertz then makes looks that fit them."
     : waiting ? "Select lights on the stage view, or use all lights." : result.error ?? (!plan || scenes.length ? music.error
-      : song?.inShow ? "There are no looks from Autoscript with this energy in the show yet. Use new looks instead." : "Choose a color scheme and at least one kind of look.");
+      : song?.inShow ? "There are no looks from Autoscript with this energy in the show yet. Use new looks instead."
+      : state.single ? "These lights have nothing to do for this. Choose another function or other lights." : "Choose a color scheme and at least one kind of look.");
 
   return (
     <div className="autoscript-panel"><div className="panel autoscript">
@@ -288,6 +374,16 @@ export function Autoscript() {
             change({ song: { ...song, energies: energy ? { ...others, [part]: energy } : others } });
           }} />
         )}
+        {!song?.inShow && (
+          <div className="bar">
+            <span className="hint">Buttons for them on</span>
+            <select aria-label="Touch page" value={target} onChange={(e) => change({ page: e.target.value === "none" || e.target.value === "new" ? e.target.value : Number(e.target.value) })}>
+              <option value="none">No Touch page</option>
+              <option value="new">A new Touch page</option>
+              {project.touchPages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </div>
+        )}
         <div className="bar">
           <button className="primary" disabled={!canAdd} onClick={add}><Sparkles size={14} /> {isNew ? "Add these too" : song ? "Add to the timeline" : "Add to the show"}</button>
           <span className="hint">{song && !along && !problem ? "Listening to the song" : what && scenes.length > 0 && `Adds ${what}. ${plan && !song?.inShow ? leftOut(plan, project.fixtures) : ""}`}</span>
@@ -298,6 +394,7 @@ export function Autoscript() {
             {added.song
               ? <button onClick={() => { useApp.setState({ timeline: added.song!.timeline }); showPanel("timeline"); }}>Show the timeline</button>
               : <button onClick={() => showPanel("scenes")}>Show the scenes</button>}
+            {added.page !== null && <button onClick={() => { useOpenPage.setState({ page: added.page, editing: false }); openTab("touch"); }}>Open the Touch page</button>}
             <button aria-label="Close" title="Close" onClick={() => setAdded(null)}><X size={13} /></button>
           </div>
         )}

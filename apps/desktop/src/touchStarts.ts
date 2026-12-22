@@ -1,7 +1,8 @@
 import { folderHues } from "./folderHues";
 import { sceneFolders } from "./sceneOrder";
+import { isFader } from "./touchActions";
 import { COLUMNS, freePlace, ROWS } from "./touchLayout";
-import type { Action, Project, TouchItem } from "./types";
+import type { Action, Project, Scene, TouchItem } from "./types";
 
 export type TouchContent = TouchItem["content"];
 /** Something to put on a page, before it has a place. */
@@ -14,7 +15,7 @@ export const control = (action: Action): TouchContent => ({ type: "control", act
 const plain = (action: Action): Piece => ({ content: control(action), hue: null });
 
 /** Buttons for scenes, in the order and the colors of their folders. */
-export function scenePieces(scenes: Project["scenes"], folder?: string): Piece[] {
+export function scenePieces(scenes: Pick<Scene, "id" | "folder">[], folder?: string): Piece[] {
   const hues = folderHues(scenes);
   return sceneFolders(scenes).filter(([name]) => folder === undefined || name === folder)
     .flatMap(([name, inside]) => inside.map(({ id }) => ({ content: control({ type: "scene", scene: id }), hue: name ? hues.get(name)! : null })));
@@ -54,6 +55,10 @@ export function startItems(start: Start, { scenes, presets, masters, palettes }:
   ]);
   return items;
 }
+
+/** Large enough for a finger, on a screen of any size. */
+export const sizeOf = (content: TouchContent): [number, number] =>
+  content.type === "stage" ? [6, 5] : content.type === "text" ? [3, 1] : isFader(content.action) ? [1, 4] : [2, 1];
 
 /** Puts pieces in the first free places. Says how many did not fit. */
 export function addPieces(items: TouchItem[], pieces: Piece[], sizeOf: (content: TouchContent) => [number, number]): { items: TouchItem[]; left: number } {
