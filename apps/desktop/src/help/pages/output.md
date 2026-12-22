@@ -35,6 +35,8 @@ the number is subnet x 16 + universe.
 If one of your networks is slow, such as Wi-Fi, choose the right one under **Send to**. **One device** sends to a single IP
 address, for networks that do not pass on multicast.
 
+When several consoles send the same universe, the device follows the one with the highest priority.
+
 ## More than one universe
 
 **Show universe** is the universe in Hertz that an output sends. Type how many you need next to **Add universe** and press it.

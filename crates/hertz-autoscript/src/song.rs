@@ -1,5 +1,6 @@
 //! Places looks along the music on a timeline.
 
+use crate::drops;
 use crate::parts::{below, compare, split, Below, Power, SHORT};
 use crate::random::Random;
 use crate::script::{Energy, Made, RECIPES};
@@ -50,6 +51,8 @@ pub struct Part {
 pub struct Placed {
     pub start_ms: f64,
     pub end_ms: f64,
+    /// Where in the look it starts, when there is no room for all of it.
+    pub offset_ms: f64,
     pub scene: SceneId,
 }
 
@@ -68,7 +71,7 @@ impl Along {
             lane: 0,
             start_ms: placed.start_ms,
             length_ms: placed.end_ms - placed.start_ms,
-            offset_ms: 0.0,
+            offset_ms: placed.offset_ms,
             content: ClipContent::Scene {
                 scene: placed.scene,
                 timing: Vec::new(),
@@ -163,13 +166,43 @@ pub fn along(
             let number = first + i;
             let energy = result.parts[number].energy;
             let next = result.parts.get(number + 1).map(|part| part.energy);
+            let before = number.checked_sub(1).filter(|before| *before >= first);
+            let before = before.map(|before| result.parts[before].energy);
             let rises = energy != Energy::Peak && next == Some(Energy::Peak);
-            let strobe = place.looks.strobe(number);
-            let strobe = strobe.filter(|_| rises && range.len() >= SHORT);
-            let end = range.end - usize::from(strobe.is_some());
+            let drops = energy == Energy::Peak && before.is_some_and(|e| e != Energy::Peak);
+            let lead_in = if rises {
+                place.lead_in(number, range.len())
+            } else {
+                None
+            };
+            let end = range.end - lead_in.map_or(0, |(bars, _)| bars);
             let mut chosen = place.part(number, energy, range.start..end);
-            chosen.extend(strobe.map(|scene| (end, scene)));
+            let drop = drops.then(|| place.special(number, Energy::Drop)).flatten();
+            if let Some(scene) = drop {
+                // The first look comes after the drop, unless there is hardly any time left for it.
+                let after = range.start + drops::BARS;
+                let left = range.end.saturating_sub(after);
+                let first = chosen
+                    .iter()
+                    .rposition(|(bar, _)| *bar <= after)
+                    .unwrap_or(0);
+                chosen.drain(..first);
+                chosen[0].0 = after;
+                if left < SHORT {
+                    chosen.clear();
+                }
+                chosen.insert(0, (range.start, scene));
+            }
+            chosen.extend(lead_in.map(|(_, scene)| (end, scene)));
+            let bar_ms = BEATS_PER_BAR * 60_000.0 / f64::from(timeline.settings.bpm);
             for (bar, scene) in chosen {
+                // A build-up with little time only shows its end, right before the drop.
+                let skipped = match lead_in {
+                    Some((bars, build)) if build == scene && bar == end && bars < drops::BARS => {
+                        drops::BARS - bars
+                    }
+                    _ => 0,
+                };
                 // The same look again simply stays on.
                 if let Some(last) = result.clips.last_mut() {
                     last.end_ms = last.end_ms.min(edges[bar]);
@@ -181,6 +214,7 @@ pub fn along(
                 result.clips.push(Placed {
                     start_ms: edges[bar],
                     end_ms: edges[range.end],
+                    offset_ms: skipped as f64 * bar_ms,
                     scene,
                 });
             }
@@ -288,7 +322,9 @@ impl Looks {
             folder
         };
         let mut folders: Vec<_> = names.into_iter().map(folder).collect();
-        folders.retain(|folder| folder.keys().any(|energy| *energy != Energy::Strobe));
+        let lasting =
+            |energy: &Energy| matches!(energy, Energy::Calm | Energy::Groove | Energy::Peak);
+        folders.retain(|folder| folder.keys().any(lasting));
         if folders.is_empty() {
             return Err("Choose calm, groove or peak looks to place along the music.".into());
         }
@@ -301,17 +337,14 @@ impl Looks {
         part % self.folders.len()
     }
 
-    fn strobe(&self, part: usize) -> Option<SceneId> {
-        let folder = &self.folders[self.folder(part)];
-        folder.get(&Energy::Strobe)?.first().copied()
-    }
-
     /// Looks with this energy, or else with the one closest to it.
     fn like(&self, folder: usize, energy: Energy) -> (Energy, &[SceneId]) {
         let order = match energy {
             Energy::Calm => [Energy::Calm, Energy::Groove, Energy::Peak],
             Energy::Groove => [Energy::Groove, Energy::Calm, Energy::Peak],
-            Energy::Peak | Energy::Strobe => [Energy::Peak, Energy::Groove, Energy::Calm],
+            Energy::Peak | Energy::Build | Energy::Drop | Energy::Strobe => {
+                [Energy::Peak, Energy::Groove, Energy::Calm]
+            }
         };
         let mut found = order.iter().filter_map(|energy| {
             let scenes = self.folders[folder].get(energy)?;
@@ -329,6 +362,28 @@ struct Place {
 }
 
 impl Place {
+    /// A look for one moment, in the colours of this part.
+    fn special(&mut self, number: usize, energy: Energy) -> Option<SceneId> {
+        let folder = self.looks.folder(number);
+        let scenes = self.looks.folders[folder].get(&energy)?;
+        let next = self.next.entry((folder, energy)).or_default();
+        let scene = scenes[*next % scenes.len()];
+        *next += 1;
+        Some(scene)
+    }
+
+    /// What leads from a part of this length into a peak, and how many bars it takes.
+    fn lead_in(&mut self, number: usize, bars: usize) -> Option<(usize, SceneId)> {
+        if bars < SHORT {
+            return None;
+        }
+        if let Some(scene) = self.special(number, Energy::Build) {
+            let whole = bars >= 2 * drops::BARS;
+            return Some((if whole { drops::BARS } else { drops::BARS / 2 }, scene));
+        }
+        Some((1, self.special(number, Energy::Strobe)?))
+    }
+
     /// The bars where looks begin in one part of the song.
     fn part(&mut self, number: usize, energy: Energy, bars: Range<usize>) -> Vec<(usize, SceneId)> {
         let folder = self.looks.folder(number);

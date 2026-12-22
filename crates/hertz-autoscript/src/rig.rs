@@ -1,6 +1,6 @@
 //! What the lights can do and where they stand.
 
-use hertz_model::{Attribute, Fixture, FixtureId, Mode, Project, Values};
+use hertz_model::{Attribute, Fixture, FixtureId, FixtureProfile, Mode, Project, Values};
 use serde::Serialize;
 use std::collections::BTreeSet;
 
@@ -10,6 +10,8 @@ const ROW_GAP: f32 = 0.5;
 const MOST_LINES: usize = 4;
 /// Pan and tilt range in degrees of most moving heads, for profiles that do not say it.
 const USUAL_REACH: [f32; 2] = [540.0, 270.0];
+/// The names of these lights list their channels, such as "Dimmer + RGBW + Strobe".
+const GENERIC: &str = "Generic";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Colour {
@@ -20,10 +22,24 @@ pub enum Colour {
     None,
 }
 
+/// What a light does best when the music drops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Made to flash.
+    Strobe,
+    /// Warm white light towards the audience, or a lamp on a dimmer. They take a moment to go dark,
+    /// so they hit slowly instead of flashing.
+    Blinder,
+    Mover,
+    /// Lights a part of the stage in a colour.
+    Wash,
+}
+
 #[derive(Debug, Clone)]
 pub struct Light<'a> {
     pub id: FixtureId,
     pub mode: &'a Mode,
+    pub kind: Kind,
     pub colour: Colour,
     /// Pan and tilt range in degrees, for lights that move.
     pub reach: Option<[f32; 2]>,
@@ -92,6 +108,28 @@ impl Light<'_> {
     }
 }
 
+/// Imported files often have no categories, so the name has to do.
+fn kind(profile: Option<&FixtureProfile>, moves: bool, coloured: bool) -> Kind {
+    let is = |category: &str, word: &str| {
+        profile.is_some_and(|p| {
+            let named = p.manufacturer != GENERIC && p.name.to_lowercase().contains(word);
+            named || p.categories.iter().any(|c| c == category)
+        })
+    };
+    if moves {
+        Kind::Mover
+    } else if is("Blinder", "blinder") {
+        // Many of them are listed as strobes too.
+        Kind::Blinder
+    } else if is("Strobe", "strobe") {
+        Kind::Strobe
+    } else if !coloured {
+        Kind::Blinder
+    } else {
+        Kind::Wash
+    }
+}
+
 fn reach(mode: &Mode) -> Option<[f32; 2]> {
     if !mode.has(Attribute::Pan) || !mode.has(Attribute::Tilt) {
         return None;
@@ -152,6 +190,7 @@ impl<'a> Rig<'a> {
             let mut light = Light {
                 id: fixture.id,
                 mode,
+                kind: Kind::Wash,
                 colour: Colour::None,
                 reach: reach(mode),
                 across: 0.0,
@@ -162,6 +201,7 @@ impl<'a> Rig<'a> {
             } else if !light.wheel().is_empty() {
                 light.colour = Colour::Wheel;
             }
+            light.kind = kind(profile, light.reach.is_some(), light.has_colour());
             placed.push((fixture, light));
         }
 
@@ -197,6 +237,10 @@ impl<'a> Rig<'a> {
 
     pub fn only(&self, keep: impl Fn(&Light) -> bool) -> Vec<&Light<'a>> {
         self.lights.iter().filter(|light| keep(light)).collect()
+    }
+
+    pub fn kind(&self, kind: Kind) -> Vec<&Light<'a>> {
+        self.only(|light| light.kind == kind)
     }
 
     pub fn movers(&self) -> Vec<&Light<'a>> {

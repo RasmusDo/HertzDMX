@@ -172,6 +172,69 @@ fn a_strobe_leads_into_a_peak_only_when_it_was_chosen() {
     assert_eq!(strobes(&ALL), [23.0, 55.0]);
 }
 
+/// A look of each scheme that plays for one moment.
+fn with_moments(names: &[&str]) -> Show {
+    let show = whole();
+    let mut project = show.project().clone();
+    for folder in ["Ocean", "Fire 2"] {
+        for name in names {
+            let mut scene = hertz_model::Scene::clone(&project.scenes[0]);
+            scene.id = project.scenes.len() as u32 + 1;
+            scene.settings.name = format!("{folder} {name}");
+            scene.settings.folder = folder.into();
+            project.scenes.push(hertz_model::Shared::new(scene));
+        }
+    }
+    Show::new(project)
+}
+
+#[test]
+fn a_build_up_leads_into_every_drop() {
+    use Energy::{Build, Drop, Groove, Peak};
+    let show = with_moments(&["build", "drop"]);
+    let energies = [ALL.as_slice(), &[Build, Drop]].concat();
+    let made = place(&show, &energies, &choices());
+    let starts = starts(&show, &made);
+    let found: Vec<_> = starts.iter().map(|(bar, e, _)| (*bar, *e)).collect();
+    // The strobe makes room for the build-up.
+    let around = [
+        (16.0, Groove),
+        (20.0, Build),
+        (24.0, Drop),
+        (28.0, Peak),
+        (32.0, Peak),
+    ];
+    assert_eq!(found[2..7], around);
+    assert_eq!(found[found.len() - 3..][..2], [(52.0, Build), (56.0, Drop)]);
+    // The drop has the colours of the peak, and the build-up those before it.
+    assert_eq!(starts[2].2, starts[3].2);
+    assert_ne!(starts[3].2, starts[4].2);
+    assert_eq!(starts[4].2, starts[5].2);
+    for pair in made.clips.windows(2) {
+        assert_eq!(pair[0].end_ms, pair[1].start_ms);
+    }
+    assert!(made.clips.iter().all(|clip| clip.offset_ms == 0.0));
+}
+
+#[test]
+fn a_short_part_only_gets_the_end_of_a_build_up() {
+    let show = with_moments(&["build", "drop"]);
+    // Six quiet bars between the loud ones.
+    let hear = |_: &MediaId, from: f64, to: f64| match ((from + to) / 2.0 - FIRST) / BAR {
+        bar if (32.0..38.0).contains(&bar) => QUIET,
+        _ => LOUD,
+    };
+    let energies = [Energy::Calm, Energy::Peak, Energy::Build, Energy::Drop];
+    let looks = looks(&show, &energies);
+    let made = along(show.project(), &looks, 1, &choices(), hear).unwrap();
+    let found = starts(&show, &made);
+    let build = found.iter().position(|(_, e, _)| *e == Energy::Build);
+    let build = build.unwrap();
+    assert_eq!((found[build].0, found[build + 1].0), (36.0, 38.0));
+    assert_eq!(made.clips[build].offset_ms, 2.0 * BAR);
+    assert_eq!(made.lane(7).clips[build].offset_ms, 2.0 * BAR);
+}
+
 #[test]
 fn a_long_peak_rests_and_the_user_can_choose_another_energy() {
     let show = whole();
@@ -271,6 +334,7 @@ fn renamed_looks_and_other_scenes_are_not_taken_for_made_ones() {
     let mut show = whole();
     let count = in_show(show.project()).len();
     assert_eq!(count, 14);
+
     for (scene, name, folder) in [(1, "Intro", "Ocean"), (2, "drift", ""), (3, " swap", "")] {
         let mut settings = show.project().scenes[scene - 1].settings.clone();
         settings.name = name.into();
