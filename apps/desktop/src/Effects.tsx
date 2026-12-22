@@ -215,7 +215,7 @@ function Panel({ step }: { step?: StepPlace }) {
       </section>
       {gallery ? <Gallery lights={lights} onAdd={add} /> : (
         <>
-          <section className="timeline-beats">
+          {(tracks.length > 0 || lights.length > 0) && <section className="timeline-beats">
             <div className="bar">
               <h3>Timeline in beats</h3>
               <span className="space" />
@@ -240,7 +240,7 @@ function Panel({ step }: { step?: StepPlace }) {
                 {others.length > 0 && <Menu label="Other functions" items={others.map(([attribute, label]) => ({ label, run: () => add(firstCurve(attribute)) }))} />}
               </div>
             )}
-          </section>
+          </section>}
           {current && kind && (
             <>
               {kind.type === "colour" && <ColourSettings kind={kind} bpm={bpm} picked={boxes} onPick={setPicked} onChange={(next, gesture) => change(current.id, { kind: next }, gesture)} />}
