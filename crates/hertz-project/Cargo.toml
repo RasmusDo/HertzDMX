@@ -1,13 +1,15 @@
 [package]
 name = "hertz-project"
-description = "Reads and writes .hertz project files"
+description = "Reads and writes .hertz project files, and keeps backups of them"
 version.workspace = true
 edition.workspace = true
 repository.workspace = true
 
 [dependencies]
 hertz-model.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.11"
 thiserror.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
