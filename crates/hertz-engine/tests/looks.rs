@@ -1034,3 +1034,31 @@ fn a_new_tempo_keeps_a_colour_effect_on_its_step() {
     stage.wait(1100);
     assert_eq!(stage.dmx::<1>(), [255]);
 }
+
+#[test]
+fn scenes_can_be_put_in_another_order_and_folder_while_they_run() {
+    let mut stage = Stage::dimmers(1);
+    for level in [0.2, 0.4, 0.6] {
+        stage.scene(json!({}), &[(level, ms(0), ms(0))]);
+    }
+    let order = |stage: &Stage| -> Vec<_> {
+        let scenes = stage.show.project().scenes.iter();
+        scenes.map(|s| (s.id, s.settings.folder.clone())).collect()
+    };
+    let before = order(&stage);
+    stage.send(go(1));
+    let lit = stage.dmx::<1>();
+    let place = |scene: u32, folder: &str| json!({ "scene": scene, "folder": folder });
+    stage
+        .send(json!({ "type": "arrangeScenes", "scenes": [place(3, "Intro"), place(1, "Intro")] }));
+    assert_eq!(
+        order(&stage),
+        [(3, "Intro".into()), (1, "Intro".into()), (2, String::new())]
+    );
+    assert_eq!(stage.dmx(), lit);
+    stage.send(json!({ "type": "undo" }));
+    assert_eq!(order(&stage), before);
+    assert!(stage
+        .try_send(json!({ "type": "arrangeScenes", "scenes": [place(9, "")] }))
+        .is_err());
+}

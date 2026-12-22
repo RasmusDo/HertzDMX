@@ -21,7 +21,7 @@ export function Touch() {
   if (!show) return <main />;
   const pages = show.project.touchPages;
   const page = pages.find((p) => p.id === open.page);
-  const editing = open.editing && !!page;
+  const { editing } = open;
   const add = () => {
     const id = Math.max(0, ...pages.map((p) => p.id)) + 1;
     send({ type: "saveTouchPage", page: { id: 0, name: `Page ${pages.length + 1}`, items: [] } });
@@ -32,21 +32,21 @@ export function Touch() {
       <nav className="board-tabs" aria-label="Touch pages">
         <button aria-pressed={!page} onClick={() => useOpen.setState({ page: null, editing: false })}>Overview</button>
         {pages.map((p) => <button key={p.id} aria-pressed={p === page} onClick={() => useOpen.setState({ page: p.id })}>{p.name}</button>)}
-        <button title="Makes a page where you place your own buttons and faders" onClick={add}><Plus size={13} /> Page</button>
+        <button title="Makes a page where you place your own buttons and faders" onClick={add}><Plus size={13} /> New page</button>
         <span className="space" />
         {/* The overview has its own. A page can not leave it out. */}
         {page && <LaserSwitch className="" size={16} />}
-        {page && <button aria-pressed={editing} onClick={() => useOpen.setState({ editing: !editing })}><Pencil size={13} /> {editing ? "Done" : "Edit"}</button>}
+        {(page || !!show.project.scenes.length) && <button aria-pressed={editing} title={page ? "Add, move and remove what is on this page" : "Move scenes and sort them into folders"} onClick={() => useOpen.setState({ editing: !editing })}><Pencil size={13} /> {editing ? "Done" : page ? "Edit page" : "Sort scenes"}</button>}
       </nav>
-      {!page ? <Overview show={show} /> : editing ? <TouchPageEditor key={page.id} page={page} /> : <TouchPageView page={page} />}
+      {!page ? <Overview show={show} editing={editing} /> : editing ? <TouchPageEditor key={page.id} page={page} /> : <TouchPageView page={page} />}
     </main>
   );
 }
 
-function Overview({ show }: { show: Snapshot }) {
+function Overview({ show, editing }: { show: Snapshot; editing: boolean }) {
   return (
     <div className="touch">
-      <SceneBoard large />
+      <SceneBoard large editing={editing} />
       <Faders show={show} />
       <div className="touch-stage"><StageView touch /></div>
       <Pads show={show} />

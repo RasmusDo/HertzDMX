@@ -23,7 +23,9 @@
   font: 13px/1.4 system-ui, "Segoe UI", sans-serif;
 }
 * { box-sizing: border-box; margin: 0; }
-body { background: var(--bg); color: var(--text); user-select: none; overflow: hidden; }
+body { background: var(--bg); color: var(--text); -webkit-user-select: none; user-select: none; overflow: hidden; }
+/* On a Mac nothing can be typed in a box that cannot be selected. */
+input, textarea { -webkit-user-select: text; user-select: text; }
 button, input, select {
   font: inherit; color: inherit; background: var(--raised);
   border: 1px solid var(--edge); border-radius: 4px; padding: 4px 10px; min-width: 0;
@@ -385,12 +387,13 @@ label.bar { display: flex; }
 .board-folders section { flex: none; display: flex; flex-direction: column; gap: 6px; min-height: calc(var(--row) + 30px); }
 .board-folders h3 { margin: 0; padding-bottom: 3px; border-bottom: 2px solid hsl(var(--hue) 60% 58%); color: hsl(var(--hue) 75% 76%); font-size: 13px; }
 /* Fills a column from top to bottom, then starts the next one. */
-.board-folders section > div { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-template-rows: repeat(var(--rows), var(--row)); grid-auto-columns: var(--card); gap: 6px; }
+.board-folders section > div:not(.folder-name) { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-template-rows: repeat(var(--rows), var(--row)); grid-auto-columns: var(--card); gap: 6px; }
 .scene-card { display: flex; min-width: 0; border: 1px solid hsl(var(--hue) 30% 45%); border-radius: 5px; background: hsl(var(--hue) 28% 19%); overflow: hidden; }
 .scene-card button { border: 0; border-radius: 0; background: none; }
 .scene-card .play { position: relative; flex: 1; display: grid; align-content: center; gap: 2px; padding: 4px 10px; text-align: left; }
 .scene-card strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .scene-card small { display: flex; align-items: center; gap: 5px; color: var(--quiet); font-size: 11px; overflow: hidden; }
+.scene-card small span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scene-card svg { flex: none; }
 .scene-card .play i { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--good); }
 .scene-card .side { display: grid; place-items: center; padding: 0 8px; border-left: 1px solid hsl(var(--hue) 30% 36%); background: hsl(var(--hue) 22% 25%); }
@@ -404,11 +407,25 @@ label.bar { display: flex; }
 .large .scene-card small { font-size: 13px; }
 .large .scene-card .side { padding: 0 15px; }
 .scene-card.on .side.wait { background: var(--warn); color: var(--on-accent); }
+.scene-card.drop-before { box-shadow: 0 -4px 0 var(--accent); }
+.scene-card.drop-after { box-shadow: 0 4px 0 var(--accent); }
+.arranging { scroll-padding-right: 150px; }
+.arranging .scene-card { display: grid; align-content: center; gap: 2px; padding: 4px 12px; text-align: left; cursor: move; touch-action: none; }
+.arranging .scene-card.chosen { outline: 2px solid var(--accent); outline-offset: -1px; }
+.arranging .scene-card.moving { position: relative; z-index: 2; opacity: 0.85; box-shadow: 0 8px 24px rgb(0 0 0 / 0.5); }
+.folder-name { display: flex; gap: 4px; width: var(--card); }
+.folder-name input { flex: 1; min-height: 34px; color: hsl(var(--hue) 75% 76%); font-weight: 600; }
+.folder-name button { padding: 2px 6px; }
+/* Stays in view when there are many folders. */
+.new-folder { position: sticky; right: 0; z-index: 1; width: 136px; margin-left: auto; background: var(--panel); border: 2px dashed var(--edge); border-radius: 6px; }
+.new-folder.over { border-color: var(--accent); color: var(--accent); }
+.new-folder .hint { margin: auto 12px; text-align: center; }
+.new-folder svg { display: block; margin: 0 auto 8px; }
 
 .touch { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1.25fr) minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px; padding: 4px; }
 .touch > * { min-width: 0; min-height: 0; background: var(--panel); border: 1px solid var(--edge); border-radius: 6px; overflow: hidden; }
 .touch > .board { grid-column: 1 / 3; }
-/* Never narrower than its three buttons, so that Stop all stays in view. */
+/* Never narrower than its three buttons, so that they stay in view. */
 .touch-faders { grid-column: 3; grid-row: 1 / 3; min-width: 330px; max-width: max(330px, 46vw); display: flex; flex-direction: column; gap: 10px; padding: 10px; }
 .faders { flex: 1; min-height: 0; display: flex; gap: 8px; overflow-x: auto; }
 .touch-fader { flex: none; width: 76px; display: flex; flex-direction: column; align-items: stretch; gap: 6px; text-align: center; }
@@ -421,8 +438,10 @@ label.bar { display: flex; }
 .touch-fader output { font-size: 15px; font-variant-numeric: tabular-nums; }
 .touch-fader button { height: 48px; padding: 0; }
 .touch-fader button[aria-pressed="true"] { background: var(--text); color: var(--on-accent); }
-.touch-keys { display: flex; gap: 8px; }
+.touch-keys { display: flex; flex-wrap: wrap; gap: 8px; }
 .touch-keys button { flex: 1 0 96px; height: 60px; display: grid; place-items: center; align-content: center; gap: 2px; padding: 0 8px; }
+/* With a laser there are four. */
+.touch-keys:has(:nth-child(4)) button { flex-basis: 40%; }
 .touch-keys .lit { background: var(--accent); color: var(--on-accent); }
 .touch-keys .stop[aria-pressed="true"] { background: var(--bad); color: var(--on-accent); }
 .touch-presets { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
@@ -484,6 +503,25 @@ label.bar { display: flex; }
 .touch-tools > button { align-self: start; }
 .touch-add { display: flex; flex-wrap: wrap; gap: 5px; }
 .touch-add button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.touch-add .piece { border-left: 5px solid var(--swatch, hsl(var(--hue, 215) 45% 52%)); touch-action: none; }
+.touch-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.touch-kinds button { display: grid; justify-items: center; align-content: start; gap: 3px; min-height: 92px; padding: 12px 6px 8px; touch-action: none; }
+.touch-kinds svg { color: var(--accent); }
+.touch-kinds small, .touch-starts small { color: var(--quiet); font-size: 12px; white-space: normal; text-align: center; }
+.touch-ghost { margin: 3px; border: 2px dashed var(--accent); border-radius: 7px; background: rgb(106 169 255 / 0.18); }
+.touch-starts { position: absolute; inset: 0; z-index: 1; display: grid; place-content: center; justify-items: center; gap: 16px; pointer-events: none; }
+.touch-starts h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 18px; }
+.touch-starts > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.touch-starts button { display: grid; justify-items: center; gap: 6px; width: 220px; padding: 12px; pointer-events: auto; }
+.touch-starts strong { font-size: 15px; }
+/* Small pictures of the pages: the stage or the scenes, then faders. */
+.touch-starts i { display: grid; grid-template: 3fr 2fr / 3fr 1fr; gap: 3px; width: 100%; height: 100px; padding: 4px; border-radius: 5px; background: var(--bg); }
+.touch-starts i b { border-radius: 3px; background: repeating-linear-gradient(to right, hsl(200 40% 38%) 0 21%, transparent 21% 25%); }
+.touch-starts i b:first-child { background: radial-gradient(circle, var(--accent) 3px, transparent 4px) 0 0 / 20px 18px var(--panel); }
+.touch-starts i b:nth-child(2) { grid-column: 2; grid-row: 1 / 3; background: repeating-linear-gradient(to right, var(--accent) 0 14%, transparent 14% 34%); }
+.touch-starts i.stage b:first-child, .touch-starts i.scenes b:last-child { grid-row: 1 / 3; }
+.touch-starts i.stage b:last-child, .touch-starts i.scenes b:first-child { display: none; }
+.touch-starts i.scenes b:last-child { grid-column: 1; background: repeating-linear-gradient(to bottom, transparent 0 16%, var(--bg) 16% 20%), repeating-linear-gradient(to right, hsl(200 40% 38%) 0 30%, transparent 30% 34%); }
 .touch-hues { display: flex; gap: 5px; }
 .touch-hues button { flex: 1; height: 28px; padding: 0; }
 .touch-hues button[style] { background: hsl(var(--hue) 45% 45%); }

@@ -1,9 +1,11 @@
 import { type CSSProperties, useEffect, useRef } from "react";
 import { swatch } from "./Presets";
 import { StageView } from "./StageView";
-import { newGesture, useApp } from "./store";
+import { newGesture, send, useApp } from "./store";
 import { Fader } from "./TouchFader";
 import { isFader, nameOf, perform, reasonOff, valueOf } from "./touchActions";
+import { TouchStarts } from "./TouchPieces";
+import { startItems } from "./touchStarts";
 import type { Action, Command, TouchItem, TouchPage } from "./types";
 
 export const placeOf = ({ x, y, width, height }: Pick<TouchItem, "x" | "y" | "width" | "height">): CSSProperties =>
@@ -12,7 +14,7 @@ export const placeOf = ({ x, y, width, height }: Pick<TouchItem, "x" | "y" | "wi
 export function TouchPageView({ page }: { page: TouchPage }) {
   return (
     <div className="touch-page">
-      {!page.items.length && <p className="hint">Press Edit to place buttons and faders here.</p>}
+      {!page.items.length && <TouchStarts editing={false} onStart={(start) => send({ type: "saveTouchPage", page: { ...page, items: startItems(start, useApp.getState().show!.project) } })} />}
       {page.items.map((item) => <div key={item.id} className="touch-item" style={placeOf(item)}><TouchContent item={item} /></div>)}
     </div>
   );

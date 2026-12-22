@@ -1,10 +1,12 @@
 import { Pencil, Play, Repeat, SkipForward, Square } from "lucide-react";
-import { type CSSProperties, useLayoutEffect, useState } from "react";
+import { type CSSProperties, type DragEvent, useLayoutEffect, useMemo, useState } from "react";
 import { openContextMenu } from "./ContextMenu";
-import { byFolder } from "./fields";
 import { folderHues } from "./folderHues";
-import { sceneMenu } from "./sceneMenu";
 import { NewScene } from "./NewScene";
+import { type Drop, dropAt, dropClass, SceneArranger } from "./SceneArranger";
+import { lightsText, sceneLights } from "./sceneLights";
+import { sceneMenu } from "./sceneMenu";
+import { arrange, moveScene, sceneFolders } from "./sceneOrder";
 import { send, useApp } from "./store";
 import { SCENE_DRAG } from "./timeline";
 import type { Scene } from "./types";
@@ -29,17 +31,33 @@ function useRows(height: number) {
 }
 
 /** Scenes as buttons, in columns for each folder. On the Touch page they are larger and cannot be edited by accident. */
-export function SceneBoard({ large = false }: { large?: boolean }) {
+export function SceneBoard({ large = false, editing = false }: { large?: boolean; editing?: boolean }) {
   const show = useApp((s) => s.show);
   const [folder, setFolder] = useState<string | null>(null);
+  const [drop, setDrop] = useState<Drop | null>(null);
   const { setArea, rows } = useRows(large ? ROW.large : ROW.small);
   if (!show) return null;
   const { scenes } = show.project;
-  const folders = byFolder(scenes, (s) => s.folder);
+  if (editing && scenes.length) return <div className="board large"><SceneArranger rows={rows} setArea={setArea} /></div>;
+  const folders = sceneFolders(scenes);
   const hues = folderHues(scenes);
   const hue = (name: string) => ({ "--hue": hues.get(name) }) as CSSProperties;
   // A folder disappears with its last scene.
   const open = folders.some(([name]) => name === folder) ? folder : null;
+  const over = (event: DragEvent) => {
+    if (large || !event.dataTransfer.types.includes(SCENE_DRAG)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    setDrop(dropAt(event.clientX, event.clientY, folders));
+  };
+  const dropped = (event: DragEvent) => {
+    const id = Number(event.dataTransfer.getData(SCENE_DRAG)), to = dropAt(event.clientX, event.clientY, folders);
+    setDrop(null);
+    if (large || !id || !to) return;
+    event.preventDefault();
+    const command = arrange(folders, moveScene(folders, id, to.folder, to.before));
+    if (command) send(command);
+  };
   return (
     <div className={large ? "board large" : "board"}>
       {(folders.length > 1 || !large) && (
@@ -53,11 +71,12 @@ export function SceneBoard({ large = false }: { large?: boolean }) {
         </div>
       )}
       {!scenes.length && <p className="hint">{large ? "Scenes you make under Control appear here as buttons." : "Set some lights, then press Scene to store them."}</p>}
-      <div className="board-folders" ref={setArea} style={{ "--rows": rows } as CSSProperties}>
+      <div className="board-folders" ref={setArea} style={{ "--rows": rows } as CSSProperties} onDragOver={over} onDrop={dropped}
+        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(null); }}>
         {folders.filter(([name]) => open === null || open === name).map(([name, inside]) => (
-          <section key={name} style={hue(name)} aria-label={name || "Scenes"}>
+          <section key={name} data-folder={name} style={hue(name)} aria-label={name || "Scenes"}>
             {folders.length > 1 && <h3>{name || "Scenes"}</h3>}
-            <div>{inside.map((scene) => <Card key={scene.id} scene={scene} large={large} />)}</div>
+            <div>{inside.map((scene) => <Card key={scene.id} scene={scene} large={large} mark={dropClass(drop, name, inside, scene.id)} />)}</div>
           </section>
         ))}
       </div>
@@ -65,23 +84,26 @@ export function SceneBoard({ large = false }: { large?: boolean }) {
   );
 }
 
-function Card({ scene, large }: { scene: Scene; large: boolean }) {
+function Card({ scene, large, mark }: { scene: Scene; large: boolean; mark: string }) {
   const { id, name, steps, loop } = scene;
   const run = useApp((s) => s.live?.scenes.find((r) => r.scene === id && r.phase !== "fadeOut"));
+  const project = useApp((s) => s.show!.project);
+  const lights = useMemo(() => lightsText(sceneLights(scene, project), project), [scene, project]);
   const picked = useApp((s) => !large && s.scene === id);
   const at = steps.findIndex((step) => step.id === run?.step) + 1;
   const many = steps.length > 1;
   const waiting = run?.phase === "waitForUser";
-  const text = run && many ? `Step ${at} of ${steps.length}` : many ? `${steps.length} steps` : "1 step";
+  const text = run && many ? `Step ${at} of ${steps.length}` : many ? `${steps.length} steps` : lights;
   const Icon = run ? Square : Play;
   return (
-    <div className={`scene-card${run ? " on" : ""}${picked ? " picked" : ""}`}
+    <div data-scene={id} className={`scene-card${run ? " on" : ""}${picked ? " picked" : ""}${mark}`}
       onContextMenu={(e) => (large ? e.preventDefault() : openContextMenu(e, sceneMenu(scene, !!run)))}>
-      <button className="play" aria-pressed={!!run} aria-label={run ? `Stop ${name}` : `Start ${name}`} title={large ? undefined : name} draggable={!large}
-        onDragStart={(e) => { e.dataTransfer.setData(SCENE_DRAG, String(id)); e.dataTransfer.effectAllowed = "copy"; }}
+      <button className="play" aria-pressed={!!run} aria-label={run ? `Stop ${name}` : `Start ${name}`} title={large ? undefined : `${name}\n${lights}\nDrag it to move it, or onto a timeline`} draggable={!large}
+        onDragStart={(e) => { e.dataTransfer.setData(SCENE_DRAG, String(id)); e.dataTransfer.effectAllowed = "copyMove"; }}
         onClick={() => send(run ? { type: "stop", scene: id } : { type: "go", scene: id })}>
         <strong>{name}</strong>
-        <small><Icon size={large ? 13 : 10} />{text}{loop && many && <Repeat size={large ? 13 : 10} />}</small>
+        <small><Icon size={large ? 13 : 10} /><span>{text}{many && !large && !run && ` · ${lights}`}</span>{loop && many && <Repeat size={large ? 13 : 10} />}</small>
+        {large && many && <small><span>{lights}</span></small>}
         {run && <i style={{ width: `${run.progress * 100}%` }} />}
       </button>
       {large ? many && (

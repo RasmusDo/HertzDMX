@@ -645,6 +645,8 @@ export type Command =
   | { type: "setPresetFade"; fade: Time }
   | { type: "createScene"; name: string }
   | { type: "deleteScene"; scene: number }
+  /** Scenes that are left out keep their folder and follow after the others. */
+  | { type: "arrangeScenes"; scenes: { scene: number; folder: string }[] }
   | { type: "setSceneSettings"; scene: number; settings: SceneSettings }
   | { type: "addStep"; scene: number; after?: number; timing?: StepTiming }
   | { type: "storeStep"; scene: number; step: number; merge: boolean }

@@ -14,7 +14,7 @@ mod show;
 mod timeline;
 
 pub use clock::LiveBeat;
-pub use edit::{NewLane, NewLooks};
+pub use edit::{NewLane, NewLooks, ScenePlace};
 pub use lasers::LaserSlots;
 pub use patch::{plan, Place, Planned};
 pub use playback::{LiveScene, Phase};
