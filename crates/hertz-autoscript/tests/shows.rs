@@ -208,6 +208,16 @@ fn center_out_is_the_same_on_both_sides() {
 }
 
 #[test]
+fn a_pair_at_the_sides_works_together_in_center_out() {
+    let pars = (0..6).map(|i| (builtin(PAR), i as f32, 0.0));
+    let blinders = [0.0, 5.0].map(|x| (builtin(WHITE), x, 2.0));
+    let show = show(&pars.chain(blinders).collect::<Vec<_>>());
+    let made = script(show.project(), &choices(&["Ocean"])).unwrap();
+    let preview = play(show.project(), &made, "Dimmer center out");
+    assert_eq!(track(&preview, 7), track(&preview, 8));
+}
+
+#[test]
 fn moving_heads_mirror_each_other() {
     let show = club();
     let made = script(show.project(), &choices(&["Ocean"])).unwrap();
