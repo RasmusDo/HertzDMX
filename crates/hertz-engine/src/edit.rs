@@ -5,8 +5,29 @@ use hertz_model::{
     next_id, Attribute, Effect, EffectId, FixtureId, Group, GroupId, Look, Master, MasterId,
     MasterKind, Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Scene, SceneId,
     SceneSettings, Shared, Step, StepId, StepTiming, TouchContent, TouchPage, TouchPageId, Values,
+    MAIN_MASTER,
 };
+use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Finished groups, palettes, presets and scenes that may use each other.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NewLooks {
+    pub groups: Vec<Group>,
+    pub palettes: Vec<Palette>,
+    pub presets: Vec<Preset>,
+    pub scenes: Vec<Scene>,
+}
+
+impl NewLooks {
+    pub fn is_empty(&self) -> bool {
+        self.groups.is_empty()
+            && self.palettes.is_empty()
+            && self.presets.is_empty()
+            && self.scenes.is_empty()
+    }
+}
 
 const EMPTY_PROGRAMMER: &str = "The programmer is empty. Set some values or start an effect first.";
 
@@ -49,6 +70,66 @@ impl State {
             for step in &mut scene.edit().steps {
                 change(&mut step.look);
             }
+        }
+    }
+
+    /// Adds everything under the numbers it already has. Nothing in the show may use them yet, and
+    /// everything the new looks point to must exist.
+    pub fn add_looks(&mut self, new: NewLooks) -> Result<(), String> {
+        let project = &mut self.project;
+        project.groups.extend(new.groups.iter().cloned());
+        project.palettes.extend(new.palettes);
+        let presets = new.presets.iter().cloned().map(Shared::new);
+        project.presets.extend(presets);
+        let scenes = new.scenes.iter().cloned().map(Shared::new);
+        project.scenes.extend(scenes);
+        project.validate().map_err(|e| e.to_string())?;
+
+        let fixtures: BTreeSet<_> = project.fixtures.iter().map(|f| f.id).collect();
+        let groups: BTreeSet<_> = project.groups.iter().map(|g| g.id).collect();
+        let presets: BTreeSet<_> = project.presets.iter().map(|p| p.id).collect();
+        let masters: BTreeSet<_> = project.masters.iter().map(|m| m.id).collect();
+        let known_master =
+            |id: Option<MasterId>| id.is_none_or(|id| id == MAIN_MASTER || masters.contains(&id));
+        let complete = |look: &Look| {
+            let effects: BTreeSet<_> = look.effects.iter().map(|e| e.id).collect();
+            effects.len() == look.effects.len()
+                && !effects.contains(&0)
+                && look.values.keys().all(|id| fixtures.contains(id))
+                && look.presets.iter().all(|used| {
+                    presets.contains(&used.preset) && used.fixtures.is_subset(&fixtures)
+                })
+                && look.effects.iter().all(|e| {
+                    e.fixtures.iter().all(|id| fixtures.contains(id))
+                        && e.groups.iter().all(|id| groups.contains(id))
+                        && known_master(e.beat_master)
+                        && known_master(e.speed_master)
+                })
+        };
+        let sound = new
+            .groups
+            .iter()
+            .all(|g| g.fixtures.iter().all(|id| fixtures.contains(id)))
+            && new.presets.iter().all(|p| match &p.kind {
+                PresetKind::Selection {
+                    fixtures: picked,
+                    groups: picked_groups,
+                } => {
+                    picked.iter().all(|id| fixtures.contains(id))
+                        && picked_groups.iter().all(|id| groups.contains(id))
+                }
+                PresetKind::Values { own, .. } => own.keys().all(|id| fixtures.contains(id)),
+                PresetKind::Look { look } => complete(look),
+            })
+            && new.scenes.iter().all(|s| {
+                known_master(s.settings.beat_master)
+                    && known_master(s.settings.speed_master)
+                    && s.steps.iter().all(|step| complete(&step.look))
+            });
+        if sound {
+            Ok(())
+        } else {
+            Err("The new looks use something that is not in the show.".into())
         }
     }
 

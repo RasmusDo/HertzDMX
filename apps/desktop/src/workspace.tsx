@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import "dockview-react/dist/styles/dockview.css";
 import { AddFixtures } from "./AddFixtures";
+import { Autoscript } from "./autoscript/Autoscript";
 import { ControlMapping } from "./ControlMapping";
 import { Effects } from "./Effects";
 import { Functions } from "./Functions";
@@ -32,6 +33,7 @@ const components = {
   presets: Presets,
   masters: Masters,
   timeline: TimelinePanel,
+  autoscript: Autoscript,
 };
 export type PanelId = keyof typeof components;
 
@@ -50,6 +52,7 @@ export const PANELS: Record<PanelId, string> = {
   presets: "Presets",
   masters: "Masters",
   timeline: "Timeline",
+  autoscript: "Autoscript",
 };
 
 /** The pages along the top. Touch has no panels to move. */
@@ -127,6 +130,7 @@ function build(name: LayoutName) {
     add("functions", { referencePanel: "stage", direction: "right" }, { initialWidth: width * 0.58 });
     add("scene", { referencePanel: "board", direction: "right" }, { initialWidth: width * 0.45 });
     add("scenes", { referencePanel: "board", direction: "within" });
+    add("autoscript", { referencePanel: "board", direction: "within" });
     add("effects", { referencePanel: "scene", direction: "within" });
     add("presets", { referencePanel: "scene", direction: "within" });
     add("masters", { referencePanel: "functions", direction: "within" });
@@ -190,7 +194,11 @@ let wanted: PanelId | null = null;
 
 /** Shows a panel, putting it back if it was closed. */
 export function showPanel(id: PanelId) {
-  if (api) return (api.getPanel(id) ?? add(id)).api.setActive();
+  if (api) {
+    // Autoscript needs room, and every built-in layout starts with its largest panel.
+    const largest = id === "autoscript" ? api.panels[0] : undefined;
+    return (api.getPanel(id) ?? add(id, largest && { referencePanel: largest, direction: "within" })).api.setActive();
+  }
   // The Touch page is open.
   wanted = id;
   openTab(homeOf(id));

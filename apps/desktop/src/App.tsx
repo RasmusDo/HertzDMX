@@ -1,4 +1,4 @@
-import { AudioLines, Cable, CirclePlus, Clapperboard, Eraser, EyeOff, Grid3x3, Keyboard, LayoutDashboard, Lightbulb, type LucideIcon, Moon, OctagonX, Redo2, Save, SlidersVertical, Undo2, Waves } from "lucide-react";
+import { AudioLines, Cable, CirclePlus, Clapperboard, Eraser, EyeOff, Grid3x3, Keyboard, LayoutDashboard, Lightbulb, type LucideIcon, Moon, OctagonX, Redo2, Save, SlidersVertical, Sparkles, Undo2, Waves } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AboutDialog } from "./AboutDialog";
 import { BackupsDialog, RecoveryDialog } from "./Backups";
@@ -170,6 +170,7 @@ function Toolbar({ onOutputs }: { onOutputs: () => void }) {
         return <Tool key={name} icon={icon} label={name} title={title} onClick={() => applyLayout(name)} />;
       })}
       <hr />
+      <Tool icon={Sparkles} label="Autoscript" title="Makes scenes and effects from your lights and where they stand on the stage" onClick={() => showPanel("autoscript")} />
       <Tool icon={Cable} label="DMX output" onClick={onOutputs} />
     </div>
   );
