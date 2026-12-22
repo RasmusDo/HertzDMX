@@ -48,15 +48,14 @@ pub fn travel(lights: &[&Light], how: Travel) -> Vec<Run> {
             mirrored: false,
         }]
     };
-    let runs = lines(lights).into_iter().flat_map(|line| {
-        let how = match how {
-            Travel::CenterOut | Travel::OutsideIn if line.len() < HAS_MIDDLE => Travel::Across,
-            other => other,
-        };
-        match how {
-            Travel::Across | Travel::Back => whole(ids(&line), how == Travel::Back),
-            Travel::CenterOut | Travel::OutsideIn => mirror(&line, how == Travel::OutsideIn),
-        }
+    // Two lights at the sides of a larger stage still mirror each other.
+    let how = match how {
+        Travel::CenterOut | Travel::OutsideIn if lights.len() < HAS_MIDDLE => Travel::Across,
+        other => other,
+    };
+    let runs = lines(lights).into_iter().flat_map(|line| match how {
+        Travel::Across | Travel::Back => whole(ids(&line), how == Travel::Back),
+        Travel::CenterOut | Travel::OutsideIn => mirror(&line, how == Travel::OutsideIn),
     });
     runs.collect()
 }
