@@ -100,6 +100,10 @@ Hertz follows the master deck, or the deck you choose. When the music stops, the
 the Masters panel make the lights run at half or double the tempo of the DJ. Tracks need a beat grid from rekordbox.
 While this is on, Hertz shows up on the network of the players as an extra player. It never controls them.
 
+The **DJ decks** panel, in the Window menu, shows the title, the artist, the waveform and the phrases of each track. Hertz
+reads them from the player, which has them from rekordbox. Phrases need the phrase analysis of rekordbox. This part was
+built from descriptions of the protocol and has not been tried with a real player yet.
+
 ## Fixture libraries
 
 Hertz comes with the fixtures of the [Open Fixture Library](https://open-fixture-library.org), which many people

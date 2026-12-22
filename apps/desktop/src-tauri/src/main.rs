@@ -176,6 +176,8 @@ fn main() {
             sound::sound_settings,
             sound::set_sound_settings,
             dj::dj_status,
+            dj::dj_track,
+            dj::dj_waveform,
             dj::dj_settings,
             dj::set_dj_settings
         ])

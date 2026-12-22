@@ -1,7 +1,9 @@
 //! Talks to the players on a thread of its own, plus one for each port.
 
+use crate::database::LOOKUP_PORT;
 use crate::decks::{BeatClock, Decks};
-use crate::packet::{hello, parse, Packet, Port};
+use crate::library::{answer_all, Answer, Library, Request};
+use crate::packet::{hello, parse, Packet, Port, TrackId};
 use crate::{SyncSettings, SyncState, SyncStatus};
 use hertz_model::{OutsideBeat, TempoSource};
 use network_interface::{Addr, NetworkInterface, NetworkInterfaceConfig};
@@ -24,6 +26,10 @@ const RETRY_EVERY: Duration = Duration::from_secs(2);
 const READ_TIMEOUT: Duration = Duration::from_millis(200);
 /// Players use 1 to 6 for themselves.
 const OWN_NUMBERS: std::ops::RangeInclusive<u8> = 7..=15;
+/// The numbers that a player answers questions from.
+const ASKING_NUMBERS: std::ops::RangeInclusive<u8> = 1..=4;
+/// These answer everyone. Others only answer a few, so that Hertz must speak for one of those.
+const OPEN_PLAYERS: [&str; 2] = ["XDJ-AZ", "CDJ-3000"];
 /// A number counts as free again after this long.
 const NUMBER_AGE: Duration = Duration::from_secs(7);
 /// Players answer within a second, so after this long they will not.
@@ -49,12 +55,15 @@ struct Network {
     /// For announcements, beats and status.
     ports: [u16; 3],
     announce_to: u16,
+    /// Where players tell the port of their database.
+    lookup: u16,
     route: fn(Ipv4Addr) -> Option<Route>,
 }
 
 const NETWORK: Network = Network {
     ports: [50000, 50001, 50002],
     announce_to: 50000,
+    lookup: LOOKUP_PORT,
     route: find_route,
 };
 
@@ -62,6 +71,7 @@ enum Input {
     Settings(SyncSettings),
     /// A message, who sent it and when it came.
     Packet(Ipv4Addr, Instant, Packet),
+    Track(Answer),
     Stop,
 }
 
@@ -173,6 +183,11 @@ impl Service {
                         link.receive(from, at, packet);
                     }
                 }
+                Ok(Input::Track(answer)) => {
+                    if let Some(link) = &mut self.link {
+                        link.library.receive(answer, Instant::now());
+                    }
+                }
                 Err(RecvTimeoutError::Timeout) => {}
             }
             let status = self.update(Instant::now());
@@ -198,6 +213,7 @@ impl Service {
             return last.map(|(_, status)| status.clone()).unwrap_or_default();
         };
         link.announce(now);
+        link.ask_for_tracks(now);
         let beat = link.decks.follow(&self.settings, now);
         *lock(&self.clock) = beat.map(|beat| (beat, self.settings.light_delay_ms));
         link.status(beat.is_some(), now)
@@ -240,12 +256,21 @@ struct Link {
     opened: Instant,
     /// The address of a player, and when the first one was heard.
     player: Option<(Ipv4Addr, Instant)>,
-    /// Numbers of all devices and when they were last heard.
-    numbers: BTreeMap<u8, Instant>,
+    devices: BTreeMap<u8, Device>,
+    library: Library,
+    /// For a thread of its own, as a player may take seconds to answer.
+    requests: Sender<Request>,
     own_number: u8,
     announced: Option<Instant>,
     announce_at: Instant,
     problem: Option<String>,
+}
+
+/// Anything that uses a player number.
+struct Device {
+    heard: Instant,
+    address: Ipv4Addr,
+    name: String,
 }
 
 impl Link {
@@ -258,6 +283,16 @@ impl Link {
         }
         let socket = sockets[0].try_clone()?;
         socket.set_broadcast(true)?;
+        let (requests, waiting) = channel();
+        let answers = packets.clone();
+        // Not waited for at the end, because a silent player could hold it up.
+        thread::Builder::new()
+            .name("hertz-sync-tracks".into())
+            .spawn(move || {
+                answer_all(&waiting, network.lookup, |answer| {
+                    answers.send(Input::Track(answer)).is_ok()
+                });
+            })?;
         let mut link = Self {
             network,
             socket,
@@ -266,7 +301,9 @@ impl Link {
             decks: Decks::default(),
             opened: now,
             player: None,
-            numbers: BTreeMap::new(),
+            devices: BTreeMap::new(),
+            library: Library::default(),
+            requests,
             own_number: *OWN_NUMBERS.start(),
             announced: None,
             announce_at: now,
@@ -285,23 +322,71 @@ impl Link {
 
     fn receive(&mut self, from: Ipv4Addr, at: Instant, packet: Packet) {
         match &packet {
-            Packet::Hello { number, .. } => {
+            Packet::Hello { number, name } => {
                 // Hertz hears itself as well.
                 if *number == self.own_number
                     && (self.network.route)(from).is_some_and(|route| route.ip == from)
                 {
                     return;
                 }
-                self.numbers.insert(*number, at);
+                self.hear(*number, from, name, at);
                 let since = self.player.map_or(at, |(_, since)| since);
                 self.player = Some((from, since));
             }
             Packet::NumberTaken { number } => {
-                self.numbers.insert(*number, at);
+                self.hear(*number, from, "", at);
             }
             _ => {}
         }
         self.decks.receive(packet, at);
+    }
+
+    fn hear(&mut self, number: u8, address: Ipv4Addr, name: &str, heard: Instant) {
+        let device = Device {
+            heard,
+            address,
+            name: name.into(),
+        };
+        self.devices.insert(number, device);
+    }
+
+    /// Asks about tracks that were loaded since.
+    fn ask_for_tracks(&mut self, now: Instant) {
+        for (deck, id) in self.decks.tracks(now) {
+            self.library.load(deck, id, now);
+        }
+        while let Some((deck, id, attempts)) = self.library.due(now) {
+            self.library.asked(deck);
+            let Some(player) = self.devices.get(&id.player) else {
+                let missing = Answer::missing(deck, id);
+                self.library.receive(missing, now);
+                continue;
+            };
+            let request = Request {
+                deck,
+                address: player.address,
+                asking: self.speak_for(id, attempts),
+                id,
+            };
+            let _ = self.requests.send(request);
+        }
+    }
+
+    /// Players check who asks. Most only answer the other players, so Hertz speaks for one of
+    /// them, and for another one after each failure.
+    fn speak_for(&self, id: TrackId, attempts: usize) -> u8 {
+        let Some(player) = self.devices.get(&id.player).filter(|_| id.player < 16) else {
+            // rekordbox answers everyone.
+            return self.own_number;
+        };
+        let others = || ASKING_NUMBERS.filter(|n| *n != id.player);
+        let known = others().filter(|n| self.devices.contains_key(n));
+        let unused = others().filter(|n| !self.devices.contains_key(n));
+        let mut numbers: Vec<u8> = known.chain(unused).collect();
+        let open = OPEN_PLAYERS.iter().any(|n| player.name.starts_with(n));
+        let own_place = if open { 0 } else { numbers.len() };
+        numbers.insert(own_place, id.player);
+        numbers[attempts % numbers.len()]
     }
 
     /// Says hello, once it is clear which network the players are on and which number is free.
@@ -313,17 +398,17 @@ impl Link {
             return;
         }
         self.announce_at = now + HELLO_EVERY;
-        self.numbers
-            .retain(|_, at| now.saturating_duration_since(*at) < NUMBER_AGE);
-        if self.numbers.is_empty() {
+        self.devices
+            .retain(|_, device| now.saturating_duration_since(device.heard) < NUMBER_AGE);
+        if self.devices.is_empty() {
             // Everyone left, so there is nobody to talk to.
             self.player = None;
             self.announced = None;
             self.problem = None;
             return;
         }
-        if self.numbers.contains_key(&self.own_number) {
-            let free = OWN_NUMBERS.clone().find(|n| !self.numbers.contains_key(n));
+        if self.devices.contains_key(&self.own_number) {
+            let free = OWN_NUMBERS.clone().find(|n| !self.devices.contains_key(n));
             let Some(free) = free else {
                 self.problem = Some("Too many devices use PRO DJ LINK here.".into());
                 return;
@@ -386,12 +471,19 @@ impl Link {
         } else {
             None
         };
+        let mut decks = self.decks.live(now);
+        for deck in &mut decks {
+            if let Some(track) = &mut deck.track {
+                let position = deck.position_ms;
+                self.library.describe(deck.number, position, track);
+            }
+        }
         SyncStatus {
             state,
             message,
             advice,
             following: deck,
-            decks: self.decks.live(now),
+            decks,
         }
     }
 }
@@ -466,6 +558,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::database::tests::{serve, ID};
     use crate::packet::tests::{bytes, BEAT, HELLO, PLAYING, POSITION};
     use crate::DeckStatus;
 
@@ -486,6 +579,7 @@ mod tests {
             let network = Network {
                 ports: free.map(|socket| socket.local_addr().unwrap().port()),
                 announce_to: socket.local_addr().unwrap().port(),
+                lookup: serve(1, false),
                 route: |_| {
                     Some(Route {
                         ip: HERE,
@@ -562,8 +656,10 @@ mod tests {
         let status = wait_for(&seen, |s| {
             // The status and the position come on different ports, in any order.
             let deck = s.decks.first();
+            let track = deck.and_then(|deck| deck.track.as_ref());
             s.state == SyncState::Following
-                && deck.is_some_and(|d| d.track.is_some() && d.position_ms.is_some())
+                && deck.is_some_and(|deck| deck.position_ms.is_some())
+                && track.is_some_and(|track| track.version.is_some())
         });
         let deck = DeckStatus {
             number: 1,
@@ -573,12 +669,25 @@ mod tests {
             on_air: Some(true),
             bpm: Some(140.0),
             beat: Some(2),
-            track: Some(1967),
-            position_ms: Some(36_244),
+            speed: 1.0,
+            track: None,
+            position_ms: None,
             length_ms: Some(365_000),
         };
-        let beat = status.decks[0].beat;
-        assert_eq!(status.decks, [DeckStatus { beat, ..deck }]);
+        let live = status.decks[0].clone();
+        let track = live.track.clone().unwrap();
+        assert!((36_244..38_000).contains(&live.position_ms.unwrap()));
+        assert_eq!(
+            status.decks,
+            [DeckStatus {
+                beat: live.beat,
+                position_ms: live.position_ms,
+                track: live.track,
+                ..deck
+            }]
+        );
+        assert_eq!(track.title, "Förändring");
+        assert_eq!(track.data.unwrap().detail.len(), 300);
         assert_eq!(status.following, Some(1));
         assert_eq!(status.message, "The tempo follows deck 1 of XDJ-AZ.");
 
@@ -635,6 +744,27 @@ mod tests {
         // Once every player is gone, Hertz stops calling.
         link.announce(start + LISTEN_FIRST + NUMBER_AGE);
         assert_eq!(link.player, None);
+    }
+
+    #[test]
+    fn speaks_for_a_player_that_gets_answers() {
+        let player = Player::new();
+        let (packets, _inbox) = channel();
+        let start = Instant::now();
+        let mut link = Link::open(player.network, &packets, start).unwrap();
+        let mut hello = |number, name: &str| {
+            let name = name.into();
+            link.receive(HERE, start, Packet::Hello { number, name });
+        };
+        hello(1, "XDJ-AZ");
+        hello(3, "CDJ-2000NXS2");
+        let asking = |player| {
+            let id = TrackId { player, ..ID };
+            [0, 1, 2, 3, 4].map(|attempts| link.speak_for(id, attempts))
+        };
+        assert_eq!(asking(1), [1, 3, 2, 4, 1]);
+        assert_eq!(asking(3), [1, 2, 4, 3, 1]);
+        assert_eq!(asking(17), [7; 5]);
     }
 
     #[test]

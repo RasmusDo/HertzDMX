@@ -501,3 +501,28 @@ label.bar { display: flex; }
 .laser-switch.on { background: var(--warn); color: var(--on-accent); }
 .laser-switch.holding::after { content: ""; position: absolute; left: 0; bottom: 0; height: 4px; width: 100%; background: var(--warn); animation: hold 0.8s linear; }
 @keyframes hold { from { width: 0; } }
+
+.decks section { display: grid; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); }
+.decks section.followed { border-color: var(--accent); }
+.decks header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+.decks .number { flex: none; width: 24px; line-height: 24px; text-align: center; border-radius: 4px; background: var(--raised); }
+.decks .followed .number { background: var(--accent); color: var(--on-accent); }
+.decks .names { flex: 1 1 calc(100% - 34px); max-width: calc(100% - 34px); min-width: 0; display: flex; gap: 8px; white-space: nowrap; overflow: hidden; }
+.decks .names > * { overflow: hidden; text-overflow: ellipsis; }
+.decks .names strong { flex: 0 1 auto; }
+.decks .names span { flex: 0 100 auto; color: var(--quiet); }
+.decks .phrase, .decks .state { flex: none; padding: 1px 8px; border-radius: 4px; background: var(--raised); }
+.decks .phrase, .decks .phrases span { background: hsl(var(--hue) 45% 30%); color: var(--text); }
+.decks .bpm, .decks time { flex: none; font-variant-numeric: tabular-nums; }
+.decks canvas { display: block; width: 100%; height: 100%; }
+.decks .moving { position: relative; height: 60px; background: var(--bg); color: var(--text); overflow: hidden; }
+.decks .overview { position: relative; background: var(--bg); overflow: hidden; }
+.decks .overview canvas { height: 28px; }
+.decks .moving i { position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: var(--text); box-shadow: 0 0 0 1px var(--bg); }
+.decks .overview > i { position: absolute; inset: 0; border-left: 2px solid var(--text); pointer-events: none; }
+.decks .phrases { position: relative; height: 18px; }
+.decks .phrases span { position: absolute; top: 1px; bottom: 0; padding: 0 4px; border-left: 1px solid var(--bg); font-size: 11px; line-height: 17px; white-space: nowrap; overflow: hidden; }
+@container (min-width: 760px) {
+  .decks .names { flex-basis: 200px; }
+}
+.decks { container-type: inline-size; }

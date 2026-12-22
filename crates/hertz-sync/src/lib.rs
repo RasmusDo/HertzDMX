@@ -1,13 +1,18 @@
 //! Lets the main tempo follow DJ players and all-in-one units over PRO DJ LINK. Hertz only
-//! listens and says that it is there. It never sends play, sync or master commands.
+//! listens, says that it is there and asks about the loaded tracks. It never sends play, sync or master commands.
 
+mod database;
 mod decks;
+mod library;
 mod packet;
 mod service;
+mod track;
 
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 pub use service::{Sync, SyncClock};
+pub use track::{Phrase, Slice, Track, DETAIL_PER_SECOND};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -60,8 +65,28 @@ pub struct DeckStatus {
     pub bpm: Option<f32>,
     /// 1 to 4, only while it plays.
     pub beat: Option<u8>,
-    /// The number of the track in its rekordbox library.
-    pub track: Option<u32>,
+    /// How fast the track plays. 1 without any change by the tempo slider, 0 while it stands still.
+    pub speed: f32,
+    pub track: Option<DeckTrack>,
     pub position_ms: Option<u32>,
     pub length_ms: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeckTrack {
+    /// Its number in the rekordbox library.
+    pub id: u32,
+    /// Empty until the player has sent them, like the artist.
+    pub title: String,
+    pub artist: String,
+    /// The part of the track that plays now, such as "Chorus".
+    pub phrase: Option<&'static str>,
+    /// Another number for every new `data`. Empty until there is some.
+    pub version: Option<u32>,
+    /// Why there is no title.
+    pub problem: Option<String>,
+    /// The waveform, beats and phrases. Too much to send with every status.
+    #[serde(skip)]
+    pub data: Option<Arc<Track>>,
 }

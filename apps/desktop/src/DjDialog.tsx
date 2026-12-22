@@ -1,9 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
-import { duration, STATES } from "./dj";
+import { duration, STATES, trackName } from "./dj";
 import { NumberField } from "./fields";
 import { useApp } from "./store";
 import type { DeckStatus, SyncSettings } from "./types";
+import { showPanel } from "./workspace";
 
 const DECKS = [1, 2, 3, 4, 5, 6];
 
@@ -60,7 +61,7 @@ export function DjDialog({ onClose }: { onClose: () => void }) {
           </table>
         )}
         {error && <p className="error" role="alert">{error}</p>}
-        <footer><span /><button className="primary" onClick={() => dialog.current?.close()}>Close</button></footer>
+        <footer><button onClick={() => { showPanel("decks"); dialog.current?.close(); }}>Show decks</button><span /><button className="primary" onClick={() => dialog.current?.close()}>Close</button></footer>
       </div>
     </dialog>
   );
@@ -77,7 +78,7 @@ function Deck({ deck, followed }: { deck: DeckStatus; followed: boolean }) {
         {[1, 2, 3, 4].map((beat) => <i key={beat} className={beat === deck.beat ? "lit" : ""} />)}
       </td>
       <td>{deck.positionMs === null || deck.lengthMs === null ? "-" : `${duration(deck.positionMs)} / ${duration(deck.lengthMs)}`}</td>
-      <td title="The number of the track in its rekordbox library">{deck.track ?? "-"}</td>
+      <td title={deck.track?.problem ?? undefined}>{deck.track ? trackName(deck.track) : "-"}</td>
       <td>{state}</td>
     </tr>
   );

@@ -338,10 +338,35 @@ export interface DeckStatus {
   bpm: number | null;
   /** 1 to 4, only while it plays. */
   beat: number | null;
-  /** The number of the track in its rekordbox library. */
-  track: number | null;
+  /** 1 without any change by the tempo slider, 0 while it stands still. */
+  speed: number;
+  track: DeckTrack | null;
   positionMs: number | null;
   lengthMs: number | null;
+}
+
+export interface DeckTrack {
+  /** Its number in the rekordbox library. */
+  id: number;
+  /** Empty until the player has sent them, like the artist. */
+  title: string;
+  artist: string;
+  /** The part of the track that plays now, such as "Chorus". */
+  phrase: string | null;
+  /** For `dj_track` and `dj_waveform`. Changes when they have something new, and is null while they have nothing. */
+  version: number | null;
+  /** Why there is no title. */
+  problem: string | null;
+}
+
+/** What `dj_track` returns. `dj_waveform` returns red, green, blue and height for each slice, from 0 to 255. */
+export interface TrackData {
+  title: string;
+  artist: string;
+  lengthMs: number;
+  /** When each beat comes, and its place in the bar from 1 to 4. */
+  beats: [number, number][];
+  phrases: { name: string; fromMs: number; toMs: number }[];
 }
 
 export interface Group {

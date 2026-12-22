@@ -52,8 +52,21 @@ pub struct Status {
     pub on_air: bool,
     /// Includes the tempo slider. Empty without a track.
     pub bpm: Option<f32>,
-    /// The number of the track in the rekordbox library it came from.
-    pub track: Option<u32>,
+    /// How fast the track plays. 1 without any change by the tempo slider.
+    pub pitch: f32,
+    pub track: Option<TrackId>,
+}
+
+/// Where a track comes from, which another player may share over the network.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TrackId {
+    pub player: u8,
+    /// Such as 3 for USB.
+    pub slot: u8,
+    /// Such as 1 for tracks that rekordbox prepared.
+    pub kind: u8,
+    /// The number of the track in the rekordbox library.
+    pub id: u32,
 }
 
 /// Returns `None` for everything that Hertz has no use for, including damaged messages.
@@ -81,6 +94,12 @@ pub fn parse(port: Port, bytes: &[u8]) -> Option<Packet> {
         }),
         (Port::Status, 0x0a) => {
             let flags = *bytes.get(0x89)?;
+            let track = TrackId {
+                player: *bytes.get(0x28)?,
+                slot: *bytes.get(0x29)?,
+                kind: *bytes.get(0x2a)?,
+                id: long(bytes, 0x2c)?,
+            };
             Some(Packet::Status {
                 deck: *bytes.get(0x21)?,
                 status: Status {
@@ -88,7 +107,8 @@ pub fn parse(port: Port, bytes: &[u8]) -> Option<Packet> {
                     master: flags & 0x20 != 0,
                     on_air: flags & 0x08 != 0,
                     bpm: tempo(bytes, 0x92, 0x8c),
-                    track: long(bytes, 0x2c).filter(|track| *track != 0),
+                    pitch: pitch(bytes, 0x8c)?,
+                    track: Some(track).filter(|track| track.id != 0),
                 },
             })
         }
@@ -122,11 +142,14 @@ fn long(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_be_bytes(bytes.try_into().ok()?))
 }
 
+fn pitch(bytes: &[u8], at: usize) -> Option<f32> {
+    Some(long(bytes, at)? as f32 / NORMAL_PITCH)
+}
+
 /// The tempo of the track, changed by the pitch.
-fn tempo(bytes: &[u8], bpm: usize, pitch: usize) -> Option<f32> {
+fn tempo(bytes: &[u8], bpm: usize, pitch_at: usize) -> Option<f32> {
     let bpm = u16::from_be_bytes(bytes.get(bpm..bpm + 2)?.try_into().ok()?);
-    let pitch = long(bytes, pitch)? as f32 / NORMAL_PITCH;
-    let tempo = f32::from(bpm) / 100.0 * pitch;
+    let tempo = f32::from(bpm) / 100.0 * pitch(bytes, pitch_at)?;
     (bpm != u16::MAX && tempo > 0.0).then_some(tempo)
 }
 
@@ -188,7 +211,13 @@ pub mod tests {
                 master: true,
                 on_air: true,
                 bpm: Some(140.0),
-                track: Some(1967),
+                pitch: 1.0,
+                track: Some(TrackId {
+                    player: 1,
+                    slot: 3,
+                    kind: 1,
+                    id: 1967,
+                }),
             },
         };
         assert_eq!(parse(Port::Status, &bytes(PLAYING)), Some(playing));
@@ -199,6 +228,7 @@ pub mod tests {
                 master: false,
                 on_air: false,
                 bpm: None,
+                pitch: 1_082_130.0 / NORMAL_PITCH,
                 track: None,
             },
         };
