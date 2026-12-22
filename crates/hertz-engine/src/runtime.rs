@@ -1,7 +1,8 @@
 use crate::clock::LiveBeat;
 use crate::playback::LiveScene;
 use crate::show::{Command, LiveFixture, Show, Snapshot};
-use hertz_model::{DmxOutput, OutputHealth, Project, Universe, UNIVERSE_SIZE};
+use crate::timeline::LiveTimeline;
+use hertz_model::{DmxOutput, OutputHealth, Project, SoundOutput, Universe, UNIVERSE_SIZE};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,6 +36,7 @@ pub struct LiveFrame {
     pub outputs: Vec<OutputStatus>,
     pub scenes: Vec<LiveScene>,
     pub beats: Vec<LiveBeat>,
+    pub timelines: Vec<LiveTimeline>,
 }
 
 pub enum Event {
@@ -49,6 +51,7 @@ enum Message {
     Project(Sender<Project>),
     Snapshot(Sender<Snapshot>),
     SetOutputs(Vec<Box<dyn DmxOutput>>),
+    SetSound(Box<dyn SoundOutput>),
 }
 
 /// Handle to the running engine. The engine stops when every handle is dropped.
@@ -109,6 +112,11 @@ impl Engine {
         self.tell(Message::SetOutputs(outputs))
     }
 
+    /// Plays the sound of timelines here. Without it, timelines run silently.
+    pub fn set_sound(&self, sound: Box<dyn SoundOutput>) -> Result<(), String> {
+        self.tell(Message::SetSound(sound))
+    }
+
     fn tell(&self, message: Message) -> Result<(), String> {
         self.messages
             .send(message)
@@ -128,6 +136,7 @@ fn run(inbox: Receiver<Message>, events: Sender<Event>, preview_waiting: Arc<Ato
     ask_for_exact_timing();
     let mut show = Show::default();
     let mut outputs: Vec<Box<dyn DmxOutput>> = Vec::new();
+    let mut sound: Option<Box<dyn SoundOutput>> = None;
     let start = Instant::now();
     let mut next_frame = start;
     let mut frame = 0u32;
@@ -137,8 +146,11 @@ fn run(inbox: Receiver<Message>, events: Sender<Event>, preview_waiting: Arc<Ato
             match inbox.recv_timeout(wait) {
                 Ok(message) => {
                     show.advance(start.elapsed());
-                    if handle(message, &mut show, &mut outputs) {
+                    if handle(message, &mut show, &mut outputs, &mut sound) {
                         let _ = events.send(Event::Changed(Box::new(show.snapshot())));
+                    }
+                    if let Some(sound) = &mut sound {
+                        show.follow_sound(&mut **sound);
                     }
                     continue;
                 }
@@ -148,6 +160,9 @@ fn run(inbox: Receiver<Message>, events: Sender<Event>, preview_waiting: Arc<Ato
         }
 
         show.advance(start.elapsed());
+        if let Some(sound) = &mut sound {
+            show.follow_sound(&mut **sound);
+        }
         let rendered = show.render();
         for output in &mut outputs {
             let empty = [0; UNIVERSE_SIZE as usize];
@@ -170,6 +185,7 @@ fn run(inbox: Receiver<Message>, events: Sender<Event>, preview_waiting: Arc<Ato
                 outputs: statuses.collect(),
                 scenes: rendered.scenes.clone(),
                 beats: rendered.beats.clone(),
+                timelines: rendered.timelines.clone(),
             }));
         }
         frame = frame.wrapping_add(1);
@@ -202,7 +218,12 @@ fn ask_for_exact_timing() {
 fn ask_for_exact_timing() {}
 
 /// Returns true when the interface needs a new snapshot.
-fn handle(message: Message, show: &mut Show, outputs: &mut Vec<Box<dyn DmxOutput>>) -> bool {
+fn handle(
+    message: Message,
+    show: &mut Show,
+    outputs: &mut Vec<Box<dyn DmxOutput>>,
+    sound: &mut Option<Box<dyn SoundOutput>>,
+) -> bool {
     match message {
         Message::Apply(command, reply) => {
             let result = show.apply(command);
@@ -228,6 +249,10 @@ fn handle(message: Message, show: &mut Show, outputs: &mut Vec<Box<dyn DmxOutput
         }
         Message::SetOutputs(new) => {
             *outputs = new;
+            false
+        }
+        Message::SetSound(new) => {
+            *sound = Some(new);
             false
         }
     }

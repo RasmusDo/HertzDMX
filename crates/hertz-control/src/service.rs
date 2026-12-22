@@ -1,8 +1,8 @@
 use crate::learn::{LearnStep, Learner};
-use crate::mapper::{Input, Mapper, Stage};
+use crate::mapper::{Input, Live, Mapper, Stage};
 use crate::midi::Message as Midi;
 use crate::ports::{find_port, MidiSink, MidiSystem, Port};
-use hertz_engine::{Command, Engine, LiveBeat, LiveFrame, LiveScene, Snapshot};
+use hertz_engine::{Command, Engine, LiveFrame, Snapshot};
 use hertz_model::{Attribute, Control, FixtureId, LayerId, MasterId, SceneId};
 use serde::{Deserialize, Serialize};
 use std::any::Any;
@@ -54,7 +54,7 @@ enum Message {
     Key { code: String, pressed: bool },
     ReleaseKeys,
     ShowChanged(Arc<Snapshot>),
-    Live(Vec<LiveScene>, Vec<LiveBeat>),
+    Live(Live),
     Reset,
     SetSettings(ControlSettings),
     SetLayer { layer: LayerId, on: bool },
@@ -102,7 +102,11 @@ impl Controls {
 
     /// Call this for every frame the engine reports. Buttons and lights need the running scenes.
     pub fn live(&self, frame: &LiveFrame) {
-        self.tell(Message::Live(frame.scenes.clone(), frame.beats.clone()));
+        self.tell(Message::Live(Live {
+            scenes: frame.scenes.clone(),
+            timelines: frame.timelines.clone(),
+            beats: frame.beats.clone(),
+        }));
     }
 
     /// Call this after another project is opened. Switches all layers off.
@@ -190,8 +194,7 @@ impl<M: MidiSystem, F: Fn(&ControlStatus)> Worker<M, F> {
             messages,
             stage: Stage {
                 show: show.unwrap_or_else(|_| Arc::new(hertz_engine::Show::default().snapshot())),
-                scenes: Vec::new(),
-                beats: Vec::new(),
+                live: Live::default(),
             },
             mapper: Mapper::new(now),
             learner: None,
@@ -275,10 +278,7 @@ impl<M: MidiSystem, F: Fn(&ControlStatus)> Worker<M, F> {
                 self.mapper.show_changed(&show);
                 self.stage.show = show;
             }
-            Message::Live(scenes, beats) => {
-                self.stage.scenes = scenes;
-                self.stage.beats = beats;
-            }
+            Message::Live(live) => self.stage.live = live,
             Message::Reset => {
                 for layer in self.mapper.layers().to_vec() {
                     self.mapper.set_layer(layer, false);

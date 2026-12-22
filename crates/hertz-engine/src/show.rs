@@ -3,11 +3,12 @@ use crate::effects::Masters;
 use crate::layers::{blend, cover, mark, render_look, EffectKey, Frame, Layer, Source, Sources};
 use crate::patch::Place;
 use crate::playback::{LiveScene, Player};
+use crate::timeline::{LiveTimeline, Timelines};
 use hertz_model::{
-    Attribute, ControlMap, Effect, EffectId, FixtureId, FixtureProfile, Group, GroupId, Look,
-    Master, MasterId, MasterKind, Mode, Orientation, Preset, PresetId, PresetKind, PresetUse,
-    Project, SceneId, SceneSettings, StepId, StepTiming, Time, Universe, Values, MAIN_MASTER,
-    UNIVERSE_SIZE,
+    Attribute, Clip, ClipId, ControlMap, Effect, EffectId, FixtureId, FixtureProfile, Group,
+    GroupId, Lane, LaneId, Look, Master, MasterId, MasterKind, MediaFile, Mode, Orientation,
+    Preset, PresetId, PresetKind, PresetUse, Project, SceneId, SceneSettings, SoundOutput, StepId,
+    StepTiming, Time, TimelineId, TimelineSettings, Universe, Values, MAIN_MASTER, UNIVERSE_SIZE,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -188,6 +189,56 @@ pub enum Command {
         step: StepId,
     },
 
+    // Timelines. Saving a lane or clip with the number 0 creates it.
+    CreateTimeline {
+        name: String,
+    },
+    DuplicateTimeline {
+        timeline: TimelineId,
+        name: String,
+    },
+    SetTimelineSettings {
+        timeline: TimelineId,
+        settings: TimelineSettings,
+    },
+    DeleteTimeline {
+        timeline: TimelineId,
+    },
+    SaveLane {
+        timeline: TimelineId,
+        lane: Lane,
+        /// Where a new lane goes. The top is 0, and the bottom when empty.
+        #[serde(default)]
+        to: Option<usize>,
+    },
+    MoveLane {
+        timeline: TimelineId,
+        lane: LaneId,
+        to: usize,
+    },
+    DeleteLane {
+        timeline: TimelineId,
+        lane: LaneId,
+    },
+    SaveClips {
+        timeline: TimelineId,
+        clips: Vec<Clip>,
+        /// Describes sound files that are new to the project.
+        #[serde(default)]
+        media: Vec<MediaFile>,
+        #[serde(default)]
+        gesture: Option<u64>,
+    },
+    SplitClips {
+        timeline: TimelineId,
+        clips: BTreeSet<ClipId>,
+        at_ms: f64,
+    },
+    DeleteClips {
+        timeline: TimelineId,
+        clips: BTreeSet<ClipId>,
+    },
+
     // The programmer.
     /// Replaces the programmer with a step, to change it there.
     LoadStep {
@@ -244,7 +295,24 @@ pub enum Command {
     Stop {
         scene: SceneId,
     },
-    /// Stops every scene and releases every held value.
+    /// Starts a timeline, or carries on where it was paused. One timeline plays at a time, so
+    /// another one that is running stops.
+    PlayTimeline {
+        timeline: TimelineId,
+        /// Jumps here first.
+        #[serde(default)]
+        from_ms: Option<f64>,
+    },
+    /// Holds the lights as they are and stops the sound.
+    PauseTimeline,
+    /// Jumps to a position. A timeline that was not running shows its lights there, paused.
+    SeekTimeline {
+        timeline: TimelineId,
+        position_ms: f64,
+    },
+    /// Fades the timeline out. A second stop during the fade ends it at once.
+    StopTimeline,
+    /// Stops every scene and timeline and releases every held value.
     StopAll,
     SetSceneLevel {
         scene: SceneId,
@@ -366,6 +434,7 @@ pub struct Rendered {
     pub fixtures: Vec<LiveFixture>,
     pub scenes: Vec<LiveScene>,
     pub beats: Vec<LiveBeat>,
+    pub timelines: Vec<LiveTimeline>,
 }
 
 /// Values that move from what was on stage to what the show says now.
@@ -387,6 +456,7 @@ pub struct Show {
     gesture: Option<u64>,
     clocks: Clocks,
     player: Player,
+    timelines: Timelines,
     /// When each effect in the programmer started.
     origins: BTreeMap<EffectKey, Origin>,
     fades: Vec<LiveFade>,
@@ -422,6 +492,7 @@ impl Show {
             gesture: None,
             clocks,
             player: Player::default(),
+            timelines: Timelines::default(),
             origins: BTreeMap::new(),
             fades: Vec::new(),
             held_values: Vec::new(),
@@ -436,11 +507,20 @@ impl Show {
     pub fn advance(&mut self, now: Duration) {
         let ms = self.clocks.advance(now);
         self.player.advance(&self.state.project, &self.clocks, ms);
+        self.timelines.advance(&self.state.project, ms);
         let beats_per_ms = self.clocks.beats_per_ms(MAIN_MASTER);
         self.fades.retain_mut(|fade| {
             fade.passed.add(ms, beats_per_ms);
             fade.passed.of(fade.length) < 1.0
         });
+    }
+
+    /// Tells the sound player what to play and lets the timeline follow what is heard. Call it
+    /// after every command and before every frame.
+    pub fn follow_sound(&mut self, sound: &mut dyn SoundOutput) {
+        let project = &self.state.project;
+        let heard = sound.follow(self.timelines.playing(project));
+        self.timelines.follow(project, heard);
     }
 
     pub fn project(&self) -> &Project {
@@ -511,8 +591,24 @@ impl Show {
             Command::Stop { scene } => self.player.stop(scene),
             Command::StopAll => {
                 self.player.stop_all();
+                self.timelines.stop();
                 self.held_values.clear();
             }
+            Command::PlayTimeline { timeline, from_ms } => {
+                let start = self.player.next_start();
+                let project = &self.state.project;
+                self.timelines.play(project, timeline, from_ms, start)?;
+            }
+            Command::PauseTimeline => self.timelines.pause(),
+            Command::SeekTimeline {
+                timeline,
+                position_ms,
+            } => {
+                let start = self.player.next_start();
+                let project = &self.state.project;
+                self.timelines.seek(project, timeline, position_ms, start)?;
+            }
+            Command::StopTimeline => self.timelines.stop(),
             Command::HoldValues {
                 key,
                 fixtures,
@@ -557,9 +653,9 @@ impl Show {
                     Command::SetValues { gesture, .. } | Command::SetEach { gesture, .. } => {
                         Some(*gesture)
                     }
-                    Command::SavePreset { gesture, .. } | Command::SaveEffect { gesture, .. } => {
-                        *gesture
-                    }
+                    Command::SavePreset { gesture, .. }
+                    | Command::SaveEffect { gesture, .. }
+                    | Command::SaveClips { gesture, .. } => *gesture,
                     _ => None,
                 };
                 let fade = match &edit {
@@ -615,6 +711,7 @@ impl Show {
         } = &self.state;
         self.clocks.sync_masters(project);
         self.player.sync_scenes(project);
+        self.timelines.sync(project);
         let is_group = |id: &MasterId| {
             let master = project.master(*id);
             master.is_some_and(|m| matches!(m.kind, MasterKind::Group { .. }))
@@ -722,7 +819,7 @@ impl Show {
     }
 
     /// What the show looks like before highlight and masters. Later layers win: defaults, scenes
-    /// in the order they were started, then the programmer.
+    /// and timelines in the order they were started, then the programmer.
     fn compose(&self, with_fades: bool) -> (Frame, Sources) {
         let State {
             project,
@@ -741,8 +838,17 @@ impl Show {
             }
         }
         let clocks = &self.clocks;
+        let mut next = 0;
+        for (started, timeline) in self.timelines.running() {
+            let earlier = next..started;
+            self.player
+                .render(&mut frame, &mut sources, project, clocks, earlier);
+            timeline.render(&mut frame, &mut sources, project);
+            next = started;
+        }
+        let later = next..u64::MAX;
         self.player
-            .render(&mut frame, &mut sources, project, clocks);
+            .render(&mut frame, &mut sources, project, clocks, later);
         if !self.blind {
             let start = Origin::default();
             let origin = |key: EffectKey| self.origins.get(&key).unwrap_or(&start);
@@ -783,6 +889,7 @@ impl Show {
         let mut rendered = Rendered {
             scenes: self.player.live(&self.state.project, &self.clocks),
             beats: self.clocks.live(),
+            timelines: self.timelines.live(),
             ..Rendered::default()
         };
         for fixture in &self.state.project.fixtures {
@@ -954,6 +1061,30 @@ impl State {
             } => self.step_mut(scene, step)?.timing = timing,
             Command::MoveStep { scene, step, to } => self.move_step(scene, step, to)?,
             Command::DeleteStep { scene, step } => self.delete_step(scene, step)?,
+            Command::CreateTimeline { name } => self.create_timeline(name),
+            Command::DuplicateTimeline { timeline, name } => {
+                self.duplicate_timeline(timeline, name)?;
+            }
+            Command::SetTimelineSettings { timeline, settings } => {
+                self.timeline_mut(timeline)?.settings = settings;
+                self.check_timeline(timeline)?;
+            }
+            Command::DeleteTimeline { timeline } => self.delete_timeline(timeline),
+            Command::SaveLane { timeline, lane, to } => self.save_lane(timeline, lane, to)?,
+            Command::MoveLane { timeline, lane, to } => self.move_lane(timeline, lane, to)?,
+            Command::DeleteLane { timeline, lane } => self.delete_lane(timeline, lane)?,
+            Command::SaveClips {
+                timeline,
+                clips,
+                media,
+                ..
+            } => self.save_clips(timeline, clips, media)?,
+            Command::SplitClips {
+                timeline,
+                clips,
+                at_ms,
+            } => self.split_clips(timeline, &clips, at_ms)?,
+            Command::DeleteClips { timeline, clips } => self.delete_clips(timeline, &clips)?,
             Command::LoadStep { scene, step } => self.load_step(scene, step)?,
             Command::UsePreset { preset, fixtures } => self.use_preset(preset, fixtures)?,
             Command::ReleasePreset { preset } => {
@@ -985,7 +1116,11 @@ impl State {
             | Command::SetTempo { .. }
             | Command::ScaleTempo { .. }
             | Command::TapTempo { .. }
-            | Command::SyncBeat { .. } => unreachable!("handled in Show::apply"),
+            | Command::SyncBeat { .. }
+            | Command::PlayTimeline { .. }
+            | Command::PauseTimeline
+            | Command::SeekTimeline { .. }
+            | Command::StopTimeline => unreachable!("handled in Show::apply"),
         }
         Ok(())
     }

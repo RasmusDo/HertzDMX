@@ -36,7 +36,7 @@ test("keys with another job never reach the mappings", () => {
 });
 
 test("every action survives the trip through the action list", () => {
-  for (const value of ["blackout", "layer 2", "scene 3", "sceneLevel 3", "tapTempo 0"]) {
+  for (const value of ["blackout", "layer 2", "scene 3", "sceneLevel 3", "timeline 1", "pauseTimeline", "tapTempo 0"]) {
     expect(actionValue(actionFrom(value, [], "dimmer"))).toBe(value);
   }
   expect(actionFrom("scene 3", [], "dimmer")).toEqual({ type: "scene", scene: 3 });

@@ -4,6 +4,7 @@ mod control;
 mod fixtures;
 mod outputs;
 mod projects;
+mod sound;
 
 use hertz_control::Controls;
 use hertz_engine::{Command, Engine, Event, Planned, Snapshot};
@@ -123,6 +124,7 @@ fn main() {
             fixtures::start(app.handle())?;
             app.manage(control::start(app.handle(), engine.clone()));
             projects::start(app.handle(), engine.clone())?;
+            sound::start(app.handle(), &engine)?;
             app.manage(engine);
             Ok(())
         })
@@ -158,7 +160,13 @@ fn main() {
             control::learn_control,
             control::set_control_layer,
             control::control_settings,
-            control::set_control_settings
+            control::set_control_settings,
+            sound::import_sound,
+            sound::waveform,
+            sound::sound_status,
+            sound::sound_devices,
+            sound::sound_settings,
+            sound::set_sound_settings
         ])
         .build(tauri::generate_context!())
         .expect("Hertz could not start")

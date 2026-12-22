@@ -201,6 +201,85 @@ export interface Scene extends SceneSettings {
   steps: (StepTiming & { id: number; look: Look })[];
 }
 
+export interface TimelineSettings {
+  name: string;
+  /** Everything timed in beats follows this tempo while the timeline plays. */
+  bpm: number;
+  /** Where the beat grid starts. */
+  firstBeatMs: number;
+  loop: boolean;
+  fadeOut: Time;
+}
+
+export interface Timeline extends TimelineSettings {
+  id: number;
+  /** The first lane is on top. */
+  lanes: Lane[];
+  clips: Clip[];
+}
+
+export interface Lane {
+  /** 0 creates a new lane. */
+  id: number;
+  name: string;
+  muted: boolean;
+}
+
+export interface Clip {
+  /** 0 creates a new clip. */
+  id: number;
+  lane: number;
+  startMs: number;
+  lengthMs: number;
+  /** How far into the scene or sound the clip begins. */
+  offsetMs: number;
+  content: ClipContent;
+}
+
+export type ClipContent =
+  /** `timing` changes single steps for this clip only, where null keeps the timing of the scene. `speed` goes from 0 to 10. */
+  | { type: "scene"; scene: number; timing: { step: number; fade: Time | null; wait: Wait | null }[]; opacity: Automation; speed: Automation }
+  | { type: "audio"; media: string; volume: Automation };
+
+/** Sorted by time, which counts from the start of the scene or sound. No points at all means 1. */
+export type Automation = { atMs: number; value: number; line: Line }[];
+
+/** A sound file in the project. Its ID is made from its contents. */
+export interface MediaFile {
+  id: string;
+  name: string;
+  size: number;
+}
+
+/** What `import_sound` returns. Pass `media` along with the first clip that uses it. */
+export interface AddedSound {
+  media: MediaFile;
+  durationMs: number;
+}
+
+/** How many slices per second `waveform` can return. Each slice is two signed bytes, the lowest and the highest point. */
+export type WaveformDetail = 200 | 40 | 5;
+
+export interface SoundSettings {
+  /** null for the sound card the system chooses. */
+  device: string | null;
+  volume: number;
+  /** Makes the lights later. Below zero makes them earlier. */
+  lightDelayMs: number;
+}
+
+export interface SoundDevice {
+  id: string;
+  name: string;
+}
+
+/** Sent as "sound-changed". */
+export interface SoundStatus {
+  /** The sound card in use, or null while no sound is needed. */
+  device: string | null;
+  error: string | null;
+}
+
 export interface Group {
   /** 0 creates a new group. */
   id: number;
@@ -228,6 +307,14 @@ export interface LiveScene {
   remainingMs: number | null;
 }
 
+export interface LiveTimeline {
+  timeline: number;
+  positionMs: number;
+  paused: boolean;
+  /** It was stopped and its lights are disappearing. */
+  fadingOut: boolean;
+}
+
 /** What the engine sends after a change. The project is null when it is still the same. */
 export type ShowUpdate = Omit<Snapshot, "project"> & { project: Snapshot["project"] | null };
 
@@ -239,6 +326,8 @@ export interface Snapshot {
     groups: Group[];
     presets: Preset[];
     scenes: Scene[];
+    timelines: Timeline[];
+    media: MediaFile[];
     masters: Master[];
     presetFade: Time;
     controls: ControlMap;
@@ -272,10 +361,11 @@ export type Control =
   | { type: "midi"; device: string; address: MidiAddress; kind: { type: "button" | "fader" | "encoder"; steps?: string } };
 
 export type Action =
-  | { type: "blackout" | "grandMaster" | "clearProgrammer" | "undo" | "redo" | "blind" | "stopAll" }
+  | { type: "blackout" | "grandMaster" | "clearProgrammer" | "undo" | "redo" | "blind" | "stopAll" | "pauseTimeline" }
   | { type: "level"; fixtures: number[]; groups: number[]; attribute: Attribute }
   | { type: "preset"; preset: number; fixtures: number[]; groups: number[] }
   | { type: "scene" | "nextStep" | "pauseScene" | "sceneLevel"; scene: number }
+  | { type: "timeline"; timeline: number }
   | { type: "groupMaster" | "speed" | "tapTempo" | "syncBeat" | "doubleTempo" | "halfTempo"; master: number }
   | { type: "layer"; layer: number };
 
@@ -324,6 +414,7 @@ export interface LiveFrame {
   /** Only outputs that are on, in the order of the settings. */
   outputs: OutputStatus[];
   scenes: LiveScene[];
+  timelines: LiveTimeline[];
   /** `beat` counts up, and its fraction is how far into the beat it is. */
   beats: { master: number; bpm: number; beat: number }[];
 }
@@ -433,11 +524,26 @@ export type Command =
   | { type: "saveEffect"; effect: Effect; gesture?: number }
   | { type: "deleteEffect"; effect: number }
   | { type: "releaseProgrammer"; fixtures?: number[]; fade?: Time }
+  // Timelines. Numbers inside a timeline belong to that timeline only.
+  | { type: "createTimeline"; name: string }
+  | { type: "duplicateTimeline"; timeline: number; name: string }
+  | { type: "setTimelineSettings"; timeline: number; settings: TimelineSettings }
+  | { type: "deleteTimeline"; timeline: number }
+  | { type: "saveLane"; timeline: number; lane: Lane; to?: number }
+  | { type: "moveLane"; timeline: number; lane: number; to: number }
+  | { type: "deleteLane"; timeline: number; lane: number }
+  | { type: "saveClips"; timeline: number; clips: Clip[]; media?: MediaFile[]; gesture?: number }
+  | { type: "splitClips"; timeline: number; clips: number[]; atMs: number }
+  | { type: "deleteClips"; timeline: number; clips: number[] }
   // Live control, which undo leaves alone.
   | { type: "go"; scene: number; step?: number }
   | { type: "next" | "pause" | "stop"; scene: number }
   | { type: "setNextStep"; scene: number; step: number }
   | { type: "stopAll" }
+  // Starts the timeline, or carries on where it was paused.
+  | { type: "playTimeline"; timeline: number; fromMs?: number }
+  | { type: "seekTimeline"; timeline: number; positionMs: number }
+  | { type: "pauseTimeline" | "stopTimeline" }
   | { type: "setSceneLevel"; scene: number; value: number }
   | { type: "restartEffect"; effect: number }
   // For flash buttons: on top of the programmer until released by the same key.

@@ -5,6 +5,7 @@ use crate::effects::Masters;
 use crate::layers::{cover, crossfade, mark, render_look, Frame, Source, Sources};
 use hertz_model::{Project, Scene, SceneId, Step, StepId, Time, Wait, MAIN_MASTER};
 use serde::Serialize;
+use std::ops::Range;
 
 /// Interrupted fades that stay in the mix. More than this only happens when someone hammers Next.
 const MAX_VOICES: usize = 6;
@@ -56,15 +57,24 @@ struct Playback {
     paused: bool,
     queued: Option<StepId>,
     level: f32,
+    started: u64,
 }
 
 /// The running scenes, the most recently started last and therefore on top.
 #[derive(Debug, Default)]
 pub struct Player {
     running: Vec<Playback>,
+    /// Counts scenes and timelines as they start.
+    starts: u64,
 }
 
 impl Player {
+    /// A number above every earlier start. The higher number goes on top.
+    pub fn next_start(&mut self) -> u64 {
+        self.starts += 1;
+        self.starts
+    }
+
     /// Starts or restarts a scene, or resumes a paused one when no step is given.
     pub fn go(
         &mut self,
@@ -96,9 +106,11 @@ impl Player {
                 paused: false,
                 queued: None,
                 level: 1.0,
+                started: 0,
             },
         };
         playback.queued = None;
+        playback.started = self.next_start();
         playback.enter(scene, step.id, on_the_beat(scene, clocks), true, clocks);
         self.running.push(playback);
         Ok(())
@@ -169,15 +181,17 @@ impl Player {
         });
     }
 
-    /// Plays every running scene on top of `frame`.
+    /// Plays the running scenes that started within `starts` on top of `frame`.
     pub fn render(
         &self,
         frame: &mut Frame,
         sources: &mut Sources,
         project: &Project,
         clocks: &Clocks,
+        starts: Range<u64>,
     ) {
-        for playback in &self.running {
+        let running = self.running.iter();
+        for playback in running.filter(|p| starts.contains(&p.started)) {
             let Some(scene) = project.scene(playback.scene) else {
                 continue;
             };

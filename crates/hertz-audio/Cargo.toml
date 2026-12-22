@@ -1,0 +1,19 @@
+[package]
+name = "hertz-audio"
+description = "Plays the sound of timelines and draws waveforms"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+
+[dependencies]
+hertz-model.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+cpal = "0.18"
+rtrb = "0.3"
+symphonia = { version = "0.6", default-features = false, features = [
+    "aac", "adpcm", "aiff", "alac", "all-meta", "flac", "isomp4", "mp3", "ogg", "opt-simd", "pcm", "vorbis", "wav",
+] }
+
+[dev-dependencies]
+tempfile = "3"
