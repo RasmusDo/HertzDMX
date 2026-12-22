@@ -1035,6 +1035,34 @@ mod tests {
     }
 
     #[test]
+    fn a_colour_preset_holds_the_whole_colour() {
+        let mut show = Show::default();
+        patch(&mut show, "generic/dimmer-rgb", 1, Some(1)).unwrap();
+        // Red was left at its default, which is full behind a dimmer.
+        set(&mut show, 1, &[(Green, 0.0), (Blue, 0.0)], 1);
+        let kind = PresetKind::Values {
+            values: Values::new(),
+            own: BTreeMap::new(),
+        };
+        let preset = Preset {
+            id: 0,
+            name: "Red".into(),
+            page: 0,
+            slot: 0,
+            fade: None,
+            kind,
+        };
+        show.apply(Command::RecordPreset {
+            preset,
+            fixtures: vec![1],
+            attributes: [Red, Green, Blue].into(),
+        })
+        .unwrap();
+        let saved = show.project().preset(1).unwrap().values_for(1);
+        assert_eq!(saved, [(Red, 1.0), (Green, 0.0), (Blue, 0.0)].into());
+    }
+
+    #[test]
     fn free_address_skips_used_channels() {
         let mut show = Show::default();
         patch(&mut show, "generic/rgb", 1, Some(3)).unwrap();

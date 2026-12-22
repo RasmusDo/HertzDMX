@@ -1,5 +1,7 @@
 import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { arrange, ARRANGEMENTS, pick, PICKS } from "./arrange";
 import { Groups } from "./Groups";
+import { Menu } from "./Menu";
 import { select, send, useApp } from "./store";
 import type { Fixture } from "./types";
 
@@ -19,6 +21,26 @@ function shorten(context: CanvasRenderingContext2D, name: string, width: number)
     if (context.measureText(text).width <= width) return text;
   }
   return name.slice(-2).trimStart();
+}
+
+/** Menus that change the selection or line up the selected lights. */
+function Helpers() {
+  const none = useApp((s) => !s.selection.length);
+  const state = () => {
+    const { show, selection } = useApp.getState();
+    const fixtures = show?.project.fixtures ?? [];
+    return { selection, all: fixtures.map((f) => f.id), picked: selection.flatMap((id) => fixtures.filter((f) => f.id === id)) };
+  };
+  return (
+    <>
+      <Menu up label="Select" disabled={none} items={PICKS.map(([how, label]) => ({
+        label, run: () => { const { selection, all } = state(); select(pick(selection, all, how)); },
+      }))} />
+      <Menu up label="Arrange" disabled={none} items={ARRANGEMENTS.map(([how, label]) => ({
+        label, run: () => send({ type: "placeFixtures", positions: arrange(state().picked, how) }),
+      }))} />
+    </>
+  );
 }
 
 export function StageView() {
@@ -192,6 +214,7 @@ export function StageView() {
       {empty && <p className="hint">Lights you add appear here.</p>}
       <div className="stage-tools">
         <button onClick={() => select(useApp.getState().show?.project.fixtures.map((f) => f.id) ?? [])}>All</button>
+        <Helpers />
         <Groups />
         <button onClick={() => { view.current = { ...START }; }}>Reset view</button>
       </div>

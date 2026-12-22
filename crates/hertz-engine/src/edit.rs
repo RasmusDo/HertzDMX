@@ -151,6 +151,9 @@ impl State {
                 for (id, values) in &self.programmer.values {
                     fixed.entry(*id).or_default().extend(values);
                 }
+                for (id, values) in &mut fixed {
+                    self.complete_colour(*id, values);
+                }
                 fixed.retain(|id, values| {
                     values.retain(|a, _| attributes.is_empty() || attributes.contains(a));
                     wanted(id) && !values.is_empty()
@@ -183,6 +186,23 @@ impl State {
             }
         }
         self.save_preset(preset)
+    }
+
+    /// A colour is only the same everywhere when all its parts are set, so the parts that were left
+    /// alone are added.
+    fn complete_colour(&self, id: FixtureId, values: &mut Values) {
+        let is_colour = |a: &Attribute| a.is_colour() || a.is_filter();
+        if !values.keys().any(is_colour) {
+            return;
+        }
+        let fixture = self.project.fixture(id);
+        if let Some(mode) = fixture.and_then(|f| self.project.mode_of(f)) {
+            for (attribute, value) in mode.defaults() {
+                if is_colour(&attribute) {
+                    values.entry(attribute).or_insert(value);
+                }
+            }
+        }
     }
 
     /// The fixed values a preset gives one fixture.

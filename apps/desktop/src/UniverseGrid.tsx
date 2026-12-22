@@ -1,5 +1,5 @@
-import { type CSSProperties, useMemo, useState } from "react";
-import { select, useApp } from "./store";
+import { type CSSProperties, useEffect, useMemo, useState } from "react";
+import { select, send, useApp } from "./store";
 
 const ADDRESSES = Array.from({ length: 512 }, (_, i) => i);
 
@@ -20,6 +20,27 @@ export function UniverseGrid() {
     return cells;
   }, [show?.project, universe]);
 
+  /** A light being dragged, from the cell it was picked up by to the cell under the pointer. */
+  const [drag, setDrag] = useState<{ id: number; from: number; to: number } | null>(null);
+  const dragged = show?.project.fixtures.find((f) => f.id === drag?.id);
+  const length = show?.project.profiles.find((p) => p.id === dragged?.profileId)?.modes[dragged?.mode ?? 0]?.channels.length ?? 0;
+  const target = drag && dragged && drag.from !== drag.to
+    ? Math.min(513 - length, Math.max(1, dragged.address + drag.to - drag.from)) : null;
+  useEffect(() => {
+    if (!drag) return;
+    const drop = () => {
+      if (target !== null) send({ type: "readdress", fixture: drag.id, universe, address: target });
+      setDrag(null);
+    };
+    const cancel = () => setDrag(null);
+    window.addEventListener("pointerup", drop);
+    window.addEventListener("pointercancel", cancel);
+    return () => {
+      window.removeEventListener("pointerup", drop);
+      window.removeEventListener("pointercancel", cancel);
+    };
+  }, [drag, target, universe]);
+
   return (
     <div className="universe">
       <header>
@@ -27,6 +48,7 @@ export function UniverseGrid() {
           Universe
           <input type="number" min={1} max={256} value={universe || ""} onChange={(e) => setUniverse(e.target.valueAsNumber || 0)} />
         </label>
+        {target !== null && <span className="hint">Drop to move {dragged?.name} to {target}</span>}
       </header>
       <div className="cells">
         {ADDRESSES.map((i) => {
@@ -37,7 +59,13 @@ export function UniverseGrid() {
           return (
             <div key={i} className={`${state} ${start ? "start" : ""}`} style={{ "--level": `${value / 2.55}%` } as CSSProperties}
               title={ids.map((id) => show?.project.fixtures.find((f) => f.id === id)?.name).join(", ") || undefined}
-              onClick={() => select(ids)}>
+              data-target={target !== null && i + 1 >= target && i + 1 < target + length ? "" : undefined}
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                select(ids);
+                if (ids[0] !== undefined) setDrag({ id: ids[0], from: i, to: i });
+              }}
+              onPointerEnter={() => setDrag((d) => d && { ...d, to: i })}>
               <small>{i + 1}</small>{ids.length ? value : ""}
             </div>
           );

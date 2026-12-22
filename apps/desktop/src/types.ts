@@ -96,7 +96,10 @@ export interface Fixture {
   address: number;
   x: number;
   y: number;
+  orientation: Orientation;
 }
+
+export interface Orientation { invertPan: boolean; invertTilt: boolean; swap: boolean }
 
 export type Time = { unit: "ms" | "beats"; value: number };
 export type Wait = Time | { unit: "user" };
@@ -239,6 +242,7 @@ export interface Snapshot {
   grandMaster: number;
   blackout: boolean;
   highlight: number[];
+  lowlight: boolean;
   canUndo: boolean;
   canRedo: boolean;
   unsaved: boolean;
@@ -312,8 +316,24 @@ export interface ArtNetConfig {
   portAddress: number;
 }
 
+/** Where a row of lights goes. */
+export interface Place {
+  universe: number;
+  /** null uses the first free addresses. */
+  address: number | null;
+  /** Unused channels between two lights. */
+  gap: number;
+  /** Goes on in the next universe when this one is full. */
+  overflow: boolean;
+}
+
 export type Command =
-  | { type: "patch"; profile: FixtureProfile; mode: number; name: string; count: number; universe: number; address: number | null }
+  | ({ type: "patch"; profile: FixtureProfile; mode: number; name: string; count: number } & Place)
+  | ({ type: "readdressAll"; fixtures: number[] } & Place)
+  | { type: "rename"; fixtures: number[]; name: string }
+  | { type: "setMode"; fixtures: number[]; mode: number }
+  | { type: "setOrientation"; fixtures: number[]; orientation: Orientation }
+  | { type: "placeFixtures"; positions: [id: number, x: number, y: number][] }
   | { type: "unpatch"; fixtures: number[] }
   | { type: "readdress"; fixture: number; universe: number; address: number }
   | { type: "moveFixtures"; fixtures: number[]; dx: number; dy: number }
@@ -322,6 +342,7 @@ export type Command =
   | { type: "setGrandMaster"; value: number }
   | { type: "setBlackout"; on: boolean }
   | { type: "setHighlight"; fixtures: number[] }
+  | { type: "setLowlight"; on: boolean }
   | { type: "setControls"; controls: ControlMap }
   | { type: "undo" }
   | { type: "redo" }

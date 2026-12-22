@@ -1,4 +1,4 @@
-import { Cable, CirclePlus, Clapperboard, Eraser, Grid3x3, Keyboard, LayoutDashboard, Lightbulb, type LucideIcon, Moon, OctagonX, Redo2, Save, SlidersVertical, Undo2 } from "lucide-react";
+import { Cable, CirclePlus, Clapperboard, Eraser, EyeOff, Grid3x3, Keyboard, LayoutDashboard, Lightbulb, type LucideIcon, Moon, OctagonX, Redo2, Save, SlidersVertical, Undo2, Waves } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AboutDialog } from "./AboutDialog";
 import { forwardKeys, stopLearning } from "./keys";
@@ -8,6 +8,7 @@ import { isProgrammerEmpty, newProject, openProject, saveProject, select, send, 
 import { applyLayout, LAYOUTS, PANELS, type PanelId, showPanel, Workspace } from "./workspace";
 
 const selectAll = () => select(useApp.getState().show?.project.fixtures.map((f) => f.id) ?? []);
+const SNEAK_MS = 2000;
 const MOD = navigator.userAgent.includes("Mac") ? "Cmd+" : "Ctrl+";
 
 function useShortcuts() {
@@ -69,6 +70,7 @@ function MenuBar({ onOutputs, onAbout }: { onOutputs: () => void; onAbout: () =>
         { label: "Undo", shortcut: `${MOD}Z`, disabled: !show?.canUndo, run: () => send({ type: "undo" }) },
         { label: "Redo", shortcut: `${MOD}Y`, disabled: !show?.canRedo, run: () => send({ type: "redo" }) },
         { label: "Select all lights", shortcut: `${MOD}A`, run: selectAll },
+        { label: show?.lowlight ? "Highlight without dimming the others" : "Highlight and dim the others", run: () => send({ type: "setLowlight", on: !show?.lowlight }) },
         { label: "Remove selected lights", shortcut: "Delete", disabled: !selection.length, run: () => send({ type: "unpatch", fixtures: selection }) },
       ]} />
       <Menu label="Layout" items={LAYOUTS.map((name) => ({ label: name, run: () => applyLayout(name) }))} />
@@ -90,7 +92,12 @@ function Toolbar({ onOutputs }: { onOutputs: () => void }) {
       <Tool icon={Undo2} label="Undo" disabled={!show.canUndo} onClick={() => send({ type: "undo" })} />
       <Tool icon={Redo2} label="Redo" disabled={!show.canRedo} onClick={() => send({ type: "redo" })} />
       <hr />
-      <Tool icon={Eraser} label="Clear programmer" disabled={isProgrammerEmpty(show)} onClick={() => send({ type: "clearProgrammer" })} />
+      <Tool icon={Eraser} label="Clear" title="Clears the programmer at once" disabled={isProgrammerEmpty(show)} onClick={() => send({ type: "clearProgrammer" })} />
+      <Tool icon={Waves} label="Fade out" disabled={isProgrammerEmpty(show)}
+        title={`Clears the ${selection.length ? "selected lights" : "programmer"} over ${SNEAK_MS / 1000} seconds`}
+        onClick={() => send({ type: "releaseProgrammer", fixtures: selection, fade: { unit: "ms", value: SNEAK_MS } })} />
+      <Tool icon={EyeOff} label="Blind" pressed={show.blind} title="Lets you build a look without showing it on the lights"
+        onClick={() => send({ type: "setBlind", on: !show.blind })} />
       <Tool icon={Lightbulb} label="Highlight" pressed={highlighting} disabled={!highlighting && !selection.length}
         title="Shows the selected lights at full white, without changing the show"
         onClick={() => send({ type: "setHighlight", fixtures: highlighting ? [] : selection })} />

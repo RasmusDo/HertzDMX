@@ -4,7 +4,9 @@ import { AddFixtures } from "./AddFixtures";
 import { ControlMapping } from "./ControlMapping";
 import { Effects } from "./Effects";
 import { Functions } from "./Functions";
+import { Masters } from "./Masters";
 import { PatchList } from "./PatchList";
+import { Presets } from "./Presets";
 import { Properties } from "./Properties";
 import { SceneList } from "./SceneList";
 import { SceneSteps } from "./SceneSteps";
@@ -22,6 +24,8 @@ const components = {
   scenes: SceneList,
   scene: SceneSteps,
   effects: Effects,
+  presets: Presets,
+  masters: Masters,
 };
 export type PanelId = keyof typeof components;
 
@@ -36,6 +40,8 @@ export const PANELS: Record<PanelId, string> = {
   scenes: "Scene list",
   scene: "Scene",
   effects: "Effects",
+  presets: "Presets",
+  masters: "Masters",
 };
 
 export type LayoutName = "Patch" | "Scenes" | "Stage" | "Controls";
@@ -69,6 +75,10 @@ export function applyLayout(name: LayoutName) {
     add("functions", { referencePanel: "stage", direction: "right" }, { initialWidth: width * 0.58 });
     add("scenes", { referencePanel: "effects", direction: "right" }, { initialWidth: width * 0.62 });
     add("scene", { referencePanel: "scenes", direction: "right" }, { initialWidth: width * 0.43 });
+    add("presets", { referencePanel: "effects", direction: "within" });
+    add("masters", { referencePanel: "scene", direction: "within" });
+    api.getPanel("effects")?.api.setActive();
+    api.getPanel("scene")?.api.setActive();
   } else if (name === "Controls") {
     add("controls");
     add("stage", { referencePanel: "controls", direction: "below" }, { initialHeight: 290 });
@@ -76,9 +86,11 @@ export function applyLayout(name: LayoutName) {
   } else {
     add("stage");
     add("functions", { referencePanel: "stage", direction: "below" }, { initialHeight: Math.min(290, height / 2) });
-    add("patchlist", { referencePanel: "stage", direction: "right" }, { initialWidth: 400 });
-    add("properties", { referencePanel: "patchlist", direction: "within" });
-    api.getPanel("patchlist")?.api.setActive();
+    add("presets", { referencePanel: "stage", direction: "right" }, { initialWidth: width * 0.42 });
+    add("masters", { referencePanel: "presets", direction: "within" });
+    add("patchlist", { referencePanel: "presets", direction: "within" });
+    add("properties", { referencePanel: "presets", direction: "within" });
+    api.getPanel("presets")?.api.setActive();
   }
 }
 

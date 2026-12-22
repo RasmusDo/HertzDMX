@@ -1,13 +1,19 @@
 import { type FormEvent, useState } from "react";
+import { controlsOf } from "./attributes";
+import { TextField } from "./fields";
 import { send, useApp } from "./store";
-import type { Fixture } from "./types";
+import type { Fixture, Orientation } from "./types";
 
-function Readdress({ fixture }: { fixture: Fixture }) {
-  const [universe, setUniverse] = useState(fixture.universe);
-  const [address, setAddress] = useState(fixture.address);
+function Readdress({ fixtures }: { fixtures: Fixture[] }) {
+  const first = fixtures[0]!;
+  const [universe, setUniverse] = useState(first.universe);
+  const [address, setAddress] = useState(first.address);
+  const [gap, setGap] = useState(0);
+  const [overflow, setOverflow] = useState(false);
+  const several = fixtures.length > 1;
   const apply = (event: FormEvent) => {
     event.preventDefault();
-    send({ type: "readdress", fixture: fixture.id, universe, address });
+    send({ type: "readdressAll", fixtures: fixtures.map((f) => f.id), universe, address, gap, overflow });
   };
   return (
     <form className="add" onSubmit={apply}>
@@ -16,40 +22,83 @@ function Readdress({ fixture }: { fixture: Fixture }) {
         <input type="number" min={1} max={256} required value={universe || ""} onChange={(e) => setUniverse(e.target.valueAsNumber || 0)} />
       </label>
       <label>
-        Address
+        {several ? "First address" : "Address"}
         <input type="number" min={1} max={512} required value={address || ""} onChange={(e) => setAddress(e.target.valueAsNumber || 0)} />
       </label>
-      <button disabled={universe === fixture.universe && address === fixture.address}>Move</button>
+      {several && (
+        <label title="Unused channels between two lights">
+          Gap
+          <input type="number" min={0} max={511} required value={gap} onChange={(e) => setGap(e.target.valueAsNumber || 0)} />
+        </label>
+      )}
+      {several && (
+        <label className="check wide">
+          <input type="checkbox" checked={overflow} onChange={(e) => setOverflow(e.target.checked)} />Continue in next universe
+        </label>
+      )}
+      <button className={several ? "wide" : ""} title={several ? "In the order you picked the lights" : undefined}
+        disabled={!several && universe === first.universe && address === first.address}>{several ? "Readdress" : "Move"}</button>
     </form>
   );
 }
 
+const TURNS: [keyof Orientation, string][] = [["invertPan", "Invert pan"], ["invertTilt", "Invert tilt"], ["swap", "Swap pan and tilt"]];
+
 export function Properties() {
   const show = useApp((s) => s.show);
   const selection = useApp((s) => s.selection);
-  if (!show || !selection.length) return <p className="panel hint">Select a light to see its address and channels.</p>;
-  const only = selection.length === 1 ? show.project.fixtures.find((f) => f.id === selection[0]) : undefined;
-  const profile = show.project.profiles.find((p) => p.id === only?.profileId);
+  // In the order they were picked, which is also the order of numbers and addresses.
+  const fixtures = selection.flatMap((id) => show?.project.fixtures.filter((f) => f.id === id) ?? []);
+  const first = fixtures[0];
+  if (!show || !first) return <p className="panel hint">Select one or more lights to change them.</p>;
+  const only = fixtures.length === 1 ? first : undefined;
+  const same = fixtures.every((f) => f.profileId === first.profileId);
+  const profile = same ? show.project.profiles.find((p) => p.id === first.profileId) : undefined;
+  const mode = profile?.modes[first.mode];
+  const moves = fixtures.some((f) => {
+    const own = show.project.profiles.find((p) => p.id === f.profileId)?.modes[f.mode];
+    return own && controlsOf(own).some((c) => c.attribute === "pan" || c.attribute === "tilt");
+  });
+  const labels = new Map(mode && controlsOf(mode).map((c) => [c.attribute, c.label]));
   return (
     <div className="panel">
-      <strong>{only?.name ?? `${selection.length} fixtures selected`}</strong>
-      {only && profile && (
-        <>
-          <span className="hint">{profile.manufacturer} {profile.name}</span>
-          <Readdress key={`${only.id}/${only.universe}/${only.address}`} fixture={only} />
-          <table>
-            <thead><tr><th>Address</th><th>Function</th></tr></thead>
-            <tbody>
-              {profile.modes[only.mode]?.channels.map((channel, i) => (
-                <tr key={i}><td>{only.address + i}</td><td className="attribute">{channel.attribute}{channel.fine > 0 && " fine"}</td></tr>
-              ))}
-            </tbody>
-          </table>
-        </>
+      <strong>{only?.name ?? `${fixtures.length} lights selected`}</strong>
+      {profile && <span className="hint">{profile.manufacturer} {profile.name}</span>}
+      <label>
+        {only ? "Name" : "Name for all, numbered"}
+        <TextField label="Name" value={only?.name ?? ""} onChange={(name) => send({ type: "rename", fixtures: selection, name })} />
+      </label>
+      {profile && (
+        <label>
+          Mode
+          <select value={fixtures.every((f) => f.mode === first.mode) ? first.mode : ""} onChange={(e) => send({ type: "setMode", fixtures: selection, mode: Number(e.target.value) })}>
+            <option value="" disabled hidden>Different modes</option>
+            {profile.modes.map((m, i) => <option key={i} value={i}>{m.name} ({m.channels.length} ch)</option>)}
+          </select>
+        </label>
       )}
-      <button onClick={() => send({ type: "unpatch", fixtures: selection })}>
-        Remove {only ? "fixture" : `${selection.length} fixtures`}
-      </button>
+      <Readdress key={fixtures.map((f) => `${f.id}/${f.universe}/${f.address}`).join()} fixtures={fixtures} />
+      {moves && (
+        <div className="bar">
+          {TURNS.map(([part, label]) => (
+            <label key={part} className="check">
+              <input type="checkbox" checked={first.orientation[part]}
+                onChange={(e) => send({ type: "setOrientation", fixtures: selection, orientation: { ...first.orientation, [part]: e.target.checked } })} />{label}
+            </label>
+          ))}
+        </div>
+      )}
+      {only && mode && (
+        <table>
+          <thead><tr><th>Address</th><th>Function</th></tr></thead>
+          <tbody>
+            {mode.channels.map((channel, i) => (
+              <tr key={i}><td>{only.address + i}</td><td>{labels.get(channel.attribute) ?? "Unused"}{channel.fine > 0 && " fine"}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <button onClick={() => send({ type: "unpatch", fixtures: selection })}>Remove {only ? "light" : `${fixtures.length} lights`}</button>
     </div>
   );
 }

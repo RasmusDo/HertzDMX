@@ -100,13 +100,15 @@ function PatchForm({ fixture }: { fixture: FixtureSummary | null }) {
   const [count, setCount] = useState(1);
   const [universe, setUniverse] = useState(1);
   const [address, setAddress] = useState("");
+  const [gap, setGap] = useState(0);
+  const [overflow, setOverflow] = useState(false);
 
   const add = async (event: FormEvent) => {
     event.preventDefault();
     if (!fixture) return;
     try {
       const profile = await invoke<FixtureProfile>("library_profile", { id: fixture.id });
-      send({ type: "patch", profile, mode, name, count, universe, address: address ? Number(address) : null });
+      send({ type: "patch", profile, mode, name, count, universe, address: address ? Number(address) : null, gap, overflow });
       setAddress("");
     } catch (error) {
       showError(error);
@@ -137,6 +139,17 @@ function PatchForm({ fixture }: { fixture: FixtureSummary | null }) {
         Address
         <input type="number" min={1} max={512} placeholder="Auto" title="Leave empty to use the next free address" value={address} onChange={(e) => setAddress(e.target.value)} />
       </label>
+      {count > 1 && (
+        <>
+          <label title="Unused channels between two lights">
+            Gap
+            <input type="number" min={0} max={511} required value={gap} onChange={(e) => setGap(e.target.valueAsNumber || 0)} />
+          </label>
+          <label className="check next" title="Goes on in the next universe when this one is full">
+            <input type="checkbox" checked={overflow} onChange={(e) => setOverflow(e.target.checked)} />Continue in next universe
+          </label>
+        </>
+      )}
       <button className="primary wide" disabled={!fixture}>Add to patch</button>
     </form>
   );

@@ -7,7 +7,7 @@ export interface MenuItem {
   run: () => void;
 }
 
-export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
+export function Menu({ label, items, up, disabled }: { label: string; items: MenuItem[]; up?: boolean; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
@@ -25,8 +25,8 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
   }, [open]);
 
   return (
-    <div className="menu" ref={root}>
-      <button aria-expanded={open} onClick={() => setOpen(!open)}>{label}</button>
+    <div className={up ? "menu up" : "menu"} ref={root}>
+      <button disabled={disabled} aria-expanded={open} onClick={() => setOpen(!open)}>{label}</button>
       {open && (
         <div>
           {items.map((item) => (

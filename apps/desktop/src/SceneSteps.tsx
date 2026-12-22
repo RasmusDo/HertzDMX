@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, Pause, Play, Plus, SkipForward, Square, Trash2 } from "lucide-react";
 import { TextField, TimeField } from "./fields";
+import { MasterChoice } from "./Masters";
 import { isProgrammerEmpty, send, useApp } from "./store";
 import type { Scene, SceneSettings, StepTiming } from "./types";
 
@@ -31,6 +32,8 @@ export function SceneSteps() {
         <label className="check"><input type="checkbox" checked={scene.loop} onChange={(e) => change({ loop: e.target.checked })} />Loop</label>
         <span className="hint">Fade out</span>
         <TimeField label="Fade out" value={scene.fadeOut} onChange={(fadeOut) => change({ fadeOut })} />
+        <MasterChoice type="beat" value={scene.beatMaster} onChange={(beatMaster) => change({ beatMaster })} />
+        <MasterChoice type="speed" value={scene.speedMaster} onChange={(speedMaster) => change({ speedMaster })} />
       </div>
       <table>
         <thead><tr><th>#</th><th>Name</th><th>Fade</th><th>Wait</th><th /></tr></thead>

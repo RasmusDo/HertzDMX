@@ -1,6 +1,7 @@
 import { ArrowDownToLine, ArrowUpToLine, Droplet, Lightbulb, List, type LucideIcon, Move, Palette, Settings2, Sun, Zap } from "lucide-react";
 import { type CSSProperties, type PointerEvent, type ReactNode, useRef, useState } from "react";
 import { type Category, choiceAt, type Control, controlsOf, middle } from "./attributes";
+import { programmed } from "./programmer";
 import { newGesture, send, useApp } from "./store";
 import type { Attribute, Snapshot, Values } from "./types";
 
@@ -15,7 +16,7 @@ const TINTS: Partial<Record<Attribute, string>> = {
   addCyan: "#1c93a3", addMagenta: "#b0379b", addYellow: "#a8921a", cyan: "#1c93a3", magenta: "#b0379b", yellow: "#a8921a",
 };
 
-interface Part { control: Control; values: number[] }
+interface Part { control: Control; values: number[]; touched: boolean }
 
 /** What the selected lights can do together, with the current value of each light that can do it. */
 function partsOf(show: Snapshot, selection: number[]): Map<Attribute, Part> {
@@ -23,11 +24,17 @@ function partsOf(show: Snapshot, selection: number[]): Map<Attribute, Part> {
   for (const id of selection) {
     const fixture = show.project.fixtures.find((f) => f.id === id);
     const mode = show.project.profiles.find((p) => p.id === fixture?.profileId)?.modes[fixture?.mode ?? 0];
+    const set = programmed(show, id);
     for (const control of mode ? controlsOf(mode) : []) {
-      const value = show.programmer[id]?.[control.attribute] ?? control.default;
+      const value = set[control.attribute] ?? control.default;
+      const touched = control.attribute in set;
       const part = parts.get(control.attribute);
-      if (part) part.values.push(value);
-      else parts.set(control.attribute, { control, values: [value] });
+      if (part) {
+        part.values.push(value);
+        part.touched ||= touched;
+      } else {
+        parts.set(control.attribute, { control, values: [value], touched });
+      }
     }
   }
   return parts;
@@ -126,7 +133,7 @@ export function Functions() {
   const change = (values: Values, id: number) => send({ type: "setValues", fixtures: selection, values, gesture: id });
   const parts = show ? partsOf(show, selection) : new Map<Attribute, Part>();
   const values = (a: Attribute) => parts.get(a)?.values ?? [];
-  const touched = (...list: Attribute[]) => selection.some((id) => list.some((a) => show?.programmer[id]?.[a] !== undefined));
+  const touched = (...list: Attribute[]) => list.some((a) => parts.get(a)?.touched);
   const shows = (c: Category) => category === "All" || category === c;
   const isPad = values("pan").length > 0 && values("tilt").length > 0;
   const cards = (c: Category) => [...parts.values()].filter(({ control }) => control.category === c && shows(c)

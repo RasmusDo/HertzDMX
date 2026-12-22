@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useRef } from "react";
 import { NumberField, TimeField } from "./fields";
+import { MasterChoice } from "./Masters";
 import { words } from "./mappings";
 import { newGesture, send, useApp } from "./store";
 import type { Attribute, Effect, EffectKind } from "./types";
@@ -67,6 +68,10 @@ function Editor({ effect }: { effect: Effect }) {
           onChange={(e) => save({ phase: { ...effect.phase, spread: e.target.valueAsNumber } }, gesture.current)} />
         <output>{Math.round(effect.phase.spread)}°</output>
       </label>
+      <div className="bar">
+        <MasterChoice type="beat" value={effect.beatMaster} onChange={(beatMaster) => save({ beatMaster })} />
+        <MasterChoice type="speed" value={effect.speedMaster} onChange={(speedMaster) => save({ speedMaster })} />
+      </div>
     </section>
   );
 }
