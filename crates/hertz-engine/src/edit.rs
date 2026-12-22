@@ -13,6 +13,7 @@ const EMPTY_PROGRAMMER: &str = "The programmer is empty. Set some values or star
 impl State {
     /// Removes every trace of these fixtures, because their numbers can be used again.
     pub fn forget_fixtures(&mut self, gone: &BTreeSet<FixtureId>) {
+        self.project.controls.forget_fixtures(gone);
         for group in &mut self.project.groups {
             group.fixtures.retain(|id| !gone.contains(id));
         }
@@ -58,6 +59,7 @@ impl State {
     /// Effects, masters and selection presets keep the fixtures the group had.
     pub fn delete_group(&mut self, id: GroupId) {
         let members = self.project.members(&[], &[id]);
+        self.project.controls.forget_group(id, &members);
         let unlink = |fixtures: &mut Vec<FixtureId>, groups: &mut Vec<GroupId>| {
             if groups.contains(&id) {
                 groups.retain(|g| *g != id);
@@ -109,6 +111,7 @@ impl State {
             }
         });
         self.project.masters.retain(|m| m.id != id);
+        self.project.controls.forget_master(id);
     }
 
     pub fn save_preset(&mut self, mut preset: Preset) -> Result<(), String> {
@@ -237,6 +240,7 @@ impl State {
         let before = self.clone();
         self.each_look(|look| before.unlink(look, id));
         self.project.presets.retain(|p| p.id != id);
+        self.project.controls.forget_preset(id);
     }
 
     /// Links a preset in the programmer. It replaces what it covers: earlier values set by hand
@@ -361,6 +365,7 @@ impl State {
     pub fn delete_scene(&mut self, id: SceneId) {
         self.project.scenes.retain(|s| s.id != id);
         self.forget_scene_clips(id);
+        self.project.controls.forget_scene(id);
     }
 
     pub fn scene_mut(&mut self, id: SceneId) -> Result<&mut Scene, String> {

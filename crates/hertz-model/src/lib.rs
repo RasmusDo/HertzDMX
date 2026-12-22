@@ -1,5 +1,6 @@
 //! Shared types for a Hertz show. This crate knows nothing about files, networks or screens.
 
+mod control;
 mod effect;
 mod look;
 mod media;
@@ -7,10 +8,12 @@ mod profile;
 mod shared;
 mod timeline;
 
+pub use control::*;
 pub use effect::*;
 pub use look::*;
 pub use media::*;
 pub use profile::*;
+
 use serde::{Deserialize, Serialize};
 pub use shared::Shared;
 use std::collections::{BTreeMap, BTreeSet};
@@ -48,6 +51,8 @@ pub struct Project {
     pub profiles: Vec<FixtureProfile>,
     pub fixtures: Vec<Fixture>,
     #[serde(default)]
+    pub controls: ControlMap,
+    #[serde(default)]
     pub groups: Vec<Group>,
     #[serde(default)]
     pub presets: Vec<Shared<Preset>>,
@@ -71,6 +76,7 @@ impl Default for Project {
             version: PROJECT_VERSION,
             profiles: Vec::new(),
             fixtures: Vec::new(),
+            controls: ControlMap::default(),
             groups: Vec::new(),
             presets: Vec::new(),
             scenes: Vec::new(),
@@ -100,6 +106,8 @@ pub enum ModelError {
     BadProfile(String),
     #[error("The timeline \"{0}\" is not valid.")]
     BadTimeline(String),
+    #[error(transparent)]
+    Control(#[from] ControlError),
 }
 
 impl Project {
@@ -138,6 +146,7 @@ impl Project {
                 return Err(ModelError::Address(fixture.name.clone(), fixture.address));
             }
         }
+        self.controls.validate()?;
         unique("groups", self.groups.iter().map(|g| g.id))?;
         unique("presets", self.presets.iter().map(|p| p.id))?;
         unique("scenes", self.scenes.iter().map(|s| s.id))?;

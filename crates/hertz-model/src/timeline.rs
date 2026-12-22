@@ -9,7 +9,7 @@ pub type LaneId = u32;
 pub type ClipId = u32;
 
 /// Clips closer than this touch each other. Dragging in the interface can leave tiny rounding gaps.
-pub const TOUCHING_MS: f64 = 0.5;
+const TOUCHING_MS: f64 = 0.5;
 pub const MAX_CLIP_SPEED: f32 = 10.0;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -249,6 +249,16 @@ impl Clip {
     /// Where the scene or sound is when the timeline is at `ms`.
     pub fn content_ms(&self, ms: f64) -> f64 {
         ms - self.start_ms + self.offset_ms
+    }
+
+    pub fn touches(&self, before: &Clip) -> bool {
+        self.lane == before.lane && (self.start_ms - before.end_ms()).abs() <= TOUCHING_MS
+    }
+
+    /// Whether this clip carries on exactly where `before` ends, as the halves of a split clip do.
+    pub fn continues(&self, before: &Clip) -> bool {
+        let jump = self.offset_ms - before.content_ms(self.start_ms);
+        self.touches(before) && jump.abs() <= TOUCHING_MS && self.content == before.content
     }
 
     pub fn media(&self) -> Option<&MediaId> {

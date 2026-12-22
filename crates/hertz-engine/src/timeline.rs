@@ -7,7 +7,7 @@ use crate::effects::Masters;
 use crate::layers::{cover, crossfade, render_look, Frame};
 use hertz_model::{
     Automation, Clip, ClipContent, Heard, Playing, Project, Scene, Step, StepOverride, Time,
-    Timeline, TimelineId, Wait, TOUCHING_MS,
+    Timeline, TimelineId, Wait,
 };
 use serde::Serialize;
 
@@ -270,22 +270,34 @@ fn render(timeline: &Timeline, position_ms: f64, frame: &mut Frame, project: &Pr
             .collect();
         clips.sort_by(|a, b| a.clip.start_ms.total_cmp(&b.clip.start_ms));
         for (i, scene) in clips.iter().enumerate() {
-            if !scene.clip.contains(position_ms) {
-                continue;
+            if scene.clip.contains(position_ms) {
+                let from = fades_from(&clips[..=i], position_ms, frame, project);
+                let layer = scene.render(position_ms, from, frame, project);
+                cover(frame, layer, 1.0);
             }
-            // The first step fades in from the clip it follows, as steps in a scene do.
-            let before = i.checked_sub(1).map(|i| &clips[i]);
-            let before = before.filter(|before| {
-                let gap = scene.clip.start_ms - before.clip.end_ms();
-                gap.abs() <= TOUCHING_MS && !before.clip.contains(position_ms)
-            });
-            let from = before.map_or_else(Frame::new, |before| {
-                before.render(position_ms, Frame::new(), frame, project)
-            });
-            let layer = scene.render(position_ms, from, frame, project);
-            cover(frame, layer, 1.0);
         }
     }
+}
+
+/// What the last of `clips` fades in from. When it touches the clip before it, that is the other
+/// clip, just as a step in a scene fades from the step before it. Otherwise it is what lies below.
+fn fades_from(clips: &[SceneClip], position_ms: f64, below: &Frame, project: &Project) -> Frame {
+    let [earlier @ .., scene] = clips else {
+        return Frame::new();
+    };
+    let before = earlier.last().filter(|before| {
+        scene.is_fading_in(position_ms)
+            && scene.clip.touches(before.clip)
+            && !before.clip.contains(position_ms)
+    });
+    let Some(before) = before else {
+        return Frame::new();
+    };
+    let from = fades_from(earlier, position_ms, below, project);
+    if scene.clip.continues(before.clip) {
+        return from;
+    }
+    before.render(position_ms, from, below, project)
 }
 
 /// A clip together with the scene it plays.
@@ -325,6 +337,12 @@ impl<'a> SceneClip<'a> {
             speed,
             bpm,
         })
+    }
+
+    /// Whether the clip is still in the very first fade of its scene.
+    fn is_fading_in(&self, position_ms: f64) -> bool {
+        let steps = self.steps_at(self.clip.content_ms(position_ms));
+        steps.first().is_some_and(|on| on.mix < 1.0)
     }
 
     /// What the clip changes on top of `below`, fading in from `from`.

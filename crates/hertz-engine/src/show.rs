@@ -4,10 +4,11 @@ use crate::layers::{blend, cover, render_look, EffectKey, Frame, Layer};
 use crate::playback::{LiveScene, Player};
 use crate::timeline::{LiveTimeline, Timelines};
 use hertz_model::{
-    Attribute, Clip, ClipId, Effect, EffectId, Fixture, FixtureId, FixtureProfile, Group, GroupId,
-    Lane, LaneId, Look, Master, MasterId, MasterKind, MediaFile, Mode, Preset, PresetId,
-    PresetKind, PresetUse, Project, SceneId, SceneSettings, SoundOutput, StepId, StepTiming, Time,
-    TimelineId, TimelineSettings, Universe, Values, MAIN_MASTER, MAX_UNIVERSE, UNIVERSE_SIZE,
+    Attribute, Clip, ClipId, ControlMap, Effect, EffectId, Fixture, FixtureId, FixtureProfile,
+    Group, GroupId, Lane, LaneId, Look, Master, MasterId, MasterKind, MediaFile, Mode, Preset,
+    PresetId, PresetKind, PresetUse, Project, SceneId, SceneSettings, SoundOutput, StepId,
+    StepTiming, Time, TimelineId, TimelineSettings, Universe, Values, MAIN_MASTER, MAX_UNIVERSE,
+    UNIVERSE_SIZE,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -63,6 +64,10 @@ pub enum Command {
     /// Shows these fixtures at full white without changing the show.
     SetHighlight {
         fixtures: BTreeSet<FixtureId>,
+    },
+    /// Replaces every MIDI and keyboard mapping.
+    SetControls {
+        controls: ControlMap,
     },
     Undo,
     Redo,
@@ -925,6 +930,10 @@ impl State {
                 }
             }
             Command::ClearProgrammer => self.programmer = Look::default(),
+            Command::SetControls { controls } => {
+                controls.validate().map_err(|e| e.to_string())?;
+                self.project.controls = controls;
+            }
             Command::SaveGroup { group } => self.save_group(group)?,
             Command::DeleteGroup { group } => self.delete_group(group),
             Command::SaveMaster { master } => self.save_master(master)?,
