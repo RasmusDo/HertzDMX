@@ -6,7 +6,7 @@ use crate::items::{
     attributes, check_time, from_preset, from_scene, rounded, to_group, to_page, to_palette,
     to_preset, to_scene, GroupItem, PageItem, PaletteItem, PresetItem, SceneItem,
 };
-use hertz_autoscript::{Choices, Energy, Scheme, FASTEST_BPM};
+use hertz_autoscript::{Choices, Energy, Function, Parts, Scheme, FASTEST_BPM};
 use hertz_engine::{edited, Command, Engine, NewLooks, Place};
 use hertz_fixtures::Summary;
 use hertz_model::{
@@ -154,7 +154,15 @@ struct ClipItem {
 struct Make {
     #[serde(default)]
     schemes: Vec<SchemeItem>,
+    #[serde(default)]
     energies: BTreeSet<Energy>,
+    /// Scenes for one thing each instead of whole looks.
+    #[serde(default)]
+    functions: BTreeSet<Function>,
+    #[serde(default = "usual_speed")]
+    speed: f32,
+    #[serde(default = "usual_trail")]
+    trail: f32,
     #[serde(default)]
     fixtures: BTreeSet<FixtureId>,
     #[serde(default)]
@@ -167,6 +175,14 @@ struct Make {
 
 fn first_seed() -> u32 {
     1
+}
+
+fn usual_speed() -> f32 {
+    1.0
+}
+
+fn usual_trail() -> f32 {
+    0.5
 }
 
 #[derive(Clone, Deserialize)]
@@ -835,14 +851,19 @@ impl Desk<'_> {
             energies: make.energies,
             loops: make.loops,
             strobe_limit: self.strobe_limit,
-            trail: 0.5,
+            trail: make.trail,
+            // AI apps leave lasers as the user has them.
+            lasers: false,
             one_set: make.one_set,
-            parts: None,
+            parts: (!make.functions.is_empty()).then_some(Parts {
+                functions: make.functions,
+                speed: make.speed,
+            }),
         };
         let work = |show: &Project| {
             let looks = hertz_autoscript::script(show, &choices)?.looks;
             if looks.is_empty() {
-                return Err("There is nothing to make. Choose schemes and energies.".into());
+                return Err("There is nothing to make. Choose schemes and energies, or functions that these lights have.".into());
             }
             Ok(vec![Command::AddLooks { looks, lane: None }])
         };

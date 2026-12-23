@@ -711,15 +711,19 @@ impl Mode {
     }
 
     /// The colour a colour wheel shows, from the range its value is in.
+    /// Ready-made colours count too in a light without lamps of its own for colours, because in
+    /// other lights they take the place of what the lamps would show.
     fn wheel_colour(&self, pixel: Option<u16>, values: &Values) -> Option<[f32; 3]> {
+        let mixes = values.keys().any(|a| a.is_colour() || a.is_filter());
+
         let mut result = None;
         for channel in self.channels.iter().filter(|c| {
             c.fine == 0
                 && (pixel.is_none() || c.pixel == pixel)
-                && matches!(
+                && (matches!(
                     c.attribute,
                     Attribute::ColourWheel | Attribute::ColourWheel2
-                )
+                ) || c.attribute == Attribute::ColourPreset && !mixes)
         }) {
             let byte = (channel.position(values) * 255.0).round() as u8;
             let colour = channel

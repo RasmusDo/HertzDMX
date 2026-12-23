@@ -25,9 +25,9 @@ const ENERGIES: [Energy, string, string][] = [
   ["peak", "Peak", "Pulses, chases and fast movement"], ["strobe", "Strobe", "The whole stage flashes until you stop it"],
 ];
 const FUNCTIONS: [Function, string, string][] = [
-  ["movement", "Movement", "Fans, snaps, waves, sweeps and fly-outs for moving heads"],
+  ["movement", "Movement", "Fans, snaps, waves, sweeps and fly-outs for lights that move"],
   ["beam", "Zoom and gobos", "Zoom, gobos and prisms, for the lights that have them"],
-  ["dimmer", "Dimmer", "Pulses, chases and drum patterns such as kick and snare"],
+  ["dimmer", "Dimmer", "Pulses, chases, drum patterns, and patterns inside lights with zones"],
   ["strobe", "Strobe", "Flashes all together, in turns, at random or on the snare"],
   ["colour", "Color", "Single colors, color changes and chases"],
 ];
@@ -62,7 +62,7 @@ interface State extends Omit<Choices, "fixtures" | "schemes" | "parts"> {
 }
 
 /** Kept while the panel is closed. */
-const useChoices = create<State>(() => ({ single: false, functions: ["movement", "dimmer", "strobe", "colour"], speed: 1, page: "none", trail: 0.5, oneSet: true, seed: 1, selected: false, energies: ["calm", "groove", "build", "drop", "peak"], loops: true, strobeLimit: 12, schemes: FIRST, palettes: [], own: [], song: null }));
+const useChoices = create<State>(() => ({ single: false, functions: ["movement", "dimmer", "strobe", "colour"], speed: 1, page: "none", trail: 0.5, oneSet: true, seed: 1, selected: false, energies: ["calm", "groove", "build", "drop", "peak"], loops: true, lasers: true, strobeLimit: 12, schemes: FIRST, palettes: [], own: [], song: null }));
 const change = useChoices.setState;
 
 /** Opens the panel to make single functions for the selected lights. */
@@ -173,7 +173,8 @@ function MusicSettings({ timelines, song }: { timelines: Timeline[]; song: Song 
 
 function Settings({ schemes, palettes, selection, timelines, song }: { schemes: Scheme[]; palettes: Palette[]; selection: number[]; timelines: Timeline[]; song: Song | null }) {
   const state = useChoices();
-  const { seed, selected, energies, loops, strobeLimit, single, functions } = state;
+  const { seed, selected, energies, loops, lasers, strobeLimit, single, functions } = state;
+  const hasLasers = useApp((s) => s.show?.project.fixtures.some((f) => f.limits) ?? false);
   const strobes = !single || functions.includes("strobe") || functions.includes("dimmer");
   return (
     <div className="settings">
@@ -209,6 +210,11 @@ function Settings({ schemes, palettes, selection, timelines, song }: { schemes: 
           <label className="check" title="Movements and dimmer effects without a color, to play on top of any scene">
             <input type="checkbox" checked={loops} onChange={(e) => change({ loops: e.target.checked })} />Loops to play on top of other scenes
           </label>
+          {hasLasers && (
+            <label className="check" title="Scenes for lasers alone, in the folder Lasers. They give no light until you turn the lasers on, and stay inside the limits of each laser.">
+              <input type="checkbox" checked={lasers} onChange={(e) => change({ lasers: e.target.checked })} />Laser looks
+            </label>
+          )}
         </>
       )}
       {(!single || functions.includes("movement")) && (
@@ -305,8 +311,9 @@ export function Autoscript() {
   const song = timeline && !state.single ? state.song : null;
   const bpm = timeline?.bpm ?? liveBpm;
   const waiting = state.selected && !selection.length && !song?.inShow;
+  const hasLasers = project?.fixtures.some((f) => f.limits) ?? false;
   const choices: Choices = {
-    seed: state.seed, energies: state.energies, loops: state.loops, strobeLimit: state.strobeLimit, trail: state.trail, fixtures: state.selected ? selection : NONE,
+    seed: state.seed, energies: state.energies, loops: state.loops, lasers: state.lasers && hasLasers, strobeLimit: state.strobeLimit, trail: state.trail, fixtures: state.selected ? selection : NONE,
     // A song changes colors by changing looks.
     oneSet: state.oneSet && !song, parts: state.single ? { functions: state.functions, speed: state.speed } : null,
     schemes: waiting ? NONE : [...ready.filter((s) => state.schemes.includes(s.name)), ...palettes.filter((p) => state.palettes.includes(p.id)), ...state.own]

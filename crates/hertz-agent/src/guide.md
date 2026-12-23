@@ -7,7 +7,7 @@ Hertz controls stage lights over DMX. The user has the show open and sees every 
 - Send several items in one call instead of one call for each.
 - To change an item, send its `id` with only the fields that change. `steps`, `items`, `own`, `look` and `lanes[].clips` are replaced as a whole, so read them first with `get_items` and send all of them back. Leave the `id` out to make a new item.
 
-A good order: `get_show`, then groups, palettes and presets, then scenes, then `preview_scene` to check them, then a Touch page with buttons for them. `make_looks` makes many finished looks at once, which you can then change. Ask the user about the mood, the music and the colours first when they did not say.
+A good order: `get_show`, then groups, palettes and presets, then scenes, then `preview_scene` to check them, then a Touch page with buttons for them. `make_looks` makes many finished looks at once, which you can then change. With `functions` it makes building blocks for some lights instead, such as movements or patterns that run through the zones of each light. Ask the user about the mood, the music and the colours first when they did not say.
 
 ## Lights
 

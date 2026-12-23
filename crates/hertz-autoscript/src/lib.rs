@@ -4,6 +4,7 @@
 
 mod colours;
 mod drops;
+mod lasers;
 mod parts;
 mod preview;
 mod random;
