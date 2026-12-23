@@ -37,6 +37,14 @@ impl Fixtures {
         library.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub fn search(&self, query: &str, limit: usize) -> Vec<Summary> {
+        self.library().search(query, limit)
+    }
+
+    pub fn profile(&self, id: &str) -> Result<FixtureProfile, String> {
+        self.library().get(id).map_err(library_error)
+    }
+
     fn share(&self) -> MutexGuard<'_, GdtfShare> {
         self.share.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -57,12 +65,12 @@ pub fn library_problems(fixtures: State<Fixtures>) -> Vec<String> {
 
 #[tauri::command(async)]
 pub fn library_search(fixtures: State<Fixtures>, query: String) -> Vec<Summary> {
-    fixtures.library().search(&query, RESULTS)
+    fixtures.search(&query, RESULTS)
 }
 
 #[tauri::command(async)]
 pub fn library_profile(fixtures: State<Fixtures>, id: String) -> Result<FixtureProfile, String> {
-    fixtures.library().get(&id).map_err(library_error)
+    fixtures.profile(&id)
 }
 
 #[tauri::command(async)]

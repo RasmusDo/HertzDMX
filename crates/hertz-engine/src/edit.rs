@@ -5,7 +5,7 @@ use crate::show::{State, StepPlace};
 use hertz_model::{
     fixture_of, is_among, next_id, rest_id, zone_of, Attribute, Clip, Effect, EffectId, EffectKind,
     FixtureId, Group, GroupId, Look, Master, MasterId, MasterKind, Palette, PaletteId, Preset,
-    PresetId, PresetKind, PresetUse, Scene, SceneId, SceneSettings, Shared, Step, StepId,
+    PresetId, PresetKind, PresetUse, Project, Scene, SceneId, SceneSettings, Shared, Step, StepId,
     StepTiming, TimelineId, TouchContent, TouchPage, TouchPageId, Values, MAIN_MASTER,
 };
 use serde::Deserialize;
@@ -51,22 +51,6 @@ pub struct NewLane {
 
 /// Values for each part of a light by itself, as in a frame.
 type Fixed = BTreeMap<FixtureId, Values>;
-
-/// Adds values to a look. For a whole light they replace those of its zones.
-pub(crate) fn put(look: &mut Look, id: FixtureId, values: Values) {
-    if values.is_empty() {
-        return;
-    }
-    if zone_of(id).is_none() {
-        look.values.retain(|other, old| {
-            if *other != id && fixture_of(*other) == id {
-                old.retain(|attribute, _| !values.contains_key(attribute));
-            }
-            !old.is_empty()
-        });
-    }
-    look.values.entry(id).or_default().extend(values);
-}
 
 fn has(reach: &Reach, part: FixtureId, attribute: Attribute) -> bool {
     reach.get(&part).is_some_and(|all| all.contains(&attribute))
@@ -145,26 +129,6 @@ impl State {
 
         let known = |id: &FixtureId| project.light_of(*id).is_some();
         let groups: BTreeSet<_> = project.groups.iter().map(|g| g.id).collect();
-        let presets: BTreeSet<_> = project.presets.iter().map(|p| p.id).collect();
-        let masters: BTreeSet<_> = project.masters.iter().map(|m| m.id).collect();
-        let known_master =
-            |id: Option<MasterId>| id.is_none_or(|id| id == MAIN_MASTER || masters.contains(&id));
-        let complete = |look: &Look| {
-            let effects: BTreeSet<_> = look.effects.iter().map(|e| e.id).collect();
-            effects.len() == look.effects.len()
-                && !effects.contains(&0)
-                && look.values.keys().all(known)
-                && look
-                    .presets
-                    .iter()
-                    .all(|used| presets.contains(&used.preset) && used.fixtures.iter().all(known))
-                && look.effects.iter().all(|e| {
-                    e.fixtures.iter().all(known)
-                        && e.groups.iter().all(|id| groups.contains(id))
-                        && known_master(e.beat_master)
-                        && known_master(e.speed_master)
-                })
-        };
         let sound = new.groups.iter().all(|g| g.fixtures.iter().all(known))
             && new.presets.iter().all(|p| match &p.kind {
                 PresetKind::Selection {
@@ -172,13 +136,9 @@ impl State {
                     groups: picked_groups,
                 } => picked.iter().all(known) && picked_groups.iter().all(|id| groups.contains(id)),
                 PresetKind::Values { own, .. } => own.keys().all(known),
-                PresetKind::Look { look } => complete(look),
+                PresetKind::Look { look } => is_complete(project, look),
             })
-            && new.scenes.iter().all(|s| {
-                known_master(s.settings.beat_master)
-                    && known_master(s.settings.speed_master)
-                    && s.steps.iter().all(|step| complete(&step.look))
-            });
+            && new.scenes.iter().all(|s| is_complete_scene(project, s));
         if !sound {
             return Err("The new looks use something that is not in the show.".into());
         }
@@ -875,6 +835,21 @@ impl State {
         all
     }
 
+    pub fn save_scene(&mut self, mut scene: Scene) -> Result<(), String> {
+        scene.id = number(scene.id, self.project.scenes.iter().map(|s| s.id), "scene")?;
+        if !is_complete_scene(&self.project, &scene) {
+            return Err("The scene uses something that is not in the show.".into());
+        }
+        let steps: BTreeSet<_> = scene.steps.iter().map(|s| s.id).collect();
+        let old = self.project.scene(scene.id);
+        let gone = old.iter().flat_map(|old| &old.steps).map(|s| s.id);
+        for step in gone.filter(|id| !steps.contains(id)).collect::<Vec<_>>() {
+            self.forget_step_timing(scene.id, step);
+        }
+        upsert(&mut self.project.scenes, Shared::new(scene), |s| s.id);
+        self.project.validate().map_err(|e| e.to_string())
+    }
+
     pub fn delete_scene(&mut self, id: SceneId) {
         self.project.scenes.retain(|s| s.id != id);
         self.forget_scene_clips(id);
@@ -939,7 +914,7 @@ impl State {
                 self.link(&mut look, used);
             }
             for (fixture, values) in stored.values {
-                put(&mut look, fixture, values);
+                look.put(fixture, values);
             }
             for effect in stored.effects {
                 look.add_effect(effect);
@@ -989,6 +964,38 @@ impl State {
         self.programmer = self.step_mut(scene, step)?.look.clone();
         Ok(())
     }
+}
+
+/// Whether everything that a look points to is in the show.
+fn is_complete(project: &Project, look: &Look) -> bool {
+    let known = |id: &FixtureId| project.light_of(*id).is_some();
+    let effects: BTreeSet<_> = look.effects.iter().map(|e| e.id).collect();
+    effects.len() == look.effects.len()
+        && !effects.contains(&0)
+        && look.values.keys().all(known)
+        && look
+            .presets
+            .iter()
+            .all(|used| project.preset(used.preset).is_some() && used.fixtures.iter().all(known))
+        && look.effects.iter().all(|e| {
+            e.fixtures.iter().all(known)
+                && e.groups.iter().all(|id| project.group(*id).is_some())
+                && has_master(project, e.beat_master)
+                && has_master(project, e.speed_master)
+        })
+}
+
+fn is_complete_scene(project: &Project, scene: &Scene) -> bool {
+    has_master(project, scene.settings.beat_master)
+        && has_master(project, scene.settings.speed_master)
+        && scene
+            .steps
+            .iter()
+            .all(|step| is_complete(project, &step.look))
+}
+
+fn has_master(project: &Project, id: Option<MasterId>) -> bool {
+    id.is_none_or(|id| id == MAIN_MASTER || project.master(id).is_some())
 }
 
 /// 0 becomes the next free number. Any other number must already exist.

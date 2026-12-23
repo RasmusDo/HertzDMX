@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agents;
 mod autoscript;
 mod control;
 mod dj;
@@ -121,6 +122,15 @@ fn stay_awake() {
 fn stay_awake() {}
 
 fn main() {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|arg| arg == agents::BRIDGE) {
+        // The app that started this shows its error output to the user.
+        if let Err(error) = hertz_agent::run_bridge(args.next().unwrap_or_default().into()) {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     stay_awake();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -154,6 +164,7 @@ fn main() {
             projects::start(app.handle(), engine.clone())?;
             sound::start(app.handle(), &engine)?;
             dj::start(app.handle(), &engine);
+            agents::start(app.handle(), engine.clone());
             app.manage(engine);
             Ok(())
         })
@@ -217,7 +228,10 @@ fn main() {
             dj::dj_track,
             dj::dj_waveform,
             dj::dj_settings,
-            dj::set_dj_settings
+            dj::set_dj_settings,
+            agents::agent_status,
+            agents::agent_setup,
+            agents::set_agent_settings
         ])
         .build(tauri::generate_context!())
         .expect("Hertz could not start")

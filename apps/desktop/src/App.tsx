@@ -1,5 +1,6 @@
 import { AudioLines, Cable, CirclePlus, Clapperboard, Eraser, EyeOff, Grid3x3, Keyboard, LayoutDashboard, Lightbulb, type LucideIcon, Moon, OctagonX, Redo2, Save, SlidersVertical, Sparkles, Spline, Undo2, Waves } from "lucide-react";
 import { useEffect, useState } from "react";
+import { AgentsDialog } from "./AgentsDialog";
 import { AccentDialog } from "./AccentDialog";
 import { AboutDialog } from "./AboutDialog";
 import { AdjustDialog } from "./AdjustDialog";
@@ -93,7 +94,7 @@ function Tool({ icon: Icon, label, onClick, disabled, pressed, title }: {
   );
 }
 
-function TopBar({ onOutputs, onDj, onBackups, onAccent, onAbout, onLayouts }: { onOutputs: () => void; onDj: () => void; onBackups: () => void; onAccent: () => void; onAbout: () => void; onLayouts: () => void }) {
+function TopBar({ onOutputs, onDj, onAgents, onBackups, onAccent, onAbout, onLayouts }: { onOutputs: () => void; onDj: () => void; onAgents: () => void; onBackups: () => void; onAccent: () => void; onAbout: () => void; onLayouts: () => void }) {
   const show = useApp((s) => s.show);
   const path = useApp((s) => s.path);
   const selection = useApp((s) => s.selection);
@@ -109,6 +110,7 @@ function TopBar({ onOutputs, onDj, onBackups, onAccent, onAbout, onLayouts }: { 
           { label: "Restore a backup", run: onBackups },
           { label: "DMX output settings", run: onOutputs },
           { label: "DJ sync settings", run: onDj },
+          { label: "AI agents", run: onAgents },
           { label: "Accent color", run: onAccent },
         ]} />
         <Menu label="Edit" items={[
@@ -237,7 +239,8 @@ function Tempo({ onDj }: { onDj: () => void }) {
   );
 }
 
-function StatusBar({ onOutputs }: { onOutputs: () => void }) {
+function StatusBar({ onOutputs, onAgents }: { onOutputs: () => void; onAgents: () => void }) {
+  const agents = useApp((s) => s.agents);
   // Read as text so the bar redraws only when the status changes, not on every frame.
   const output = useApp((s) => summarize(s.live?.outputs ?? []).text);
   const outputState = useApp((s) => summarize(s.live?.outputs ?? []).state);
@@ -253,6 +256,11 @@ function StatusBar({ onOutputs }: { onOutputs: () => void }) {
       <button className={`status ${outputState ?? ""}`} title={output} onClick={onOutputs}>
         <i /><span>{output}</span>
       </button>
+      {(agents.on || agents.error) && (
+        <button className={`status ${agents.error ? "error" : "sending"}`} title={agents.error ?? "AI agents can change this project"} onClick={onAgents}>
+          <i /><span>{agents.done[0] ? `AI agents: ${agents.done[0].what}` : "AI agents"}</span>
+        </button>
+      )}
       <span className="space" />
       <span>{lights} {lights === 1 ? "light" : "lights"}, {selected} selected</span>
       <time>{time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
@@ -270,21 +278,23 @@ export function App() {
   const [backupsOpen, setBackupsOpen] = useState(false);
   const [layoutsOpen, setLayoutsOpen] = useState(false);
   const [djOpen, setDjOpen] = useState(false);
+  const [agentsOpen, setAgentsOpen] = useState(false);
+  const openAgents = () => setAgentsOpen(true);
   const openOutputs = () => setOutputsOpen(true);
   const openDj = () => setDjOpen(true);
   const tab = useTab((s) => s.tab);
   const helpOpen = useHelpOpen();
   return (
     <div className="app">
-      <TopBar onOutputs={openOutputs} onDj={openDj} onBackups={() => setBackupsOpen(true)} onAccent={() => setAccentOpen(true)} onAbout={() => setAboutOpen(true)} onLayouts={() => setLayoutsOpen(true)} />
+      <TopBar onOutputs={openOutputs} onDj={openDj} onAgents={openAgents} onBackups={() => setBackupsOpen(true)} onAccent={() => setAccentOpen(true)} onAbout={() => setAboutOpen(true)} onLayouts={() => setLayoutsOpen(true)} />
       {tab !== "touch" && <Toolbar onOutputs={openOutputs} />}
       <ErrorBar />
       <div className="beside-help">
         {tab === "touch" ? <Touch /> : <Workspace key={tab} tab={tab} />}
-        {helpOpen && <Help dialogs={{ output: openOutputs, dj: openDj, backups: () => setBackupsOpen(true), layouts: () => setLayoutsOpen(true) }} />}
+        {helpOpen && <Help dialogs={{ output: openOutputs, dj: openDj, agents: openAgents, backups: () => setBackupsOpen(true), layouts: () => setLayoutsOpen(true) }} />}
       </div>
       <SaveBar />
-      <StatusBar onOutputs={openOutputs} />
+      <StatusBar onOutputs={openOutputs} onAgents={openAgents} />
       <ContextMenu />
       <MapControl />
       <PalettesDialog />
@@ -294,6 +304,7 @@ export function App() {
       {accentOpen && <AccentDialog onClose={() => setAccentOpen(false)} />}
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
       {djOpen && <DjDialog onClose={() => setDjOpen(false)} />}
+      {agentsOpen && <AgentsDialog onClose={() => setAgentsOpen(false)} />}
       {adjusting && <AdjustDialog key={adjusting.profile.id} {...adjusting} />}
       {outputsOpen && <OutputDialog onClose={() => setOutputsOpen(false)} />}
     </div>

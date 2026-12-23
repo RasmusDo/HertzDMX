@@ -1,7 +1,7 @@
 //! Colour schemes, and how each light shows a colour.
 
-use crate::rig::{Colour, Light};
-use hertz_model::{Attribute, FixtureId, Values};
+use crate::rig::{Colour, Light, Rig};
+use hertz_model::{Attribute, FixtureId, Project, Values};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -95,6 +95,28 @@ pub fn name(colour: Rgb) -> &'static str {
     let far = |named: &&(&str, Rgb)| distance(named.1, pure(colour));
     let closest = NAMES.iter().min_by(|a, b| far(a).total_cmp(&far(b)));
     closest.map_or("Color", |(name, _)| name)
+}
+
+/// A colour on the lights of a show.
+pub struct Shown {
+    /// For any light, also one that is added later.
+    pub values: Values,
+    /// For every light that can show the colour, with only what it can do.
+    pub lights: BTreeMap<FixtureId, Values>,
+}
+
+/// Works out how these lights show a colour, or all lights when `fixtures` is empty.
+pub fn lights_in(project: &Project, fixtures: &BTreeSet<FixtureId>, colour: Rgb) -> Shown {
+    let rig = Rig::new(project, fixtures);
+    let (values, own) = paint(colour, &rig.coloured());
+    let all = rig.coloured().into_iter().map(|light| {
+        let mut shown = values.clone();
+        shown.extend(own.get(&light.id).into_iter().flatten());
+        shown.retain(|attribute, _| light.has(*attribute));
+        (light.id, shown)
+    });
+    let lights = all.collect();
+    Shown { values, lights }
 }
 
 /// The values for a colour, and other ones for the lights that need them.

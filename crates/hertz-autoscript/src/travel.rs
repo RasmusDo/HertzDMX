@@ -176,7 +176,7 @@ pub fn rise(beats: f32) -> EffectKind {
 /// Short flashes look sharper, but lights get new values only about 40 times a second.
 const FLASH_MS: f32 = 60.0;
 /// Hardly any music is faster than this.
-const FASTEST_BPM: f32 = 180.0;
+pub const FASTEST_BPM: f32 = 180.0;
 
 /// Flashes this often in a second at any tempo, because the speed must stay below a limit even when
 /// the music gets faster.

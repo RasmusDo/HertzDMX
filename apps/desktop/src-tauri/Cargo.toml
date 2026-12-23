@@ -9,6 +9,7 @@ repository.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+hertz-agent.workspace = true
 hertz-model.workspace = true
 hertz-fixtures.workspace = true
 hertz-engine.workspace = true

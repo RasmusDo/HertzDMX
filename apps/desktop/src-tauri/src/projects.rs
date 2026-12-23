@@ -29,6 +29,8 @@ struct Files {
     /// What the recovery copy holds.
     protected: Option<(Project, Look)>,
     last_kept: Instant,
+    /// When an agent last changed the show, for a backup from before it starts again.
+    agent_edit: Option<Instant>,
     /// The user chose to close Hertz without saving.
     discarded: bool,
 }
@@ -51,6 +53,7 @@ impl Projects {
                 recovered,
                 protected: None,
                 last_kept: Instant::now(),
+                agent_edit: None,
                 discarded: false,
             }),
         }
@@ -135,6 +138,24 @@ impl Projects {
         Ok(missing)
     }
 
+    /// The name of the open project, without the ending of its file.
+    pub fn name(&self) -> String {
+        let files = self.files();
+        let name = files.path.as_deref().and_then(Path::file_stem);
+        name.map_or("Untitled".into(), |name| name.to_string_lossy().into())
+    }
+
+    /// Adds a backup when an agent starts to change the show, because undo only goes back so far.
+    pub fn keep_for_agent(&self, project: &Project) {
+        let mut files = self.files();
+        let working = files.agent_edit.is_some_and(|t| t.elapsed() < KEEP_EVERY);
+        if !working {
+            // Undo is still there when the disk is full.
+            let _ = files.backups.keep(project, files.path.as_deref());
+        }
+        files.agent_edit = Some(Instant::now());
+    }
+
     /// Runs every few seconds.
     fn back_up(&self) -> Result<(), String> {
         let mut files = self.files();
@@ -191,6 +212,7 @@ impl Files {
         let _ = self.backups.settle();
         self.protected = None;
         self.last_kept = Instant::now();
+        self.agent_edit = None;
     }
 }
 
@@ -317,6 +339,21 @@ mod tests {
 
     fn unsaved(projects: &Projects) -> bool {
         projects.engine.snapshot().unwrap().unsaved
+    }
+
+    #[test]
+    fn an_agent_starts_with_a_backup() {
+        let folder = tempdir().unwrap();
+        let projects = run(&folder);
+        assert_eq!(projects.name(), "Untitled");
+        for name in ["user", "agent", "agent again"] {
+            add_group(&projects, name);
+            projects.keep_for_agent(&projects.engine.project().unwrap());
+        }
+        let backups = projects.files().backups.list().unwrap();
+        assert_eq!(backups.len(), 1);
+        projects.restore(&backups[0].id).unwrap();
+        assert_eq!(groups(&projects), ["user"]);
     }
 
     #[test]

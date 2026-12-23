@@ -90,7 +90,7 @@ pub struct Parts {
 }
 
 /// The lowest one still allows a pulse on every beat.
-const STROBE_LIMITS: RangeInclusive<f32> = 3.0..=15.0;
+pub const STROBE_LIMITS: RangeInclusive<f32> = 3.0..=15.0;
 
 const LONGEST_TRAIL: f32 = 4.0;
 

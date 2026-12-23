@@ -1,0 +1,1351 @@
+[
+  {
+    "name": "read_guide",
+    "title": "Read the guide",
+    "description": "How a Hertz show is built, with examples of scenes, effects, presets, Touch pages and timelines. Read it once before the first change.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    },
+    "annotations": {
+      "title": "Read the guide",
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "get_show",
+    "title": "Look at the show",
+    "description": "An overview of the open show: lights with their places and what they can do, groups, palettes, presets, scenes, Touch pages and timelines. Call it first, and again after the user may have changed something.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    },
+    "annotations": {
+      "title": "Look at the show",
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "get_items",
+    "title": "Read items",
+    "description": "The whole content of items, in the form that the save tools take.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "fixture",
+            "group",
+            "palette",
+            "preset",
+            "scene",
+            "touchPage",
+            "timeline"
+          ]
+        },
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "All of them when left out."
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "annotations": {
+      "title": "Read items",
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "search_fixtures",
+    "title": "Search the fixture library",
+    "description": "Finds lights by brand and name, with the profile and the modes that add_fixtures needs. Search for \"generic\" for simple lights such as a dimmer or an RGB par.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Words from the brand and the name."
+        }
+      },
+      "required": [
+        "query"
+      ]
+    },
+    "annotations": {
+      "title": "Search the fixture library",
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "preview_scene",
+    "title": "Preview a scene",
+    "description": "Plays a scene on a copy of the show and gives the color of every light over time, and where moving heads point. Nothing happens on stage.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "scene": {
+          "type": "integer",
+          "description": "Id of the scene."
+        },
+        "bpm": {
+          "type": "number",
+          "description": "Tempo of the music. 120 when left out."
+        },
+        "beats": {
+          "type": "number",
+          "description": "How much to play, up to 16. 8 when left out."
+        }
+      },
+      "required": [
+        "scene"
+      ]
+    },
+    "annotations": {
+      "title": "Preview a scene",
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "add_fixtures",
+    "title": "Add lights",
+    "description": "Adds lights from the fixture library to the show. They have to match the real ones, so ask the user which lights, modes and addresses they have.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "profile": {
+                "type": "string",
+                "description": "From search_fixtures."
+              },
+              "mode": {
+                "type": "string",
+                "description": "Name of the mode. It must be the one that is set on the real light."
+              },
+              "name": {
+                "type": "string",
+                "description": "Numbered when there are several."
+              },
+              "count": {
+                "type": "integer",
+                "description": "1 when left out."
+              },
+              "universe": {
+                "type": "integer",
+                "description": "1 when left out."
+              },
+              "address": {
+                "type": "integer",
+                "description": "DMX address of the first light, 1 to 512. The first free one when left out."
+              },
+              "folder": {
+                "type": "string",
+                "description": "Where they are listed."
+              },
+              "positions": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "description": "x and y on the stage for each light."
+              }
+            },
+            "required": [
+              "profile"
+            ]
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "annotations": {
+      "title": "Add lights",
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "edit_fixtures",
+    "title": "Change lights",
+    "description": "Renames lights, moves them on the stage view, or gives them other DMX addresses.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "description": "Id of the light."
+              },
+              "name": {
+                "type": "string",
+                "description": "New name."
+              },
+              "folder": {
+                "type": "string",
+                "description": "Where it is listed."
+              },
+              "x": {
+                "type": "number",
+                "description": "Place on the stage. Grows to the right."
+              },
+              "y": {
+                "type": "number",
+                "description": "Place on the stage. Grows towards the audience."
+              },
+              "size": {
+                "type": "number",
+                "description": "How large it is drawn, 0.5 to 4."
+              },
+              "universe": {
+                "type": "integer",
+                "description": "1 to 256."
+              },
+              "address": {
+                "type": "integer",
+                "description": "1 to 512. Must match the real light."
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "annotations": {
+      "title": "Change lights",
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "save_groups",
+    "title": "Save groups",
+    "description": "Makes or changes groups of lights.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "description": "Replaces this one. Leave it out for a new one."
+              },
+              "name": {
+                "type": "string",
+                "description": "Name."
+              },
+              "fixtures": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "description": "Lights or zones, in order."
+              },
+              "folder": {
+                "type": "string",
+                "description": "Folder."
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "annotations": {
+      "title": "Save groups",
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "save_palettes",
+    "title": "Save palettes",
+    "description": "Makes or changes color palettes.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "description": "Replaces this one. Leave it out for a new one."
+              },
+              "name": {
+                "type": "string",
+                "description": "Name."
+              },
+              "colours": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "description": "Red, green and blue from 0.0 to 1.0."
+                },
+                "description": "The main one first."
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "annotations": {
+      "title": "Save palettes",
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "save_presets",
+    "title": "Save presets",
+    "description": "Makes or changes presets: a color, a position, a look, or a selection of lights.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "description": "Replaces this one. Leave it out for a new one."
+              },
+              "name": {
+                "type": "string",
+                "description": "Name."
+              },
+              "fade": {
+                "type": "object",
+                "description": "How long it takes to appear.",
+                "properties": {
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "ms",
+                      "beats"
+                    ]
+                  },
+                  "value": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "unit",
+                  "value"
+                ]
+              },
+              "colour": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 3,
+                "description": "Red, green and blue from 0.0 to 1.0."
+              },
+              "values": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "description": "Attributes with values from 0.0 to 1.0, such as {\"dimmer\": 1, \"pan\": 0.5}."
+              },
+              "own": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "fixtures": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      },
+                      "description": "Lights or zones."
+                    },
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      },
+                      "description": "Groups, together with the fixtures."
+                    },
+                    "colour": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "description": "Red, green and blue from 0.0 to 1.0."
+                    },
+                    "values": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "number"
+                      },
+                      "description": "Attributes with values from 0.0 to 1.0, such as {\"dimmer\": 1, \"pan\": 0.5}."
+                    }
+                  }
+                },
+                "description": "Other values for single lights."
+              },
+              "look": {
+                "type": "object",
+                "description": "A whole look with its lights.",
+                "properties": {
+                  "set": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "fixtures": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          },
+                          "description": "Lights or zones."
+                        },
+                        "groups": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          },
+                          "description": "Groups, together with the fixtures."
+                        },
+                        "colour": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 3,
+                          "maxItems": 3,
+                          "description": "Red, green and blue from 0.0 to 1.0."
+                        },
+                        "values": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "number"
+                          },
+                          "description": "Attributes with values from 0.0 to 1.0, such as {\"dimmer\": 1, \"pan\": 0.5}."
+                        }
+                      }
+                    },
+                    "description": "Fixed values."
+                  },
+                  "presets": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "preset": {
+                          "type": "integer",
+                          "description": "Id of the preset."
+                        },
+                        "fixtures": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          },
+                          "description": "Lights that use it."
+                        },
+                        "groups": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          },
+                          "description": "Groups that use it."
+                        }
+                      },
+                      "required": [
+                        "preset"
+                      ]
+                    },
+                    "description": "Presets, applied before the values."
+                  },
+                  "effects": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "description": "Leave it out for a new effect."
+                        },
+                        "fixtures": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          },
+                          "description": "Lights in the order the effect travels."
+                        },
+                        "groups": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          },
+                          "description": "Groups."
+                        },
+                        "zones": {
+                          "type": "boolean",
+                          "description": "Runs through the zones of each light."
+                        },
+                        "phase": {
+                          "type": "object",
+                          "properties": {
+                            "start": {
+                              "type": "number",
+                              "description": "Degrees."
+                            },
+                            "spread": {
+                              "type": "number",
+                              "description": "Degrees divided over the lights. 360 is one whole wave."
+                            }
+                          }
+                        },
+                        "pattern": {
+                          "type": "object",
+                          "properties": {
+                            "direction": {
+                              "type": "string",
+                              "enum": [
+                                "picked",
+                                "together",
+                                "right",
+                                "left",
+                                "front",
+                                "back",
+                                "out",
+                                "in",
+                                "diagonal",
+                                "around",
+                                "random"
+                              ]
+                            },
+                            "mirror": {
+                              "type": "boolean",
+                              "description": "The second half runs back over the first."
+                            },
+                            "together": {
+                              "type": "integer",
+                              "description": "How many neighbours go together."
+                            },
+                            "repeat": {
+                              "type": "integer",
+                              "description": "Starts over after this many steps. 0 never does."
+                            }
+                          }
+                        },
+                        "beatMaster": {
+                          "type": "integer",
+                          "description": "Usually left out."
+                        },
+                        "speedMaster": {
+                          "type": "integer",
+                          "description": "Usually left out."
+                        },
+                        "kind": {
+                          "type": "object",
+                          "description": "Has a \"type\" of colour, curve or position. See read_guide for each.",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "enum": [
+                                "colour",
+                                "curve",
+                                "position"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "description": "Animations on top."
+                  }
+                }
+              },
+              "select": {
+                "type": "object",
+                "description": "Only picks lights.",
+                "properties": {
+                  "fixtures": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "Lights."
+                  },
+                  "groups": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "Groups."
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "annotations": {
+      "title": "Save presets",
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "save_scenes",
+    "title": "Save scenes",
+    "description": "Makes or changes scenes. A scene has steps, and each step has fixed values, presets and effects. See read_guide for examples.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "description": "Replaces this one. Leave it out for a new one."
+              },
+              "name": {
+                "type": "string",
+                "description": "Name."
+              },
+              "folder": {
+                "type": "string",
+                "description": "Folder in the scene list."
+              },
+              "loop": {
+                "type": "boolean",
+                "description": "Starts over after the last step. True when left out."
+              },
+              "fadeOut": {
+                "type": "object",
+                "description": "How long it takes to disappear.",
+                "properties": {
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "ms",
+                      "beats"
+                    ]
+                  },
+                  "value": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "unit",
+                  "value"
+                ]
+              },
+              "beatMaster": {
+                "type": "integer",
+                "description": "Usually left out."
+              },
+              "speedMaster": {
+                "type": "integer",
+                "description": "Usually left out."
+              },
+              "restartEffects": {
+                "type": "boolean",
+                "description": "Starts effects again on every step."
+              },
+              "colours": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "description": "Red, green and blue from 0.0 to 1.0."
+                },
+                "description": "The colors that a palette replaces. Hertz finds them when left out, and an empty list keeps the colors of the scene."
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Keep it when you change a step."
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "Usually left out."
+                    },
+                    "fade": {
+                      "type": "object",
+                      "description": "How long the step takes to blend in.",
+                      "properties": {
+                        "unit": {
+                          "type": "string",
+                          "enum": [
+                            "ms",
+                            "beats"
+                          ]
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "unit",
+                        "value"
+                      ]
+                    },
+                    "wait": {
+                      "type": "object",
+                      "description": "How long the step holds after its fade. With the unit \"user\" it waits until the user presses Next.",
+                      "properties": {
+                        "unit": {
+                          "type": "string",
+                          "enum": [
+                            "ms",
+                            "beats",
+                            "user"
+                          ]
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "unit"
+                      ]
+                    },
+                    "set": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "fixtures": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            },
+                            "description": "Lights or zones."
+                          },
+                          "groups": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            },
+                            "description": "Groups, together with the fixtures."
+                          },
+                          "colour": {
+                            "type": "array",
+                            "items": {
+                              "type": "number"
+                            },
+                            "minItems": 3,
+                            "maxItems": 3,
+                            "description": "Red, green and blue from 0.0 to 1.0."
+                          },
+                          "values": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "number"
+                            },
+                            "description": "Attributes with values from 0.0 to 1.0, such as {\"dimmer\": 1, \"pan\": 0.5}."
+                          }
+                        }
+                      },
+                      "description": "Fixed values."
+                    },
+                    "presets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "preset": {
+                            "type": "integer",
+                            "description": "Id of the preset."
+                          },
+                          "fixtures": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            },
+                            "description": "Lights that use it."
+                          },
+                          "groups": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            },
+                            "description": "Groups that use it."
+                          }
+                        },
+                        "required": [
+                          "preset"
+                        ]
+                      },
+                      "description": "Presets, applied before the values."
+                    },
+                    "effects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "description": "Leave it out for a new effect."
+                          },
+                          "fixtures": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            },
+                            "description": "Lights in the order the effect travels."
+                          },
+                          "groups": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            },
+                            "description": "Groups."
+                          },
+                          "zones": {
+                            "type": "boolean",
+                            "description": "Runs through the zones of each light."
+                          },
+                          "phase": {
+                            "type": "object",
+                            "properties": {
+                              "start": {
+                                "type": "number",
+                                "description": "Degrees."
+                              },
+                              "spread": {
+                                "type": "number",
+                                "description": "Degrees divided over the lights. 360 is one whole wave."
+                              }
+                            }
+                          },
+                          "pattern": {
+                            "type": "object",
+                            "properties": {
+                              "direction": {
+                                "type": "string",
+                                "enum": [
+                                  "picked",
+                                  "together",
+                                  "right",
+                                  "left",
+                                  "front",
+                                  "back",
+                                  "out",
+                                  "in",
+                                  "diagonal",
+                                  "around",
+                                  "random"
+                                ]
+                              },
+                              "mirror": {
+                                "type": "boolean",
+                                "description": "The second half runs back over the first."
+                              },
+                              "together": {
+                                "type": "integer",
+                                "description": "How many neighbours go together."
+                              },
+                              "repeat": {
+                                "type": "integer",
+                                "description": "Starts over after this many steps. 0 never does."
+                              }
+                            }
+                          },
+                          "beatMaster": {
+                            "type": "integer",
+                            "description": "Usually left out."
+                          },
+                          "speedMaster": {
+                            "type": "integer",
+                            "description": "Usually left out."
+                          },
+                          "kind": {
+                            "type": "object",
+                            "description": "Has a \"type\" of colour, curve or position. See read_guide for each.",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "colour",
+                                  "curve",
+                                  "position"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "type"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ]
+                      },
+                      "description": "Animations on top."
+                    }
+                  }
+                },
+                "description": "Replaces all steps."
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "annotations": {
+      "title": "Save scenes",
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "save_touch_pages",
+    "title": "Save Touch pages",
+    "description": "Makes or changes pages with large buttons and faders for running the show.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "description": "Replaces this one. Leave it out for a new one."
+              },
+              "name": {
+                "type": "string",
+                "description": "Name."
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Usually left out."
+                    },
+                    "x": {
+                      "type": "integer",
+                      "description": "Column of the left side, 0 to 15."
+                    },
+                    "y": {
+                      "type": "integer",
+                      "description": "Row of the top, 0 to 8."
+                    },
+                    "width": {
+                      "type": "integer",
+                      "description": "In columns."
+                    },
+                    "height": {
+                      "type": "integer",
+                      "description": "In rows."
+                    },
+                    "label": {
+                      "type": "string",
+                      "description": "Empty shows the name of what it controls."
+                    },
+                    "hue": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "0 to 359 on the color wheel."
+                    },
+                    "content": {
+                      "type": "object",
+                      "description": "Has a \"type\" of control, stage or text. See read_guide for the actions of a control.",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "control",
+                            "stage",
+                            "text"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y",
+                    "width",
+                    "height",
+                    "content"
+                  ]
+                },
+                "description": "Replaces everything on the page."
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "annotations": {
+      "title": "Save Touch pages",
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "save_timelines",
+    "title": "Save timelines",
+    "description": "Makes or changes timelines that play scenes in order. The user adds the music.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "description": "Replaces this one. Leave it out for a new one."
+              },
+              "name": {
+                "type": "string",
+                "description": "Name."
+              },
+              "bpm": {
+                "type": "number",
+                "description": "Tempo, up to 180."
+              },
+              "firstBeatMs": {
+                "type": "number",
+                "description": "Where the first beat of the music is."
+              },
+              "loop": {
+                "type": "boolean",
+                "description": "Starts over at the end."
+              },
+              "fadeOut": {
+                "type": "object",
+                "description": "How long the lights take to disappear.",
+                "properties": {
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "ms",
+                      "beats"
+                    ]
+                  },
+                  "value": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "unit",
+                  "value"
+                ]
+              },
+              "lanes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "A new name makes a new lane."
+                    },
+                    "clips": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "scene": {
+                            "type": "integer",
+                            "description": "Id of the scene."
+                          },
+                          "start": {
+                            "type": "object",
+                            "description": "Where it starts.",
+                            "properties": {
+                              "unit": {
+                                "type": "string",
+                                "enum": [
+                                  "ms",
+                                  "beats"
+                                ]
+                              },
+                              "value": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "unit",
+                              "value"
+                            ]
+                          },
+                          "length": {
+                            "type": "object",
+                            "description": "How long it plays.",
+                            "properties": {
+                              "unit": {
+                                "type": "string",
+                                "enum": [
+                                  "ms",
+                                  "beats"
+                                ]
+                              },
+                              "value": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "unit",
+                              "value"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "scene",
+                          "start",
+                          "length"
+                        ]
+                      },
+                      "description": "Replaces the scenes on this lane. Sound stays."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "clips"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "annotations": {
+      "title": "Save timelines",
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "make_looks",
+    "title": "Make looks with Autoscript",
+    "description": "Lets Hertz make finished scenes, groups and presets from what the lights can do and where they stand. A quick start for a whole show. The results are ordinary scenes to change or delete.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "energies": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "calm",
+              "groove",
+              "build",
+              "drop",
+              "peak",
+              "strobe"
+            ]
+          },
+          "description": "What kinds of looks to make."
+        },
+        "schemes": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Name."
+                  },
+                  "colours": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "description": "Red, green and blue from 0.0 to 1.0."
+                    }
+                  }
+                },
+                "required": [
+                  "name",
+                  "colours"
+                ]
+              }
+            ]
+          },
+          "description": "Color schemes: Ocean, Sunset, Neon, Fire, Aurora, Royal, Ice, Forest, Candy, Miami, Midnight, Toxic, Cherry, Gold, Lava, Police, or your own with a name and up to 12 colors."
+        },
+        "fixtures": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "All lights when left out."
+        },
+        "loops": {
+          "type": "boolean",
+          "description": "Also makes movements and dimmer effects to play on top of any look."
+        },
+        "oneSet": {
+          "type": "boolean",
+          "description": "Makes one set of scenes for all schemes, which palettes then recolor. Without it, every scheme gets scenes of its own."
+        },
+        "seed": {
+          "type": "integer",
+          "description": "Another number gives other variations."
+        }
+      },
+      "required": [
+        "energies",
+        "schemes"
+      ]
+    },
+    "annotations": {
+      "title": "Make looks with Autoscript",
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "delete_items",
+    "title": "Delete items",
+    "description": "Deletes items from the show. Ask the user first, unless you made them in this conversation.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "fixture",
+            "group",
+            "palette",
+            "preset",
+            "scene",
+            "touchPage",
+            "timeline"
+          ]
+        },
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "What to delete."
+        }
+      },
+      "required": [
+        "kind",
+        "ids"
+      ]
+    },
+    "annotations": {
+      "title": "Delete items",
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": true
+    }
+  }
+]

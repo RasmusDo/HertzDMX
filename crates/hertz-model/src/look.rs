@@ -251,6 +251,22 @@ impl Look {
         self.values.is_empty() && self.presets.is_empty() && self.effects.is_empty()
     }
 
+    /// Adds values. For a whole light they replace those of its zones.
+    pub fn put(&mut self, id: FixtureId, values: Values) {
+        if values.is_empty() {
+            return;
+        }
+        if zone_of(id).is_none() {
+            self.values.retain(|other, old| {
+                if *other != id && fixture_of(*other) == id {
+                    old.retain(|attribute, _| !values.contains_key(attribute));
+                }
+                !old.is_empty()
+            });
+        }
+        self.values.entry(id).or_default().extend(values);
+    }
+
     /// Gives `effect` a free number in this look and adds it.
     pub fn add_effect(&mut self, mut effect: Effect) {
         effect.id = next_id(self.effects.iter().map(|e| e.id));

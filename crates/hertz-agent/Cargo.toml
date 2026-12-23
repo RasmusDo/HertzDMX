@@ -1,0 +1,23 @@
+[package]
+name = "hertz-agent"
+description = "Lets AI agents read and edit the open show over MCP"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+getrandom = "0.4"
+hertz-autoscript.workspace = true
+hertz-engine.workspace = true
+hertz-fixtures.workspace = true
+hertz-model.workspace = true
+rmcp = { version = "3.17", default-features = false, features = ["base64", "server", "transport-io", "transport-streamable-http-server"] }
+serde.workspace = true
+serde_json.workspace = true
+tokio = { version = "1", features = ["net", "rt", "time"] }
+ureq = { version = "3.6.0", default-features = false, features = ["json"] }
+
+[dev-dependencies]
+rmcp = { version = "3.17", default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
+tokio = { version = "1", features = ["macros"] }

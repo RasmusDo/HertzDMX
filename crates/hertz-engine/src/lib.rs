@@ -18,7 +18,7 @@ mod trial;
 pub use clock::LiveBeat;
 pub use edit::{NewLane, NewLooks, ScenePlace};
 pub use lasers::LaserSlots;
-pub use patch::{plan, Place, Planned};
+pub use patch::{edited, plan, Place, Planned};
 pub use playback::{LiveScene, Phase};
 pub use runtime::{Engine, Event, LiveFrame, OutputStatus};
 pub use show::{Command, LiveEffect, LiveFixture, Rendered, Show, Snapshot};

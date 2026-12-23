@@ -466,6 +466,17 @@ label.bar { display: flex; }
 .dj .beats { white-space: nowrap; }
 .dj .beats i { display: inline-block; width: 9px; height: 9px; margin-right: 4px; border-radius: 50%; background: var(--raised); }
 .dj .beats .lit { background: var(--accent); }
+.agents > div { display: grid; gap: 14px; }
+.agents label:not(.check) { width: 260px; }
+.agents .check { color: var(--text); }
+.agents h3 { font-size: 13px; }
+.agents section { display: grid; gap: 6px; }
+.agents header { display: flex; align-items: center; justify-content: space-between; }
+.agents textarea { width: 100%; padding: 8px; resize: none; font-family: ui-monospace, monospace; font-size: 12px; }
+.agents ul { list-style: none; padding: 0; max-height: 130px; overflow-y: auto; }
+.agents li { padding: 4px 0; border-top: 1px solid var(--line); }
+.agents :is(time, small) { color: var(--quiet); font-size: inherit; }
+.agents small { margin-left: 8px; }
 
 /* Scenes as buttons, in the Control tab and larger on the Touch page. */
 .board { --card: 218px; --row: 60px; height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px; }

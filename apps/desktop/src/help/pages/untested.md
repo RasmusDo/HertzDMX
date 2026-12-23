@@ -8,4 +8,5 @@ Hertz is new. These parts have only been tested on a computer. They may work, bu
 - Real lasers.
 - Real MIDI controllers.
 - Downloading from GDTF Share with an account.
+- AI agents in Claude Desktop or Cursor, and on Windows or a Mac.
 - Hertz on a Mac, used by hand.

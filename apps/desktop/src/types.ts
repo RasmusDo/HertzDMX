@@ -362,6 +362,29 @@ export interface SyncSettings {
   lightDelayMs: number;
 }
 
+export interface AgentSettings {
+  on: boolean;
+  port: number;
+  key: string;
+  /** Flashes per second. */
+  strobeLimit: number;
+}
+
+/** What an app needs to connect. */
+export interface AgentSetup {
+  settings: AgentSettings;
+  program: string;
+  args: string[];
+}
+
+/** Sent as "agents-changed". */
+export interface AgentStatus {
+  on: boolean;
+  error: string | null;
+  /** The newest first. */
+  done: { time: number; agent: string | null; what: string }[];
+}
+
 /** Sent as "dj-changed". */
 export interface SyncStatus {
   state: "off" | "searching" | "waiting" | "following" | "error";

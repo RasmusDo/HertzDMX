@@ -71,6 +71,16 @@ pub fn plan(project: Project, command: Command) -> Result<Vec<Planned>, String> 
         .collect())
 }
 
+/// The project as these edits would leave it, without doing them. Live control does not belong here.
+pub fn edited(project: &Project, edits: Vec<Command>) -> Result<Project, String> {
+    let mut state = State {
+        project: project.clone(),
+        programmer: Look::default(),
+    };
+    edits.into_iter().try_for_each(|edit| state.edit(edit))?;
+    Ok(state.project)
+}
+
 impl State {
     pub fn patch(
         &mut self,

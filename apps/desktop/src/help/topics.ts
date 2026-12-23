@@ -9,7 +9,7 @@ const sources = import.meta.glob<string>("./pages/*.md", { query: "?raw", import
 export const SECTIONS: [name: string, pages: string[]][] = [
   ["Start here", ["first-show", "window"]],
   ["Setup", ["lights", "addresses", "stage", "output"]],
-  ["Build a show", ["functions", "presets", "scenes", "effects", "masters", "autoscript", "timeline"]],
+  ["Build a show", ["functions", "presets", "scenes", "effects", "masters", "autoscript", "timeline", "agents"]],
   ["Run a show", ["touch", "mapping", "dj", "lasers"]],
   ["More", ["projects", "shortcuts", "problems", "untested"]],
 ];

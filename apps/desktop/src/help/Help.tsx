@@ -7,7 +7,7 @@ import type { Block, Inline } from "./markdown";
 import { pageOf, search, SECTIONS } from "./topics";
 
 /** The dialogs that a page can open. */
-export type Dialogs = Record<"output" | "dj" | "backups" | "layouts", () => void>;
+export type Dialogs = Record<"output" | "dj" | "agents" | "backups" | "layouts", () => void>;
 
 /** Without a page it shows the list of topics. */
 const useHelp = create<{ open: boolean; page: string | null }>(() => ({ open: false, page: null }));

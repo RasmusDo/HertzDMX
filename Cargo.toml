@@ -10,6 +10,7 @@ edition = "2021"
 repository = "https://github.com/RasmusDo/HertzDMX"
 
 [workspace.dependencies]
+hertz-agent = { path = "crates/hertz-agent" }
 hertz-model = { path = "crates/hertz-model" }
 hertz-fixtures = { path = "crates/hertz-fixtures" }
 hertz-control = { path = "crates/hertz-control" }

@@ -13,8 +13,9 @@ mod song;
 mod toolkit;
 mod travel;
 
-pub use colours::{schemes, Scheme};
+pub use colours::{lights_in, schemes, Scheme, Shown};
 pub use preview::{preview, Preview};
 pub use rig::{LeftOut, Reason};
-pub use script::{script, Choices, Energy, Function, Made, Parts, Script};
+pub use script::{script, Choices, Energy, Function, Made, Parts, Script, STROBE_LIMITS};
 pub use song::{along, in_show, Along, Part, Placed, Song};
+pub use travel::FASTEST_BPM;

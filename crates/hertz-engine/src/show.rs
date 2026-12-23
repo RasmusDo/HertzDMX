@@ -1,5 +1,5 @@
 use crate::clock::{Clocks, LiveBeat, Origin, Passed};
-use crate::edit::{put, NewLane, NewLooks, ScenePlace};
+use crate::edit::{NewLane, NewLooks, ScenePlace};
 use crate::effects::{cycles, places, Casts, Known, Masters};
 use crate::lasers::LaserSlots;
 use crate::layers::{
@@ -14,9 +14,9 @@ use hertz_model::{
     fixture_of, is_among, next_id, zone_id, zone_of, Attribute, Channel, Clip, ClipId, ControlMap,
     Effect, EffectId, EffectKind, Fixture, FixtureId, FixtureProfile, Group, GroupId, Lane, LaneId,
     LaserLimits, Look, Master, MasterId, MasterKind, MediaFile, Mode, Orientation, OutsideBeat,
-    Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Project, SceneId, SceneSettings,
-    SoundOutput, StepId, StepTiming, Time, TimelineId, TimelineSettings, TouchPage, TouchPageId,
-    Universe, Values, MAIN_MASTER, UNIVERSE_SIZE,
+    Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Project, Scene, SceneId,
+    SceneSettings, SoundOutput, StepId, StepTiming, Time, TimelineId, TimelineSettings, TouchPage,
+    TouchPageId, Universe, Values, MAIN_MASTER, UNIVERSE_SIZE,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -225,6 +225,10 @@ pub enum Command {
         /// While the programmer is blind it is only emptied.
         #[serde(default)]
         start: bool,
+    },
+    /// Replaces a whole scene with its steps, or adds one.
+    SaveScene {
+        scene: Scene,
     },
     DeleteScene {
         scene: SceneId,
@@ -902,6 +906,21 @@ impl Show {
             Command::SyncBeat { master } => self.sync_beat(master)?,
             edit => self.edit(edit)?,
         }
+        Ok(())
+    }
+
+    /// Applies several edits as one undo step, or none of them when one is refused. Live control does
+    /// not belong here.
+    pub fn apply_together(&mut self, edits: Vec<Command>) -> Result<(), String> {
+        let mut next = self.state.clone();
+        edits.into_iter().try_for_each(|edit| next.edit(edit))?;
+        if next == self.state {
+            return Ok(());
+        }
+        if moves_a_laser(&self.state.project, &next.project) {
+            self.lasers = false;
+        }
+        self.remember(next, None);
         Ok(())
     }
 
@@ -1624,7 +1643,7 @@ impl State {
         let has = |a| known.contains_key(&a) && (zoned || mode.is_some_and(|mode| mode.has(a)));
         let values = values.iter().filter(|(a, _)| has(**a));
         let values: Values = values.map(|(a, v)| (*a, v.clamp(0.0, 1.0))).collect();
-        put(&mut self.programmer, id, values);
+        self.programmer.put(id, values);
     }
 
     pub fn edit(&mut self, command: Command) -> Result<(), String> {
@@ -1728,6 +1747,7 @@ impl State {
                 attributes,
                 ..
             } => self.create_scene(name, folder, &attributes)?,
+            Command::SaveScene { scene } => self.save_scene(scene)?,
             Command::DeleteScene { scene } => self.delete_scene(scene),
             Command::ArrangeScenes { scenes } => self.arrange_scenes(scenes)?,
             Command::SetSceneSettings { scene, settings } => {

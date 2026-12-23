@@ -49,6 +49,7 @@ pub enum Event {
 
 enum Message {
     Apply(Command, Sender<Result<(), String>>),
+    Edit(Box<Project>, Vec<Command>, Sender<Result<bool, String>>),
     Load(Box<Show>),
     MarkSaved(Box<Project>),
     Project(Sender<Project>),
@@ -94,6 +95,12 @@ impl Engine {
 
     pub fn apply(&self, command: Command) -> Result<(), String> {
         self.ask(|reply| Message::Apply(command, reply))?
+    }
+
+    /// Applies edits that were worked out from `project` as one undo step. False means that the
+    /// project is another one by now, and that nothing was done.
+    pub fn edit(&self, project: Project, edits: Vec<Command>) -> Result<bool, String> {
+        self.ask(|reply| Message::Edit(Box::new(project), edits, reply))?
     }
 
     pub fn project(&self) -> Result<Project, String> {
@@ -265,6 +272,16 @@ fn handle(
             let _ = reply.send(result);
             changed
         }
+        Message::Edit(project, edits, reply) => {
+            let result = if *project == *show.project() {
+                show.apply_together(edits).map(|()| true)
+            } else {
+                Ok(false)
+            };
+            let changed = result == Ok(true);
+            let _ = reply.send(result);
+            changed
+        }
         Message::Load(new) => {
             *show = *new;
             true
@@ -303,7 +320,7 @@ fn handle(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hertz_model::OutputState;
+    use hertz_model::{Group, OutputState};
     use std::sync::Mutex;
 
     struct Recorder(Arc<Mutex<Vec<(Instant, u8)>>>);
@@ -321,6 +338,37 @@ mod tests {
         fn status(&self) -> OutputHealth {
             OutputHealth::new(OutputState::Sending, "")
         }
+    }
+
+    #[test]
+    fn edits_from_outside_are_all_or_nothing_and_never_lose_other_work() {
+        let engine = Engine::start(|_| {});
+        let group = |name: &str| Command::SaveGroup {
+            group: Group {
+                id: 0,
+                name: name.into(),
+                fixtures: Vec::new(),
+                folder: String::new(),
+            },
+        };
+        let first = engine.project().unwrap();
+        let edits = vec![group("A"), group("B")];
+        assert_eq!(engine.edit(first.clone(), edits), Ok(true));
+        let second = engine.project().unwrap();
+        assert_eq!(second.groups.len(), 2);
+        // The user was faster.
+        assert_eq!(engine.edit(first.clone(), vec![group("C")]), Ok(false));
+        let unknown = Command::SaveGroup {
+            group: Group {
+                id: 99,
+                ..second.groups[0].clone()
+            },
+        };
+        let edits = vec![group("C"), unknown];
+        assert!(engine.edit(second.clone(), edits).is_err());
+        assert_eq!(engine.project().unwrap(), second);
+        engine.apply(Command::Undo).unwrap();
+        assert_eq!(engine.project().unwrap(), first);
     }
 
     #[test]
