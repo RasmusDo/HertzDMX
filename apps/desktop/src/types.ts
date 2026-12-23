@@ -171,11 +171,25 @@ export interface Effect {
   pattern: Pattern;
   beatMaster: number | null;
   speedMaster: number | null;
+  /** Without it, the effect plays all the time. */
+  during?: During;
+  muted?: boolean;
   kind: EffectKind;
 }
 
 /** The way over the stage as it is seen from above, with the front at the bottom. `picked` is the order of the lights in the effect. */
-export type Direction = "picked" | "together" | "right" | "left" | "front" | "back" | "out" | "in" | "diagonal" | "around" | "random";
+export type Direction = "picked" | "together" | "right" | "left" | "front" | "back" | "out" | "in" | "diagonal" | "around" | "random" | "rows" | "spiral";
+/** What a light does between its turns: go on at once, wait for the way back, or stay as it is until the end of the round. */
+export type Turns = "onward" | "backAndForth" | "startOver";
+/** Every light runs the pattern through its own zones. */
+export interface Inside {
+  /** Which lights start first when they do not all start together. */
+  order: Direction;
+  /** Degrees of one cycle, divided over the lights. */
+  offset: number;
+  /** Every second light runs the other way. */
+  alternate: boolean;
+}
 export interface Pattern {
   direction: Direction;
   mirror: boolean;
@@ -183,6 +197,22 @@ export interface Pattern {
   together: number;
   /** Starts over after this many steps. 0 goes through all lights once. */
   repeat: number;
+  /** Only for effects with `zones`. Without it, all zones are one large picture. */
+  inside?: Inside;
+  turns?: Turns;
+}
+
+/** The part of a loop in which an effect plays, in beats. */
+export interface During {
+  start: number;
+  length: number;
+  /** How long the loop is. */
+  every: number;
+  fadeIn: number;
+  fadeOut: number;
+  /** How strong it is at the start and at the end. */
+  from: number;
+  to: number;
 }
 
 /** Colors to use in effects, which copy them, or for all scenes while the palette is on. */
@@ -199,9 +229,9 @@ export interface EffectTemplate {
 }
 
 export type EffectKind =
-  | { type: "colour"; colours: [number, number, number][]; delay: Time; fade: Time }
+  | { type: "colour"; colours: [number, number, number][]; delay: Time; fade: Time; style?: "round" | "liquid" | "flames" }
   | { type: "curve"; curves: Curve[]; duration: Time; loop: boolean; blend: "replace" | "highest" | "relative"; random: Random | null }
-  | { type: "position"; path: Path; duration: Time; relative: boolean };
+  | { type: "position"; path: Path; duration: Time; relative: boolean; /** The outer lights move the furthest, away from each other. */ fan?: boolean };
 
 /** Every `every`, other lights play the curve once. It replaces the phase and `loop`. */
 export interface Random { every: Time; lights: number }
@@ -617,7 +647,7 @@ export interface LiveFrame {
   scenes: LiveScene[];
   timelines: LiveTimeline[];
   /** Effects in the programmer. The fraction of `cycles` is how far the first light is into its round, before `phase.start`. */
-  effects: { effect: number; cycles: number; /** Only for random effects: how far each light or zone is along the curve. 1 waits for its turn. */ places: number[] }[];
+  effects: { effect: number; cycles: number; /** Only for random effects: how far each light or zone is along the curve. 1 waits for its turn. */ places: number[]; /** Only for effects with `during`: how many beats of the loop have passed. */ beat: number | null }[];
   /** `beat` counts up, and its fraction is how far into the beat it is. */
   beats: { master: number; bpm: number; beat: number }[];
 }
@@ -757,6 +787,8 @@ export type Command =
   | { type: "releasePreset"; preset: number }
   | { type: "saveEffect"; effect: Effect; /** Takes its lights out of the other effects that move the same functions. */ replace?: boolean; /** Without one, the effect goes to the programmer. */ step?: StepPlace; gesture?: number }
   | { type: "deleteEffect"; effect: number; step?: StepPlace }
+  /** All effects of the step or the programmer at once. An effect goes on where it is while it keeps its number. */
+  | { type: "setEffects"; effects: Effect[]; step?: StepPlace; gesture?: number }
   | { type: "releaseProgrammer"; fixtures?: number[]; fade?: Time }
   // Timelines. Numbers inside a timeline belong to that timeline only.
   | { type: "createTimeline"; name: string }
@@ -780,7 +812,8 @@ export type Command =
   | { type: "seekTimeline"; timeline: number; positionMs: number }
   | { type: "pauseTimeline" | "stopTimeline" }
   | { type: "setSceneLevel"; scene: number; value: number }
-  | { type: "restartEffect"; effect: number }
+  /** Moves all effects in the programmer to a beat of their loop, from 0. */
+  | { type: "playEffectsFrom"; beat: number }
   // For flash buttons: on top of the programmer until released by the same key.
   | { type: "holdValues"; key: number; fixtures: number[]; values: Values }
   | { type: "releaseValues"; key: number }

@@ -213,6 +213,7 @@ pub fn colours(colours: &[[f32; 3]], hold: f32, fade: f32) -> EffectKind {
         colours: colours.to_vec(),
         delay: Time::Beats(hold),
         fade: Time::Beats(fade),
+        style: Default::default(),
     }
 }
 
@@ -245,6 +246,7 @@ impl Motion {
             },
             duration: Time::Beats(beats),
             relative: true,
+            fan: false,
         }
     }
 

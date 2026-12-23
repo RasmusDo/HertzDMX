@@ -7,7 +7,7 @@ import { members } from "./shapes";
 type Project = Pick<Snapshot["project"], "fixtures" | "groups" | "profiles">;
 
 /** What takes a step of its own in an effect, and how far apart they are. */
-export interface Cast { units: Place[]; closeness: number }
+interface Cast { units: Place[]; closeness: number }
 
 /** Whether an effect does something on a light or zone that has these functions. */
 function moves(kind: EffectKind, has: (attribute: Attribute) => boolean, light: boolean): boolean {
@@ -50,6 +50,3 @@ export function turnsOf(project: Project, effect: Effect): { units: Place[]; at:
   const { units, closeness } = castOf(project, effect);
   return { units, ...steps(seenPattern(effect), units, closeness) };
 }
-
-/** Whether it matters if the zones take steps of their own. */
-export const hasZones = (project: Project, effect: Effect) => members(effect, project.groups).some((id) => zonesOf(project, fixtureOf(project, id)).length > 0);

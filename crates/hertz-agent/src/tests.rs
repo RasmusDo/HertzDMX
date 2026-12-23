@@ -142,7 +142,7 @@ fn every_tool_does_something_and_the_guide_is_right() {
         test.ok(tool.unwrap().1, example);
         saved += 1;
     }
-    assert_eq!((effects.len(), saved), (3, 4));
+    assert_eq!((effects.len(), saved), (5, 4));
     test.ok(
         "save_scenes",
         json!({ "items": [{ "name": "Effects", "steps": [{ "effects": effects }] }] }),
@@ -156,6 +156,76 @@ fn every_tool_does_something_and_the_guide_is_right() {
             tool.name
         );
     }
+}
+
+#[test]
+fn agents_find_the_white_bar_of_a_strobe() {
+    let test = Test::new();
+    test.patch(|p| p.id == "varytec/colors-nervestrobe-hp", 1);
+    let show = test.ok("get_show", json!({}));
+    let types = show["fixtureTypes"].as_array().unwrap();
+    let mode = &types
+        .iter()
+        .find(|t| t["profile"] == "varytec/colors-nervestrobe-hp");
+    let mode = &mode.unwrap()["modes"][0];
+    let zones = mode["zones"].as_u64().unwrap() as usize;
+    assert_eq!(mode["zonePlaces"].as_array().unwrap().len(), zones);
+    let white = mode["whiteZones"].as_array().unwrap();
+    assert_eq!(white.len(), 1, "{mode}");
+
+    // The bar flashes in the last beats, apart from the segments.
+    let bar = 7 + 65536 * white[0].as_u64().unwrap();
+    let effect = |during: Value| {
+        json!({
+            "fixtures": [bar], "zones": true, "during": during,
+            "kind": { "type": "curve", "loop": true, "duration": { "unit": "beats", "value": 1.0 },
+                "curves": [{ "attribute": "dimmer", "points": [{ "x": 0, "y": 1 }, { "x": 1, "y": 0 }] }] },
+        })
+    };
+    let scene =
+        |effect: Value| json!({ "items": [{ "name": "Bar", "steps": [{ "effects": [effect] }] }] });
+    test.ok(
+        "save_scenes",
+        scene(effect(json!({ "start": 12, "length": 4, "every": 16 }))),
+    );
+    let saved = &test.project().scenes[0].steps[0].look.effects[0];
+    assert_eq!(saved.during.unwrap().from, 1.0);
+    // Outside the loop, and longer than the loop.
+    for wrong in [
+        json!({ "start": 14, "length": 4, "every": 16 }),
+        json!({ "start": 0, "length": 0, "every": 16 }),
+    ] {
+        let error = test.call("save_scenes", scene(effect(wrong))).unwrap_err();
+        assert!(error.contains("during"), "{error}");
+    }
+}
+
+#[test]
+fn blocks_in_a_row_do_not_count_as_one_flash() {
+    let test = Test::new();
+    let hits = |start: f32, every: f32| {
+        json!({
+            "fixtures": [1], "during": { "start": start, "length": 8, "every": every },
+            "kind": { "type": "curve", "loop": true, "duration": { "unit": "beats", "value": 1.0 },
+                "curves": [{ "attribute": "dimmer", "points": [{ "x": 0, "y": 1 }, { "x": 1, "y": 0 }] }] },
+        })
+    };
+    let scene = |effects: Value| json!({ "items": [{ "name": "Hits", "steps": [{ "effects": effects }] }] });
+    // Each one flashes three times a second at the fastest tempo.
+    let row = json!([
+        hits(0.0, 32.0),
+        hits(8.0, 32.0),
+        hits(16.0, 32.0),
+        hits(24.0, 32.0)
+    ]);
+    test.ok("save_scenes", scene(row));
+    let stacked = json!([
+        hits(0.0, 32.0),
+        hits(4.0, 32.0),
+        hits(2.0, 32.0),
+        hits(6.0, 32.0)
+    ]);
+    assert!(test.call("save_scenes", scene(stacked)).is_err());
 }
 
 #[test]

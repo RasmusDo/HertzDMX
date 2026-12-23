@@ -4,12 +4,15 @@
 use crate::items::{check_colour, check_time, members};
 use hertz_autoscript::FASTEST_BPM;
 use hertz_model::{
-    Attribute, Effect, EffectKind, FixtureId, Look, PresetKind, Project, Scene, Time, Values, Wait,
+    Attribute, During, Effect, EffectKind, FixtureId, Look, PresetKind, Project, Scene, Style,
+    Time, Turns, Values, Wait,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A change this small in a curve is not a flash.
 const FLASH: f32 = 0.1;
+/// Beats. Longer than any part of a song that repeats.
+const LONGEST_LOOP: f32 = 1024.0;
 
 pub fn check_effect(project: &Project, effect: &Effect) -> Result<(), String> {
     if members(project, &effect.fixtures, &effect.groups)?.is_empty() {
@@ -28,6 +31,7 @@ pub fn check_effect(project: &Project, effect: &Effect) -> Result<(), String> {
             colours,
             delay,
             fade,
+            ..
         } => {
             if colours.is_empty() {
                 return Err("it needs colours.".into());
@@ -35,9 +39,6 @@ pub fn check_effect(project: &Project, effect: &Effect) -> Result<(), String> {
             colours.iter().try_for_each(check_colour)?;
             check_time(*delay)?;
             check_time(*fade)?;
-            if seconds(*delay) + seconds(*fade) <= 0.0 {
-                return Err("`delay` and `fade` cannot both be zero.".into());
-            }
         }
         EffectKind::Curve {
             curves,
@@ -69,12 +70,42 @@ pub fn check_effect(project: &Project, effect: &Effect) -> Result<(), String> {
             }
         }
     }
+    if let Some(during) = effect.during {
+        check_during(during)?;
+    }
     let phase = [effect.phase.start, effect.phase.spread];
     if phase.iter().all(|degrees| degrees.is_finite()) {
         Ok(())
     } else {
         Err("its phase is not a number.".into())
     }
+}
+
+fn check_during(during: During) -> Result<(), String> {
+    let During {
+        start,
+        length,
+        every,
+        fade_in,
+        fade_out,
+        from,
+        to,
+    } = during;
+    // Written so that a value that is not a number fails too.
+    let fits = start >= 0.0 && length > 0.0 && start + length <= every && every <= LONGEST_LOOP;
+    if !fits {
+        return Err(format!("`during` needs a `length` above 0 and `start` + `length` up to `every`, which is at most {LONGEST_LOOP} beats."));
+    }
+    if ![fade_in, fade_out]
+        .iter()
+        .all(|fade| (0.0..=length).contains(fade))
+    {
+        return Err("the fades of `during` go from 0 to its length.".into());
+    }
+    if ![from, to].iter().all(|part| (0.0..=1.0).contains(part)) {
+        return Err("`from` and `to` in `during` go from 0.0 to 1.0.".into());
+    }
+    Ok(())
 }
 
 /// How long this takes when the music is as fast as Autoscript expects.
@@ -119,7 +150,25 @@ fn rises(points: &[f32], looped: bool) -> usize {
 }
 
 /// Flashes per second on one light.
-fn flashes(kind: &EffectKind) -> f32 {
+fn flashes(effect: &Effect) -> f32 {
+    let mut rate = flashes_inside(&effect.kind);
+    // The way back can reach a light right after the way there.
+    if rate > 0.0 && effect.pattern.turns == Turns::BackAndForth {
+        rate *= 2.0;
+    }
+    let shows = match &effect.kind {
+        EffectKind::Curve { curves, .. } => curves.iter().any(|c| gives_light(c.attribute)),
+        EffectKind::Colour { .. } => true,
+        EffectKind::Position { .. } => false,
+    };
+    match effect.during {
+        // It goes on and off once in every loop.
+        Some(during) if shows => rate + 1.0 / seconds(Time::Beats(during.every)),
+        _ => rate,
+    }
+}
+
+fn flashes_inside(kind: &EffectKind) -> f32 {
     match kind {
         EffectKind::Position { .. } => 0.0,
         // There and back again is one flash.
@@ -127,7 +176,16 @@ fn flashes(kind: &EffectKind) -> f32 {
             colours,
             delay,
             fade,
-        } if colours.len() > 1 => 0.5 / (seconds(*delay) + seconds(*fade)),
+            style,
+        } if colours.len() > 1 && seconds(*delay) + seconds(*fade) > 0.0 => {
+            let step = seconds(*delay) + seconds(*fade);
+            match style {
+                Style::Round => 0.5 / step,
+                // There are eight flickers in a round, up or down. The waves of the liquid pass each
+                // light up to four times.
+                Style::Flames | Style::Liquid => 4.0 / (step * colours.len() as f32),
+            }
+        }
         EffectKind::Colour { .. } => 0.0,
         EffectKind::Curve {
             curves,
@@ -149,6 +207,21 @@ fn flashes(kind: &EffectKind) -> f32 {
     }
 }
 
+/// Whether two effects can play at the same time.
+fn meet(one: Option<During>, other: Option<During>) -> bool {
+    match (one, other) {
+        (Some(a), Some(b)) if a.every == b.every => {
+            a.start < b.start + b.length && b.start < a.start + a.length
+        }
+        _ => true,
+    }
+}
+
+/// Whether an effect that was there already flashes in the same way.
+fn same_flashes(old: &Effect, new: &Effect) -> bool {
+    old.kind == new.kind && old.pattern.turns == new.pattern.turns && old.during == new.during
+}
+
 /// The strobe limit, and what the show had before. Agents may keep what is there already, also when
 /// it is faster.
 pub struct Limit<'a> {
@@ -167,10 +240,10 @@ impl Limit<'_> {
             let old = self.before.iter().filter_map(|old| old.values.get(id));
             check_channels(values, &old.collect::<Vec<_>>())?;
         }
-        let mut together: BTreeMap<FixtureId, f32> = BTreeMap::new();
+        let mut known: BTreeMap<FixtureId, Vec<(Option<During>, f32)>> = BTreeMap::new();
         for effect in &look.effects {
             let mut old = self.before.iter().flat_map(|look| &look.effects);
-            if old.any(|old| old.kind == effect.kind) {
+            if old.any(|old| same_flashes(old, effect)) {
                 continue;
             }
             if let EffectKind::Curve { curves, .. } = &effect.kind {
@@ -178,7 +251,7 @@ impl Limit<'_> {
                     return Err(OWN_STROBE.into());
                 }
             }
-            let rate = flashes(&effect.kind);
+            let rate = flashes(effect);
             if rate > self.per_second * 1.001 {
                 return Err(
                     self.too_fast(&format!("An effect flashes {rate:.1} times per second."))
@@ -187,9 +260,10 @@ impl Limit<'_> {
             // Curves on the same light can flash in turns.
             if matches!(effect.kind, EffectKind::Curve { .. }) {
                 for id in project.members(&effect.fixtures, &effect.groups) {
-                    let all = together.entry(id).or_default();
-                    *all += rate;
-                    if *all > self.per_second * 1.001 {
+                    let on_light = known.entry(id).or_default();
+                    on_light.push((effect.during, rate));
+                    let at_once = on_light.iter().filter(|(d, _)| meet(*d, effect.during));
+                    if at_once.map(|(_, rate)| rate).sum::<f32>() > self.per_second * 1.001 {
                         let what = "The effects on one light flash too fast together.";
                         return Err(self.too_fast(what));
                     }

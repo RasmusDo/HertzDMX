@@ -98,8 +98,8 @@ impl<'a> Layer<'a> {
 
     /// Turns the other colours off, so the light shows this colour alone. Lights that cannot mix
     /// colours stay as they are. A part that only has white, in a light that mixes, gives the white
-    /// part of the colour.
-    pub fn set_colour(&mut self, id: FixtureId, [red, green, blue]: [f32; 3]) {
+    /// part of the colour. Below a `strength` of 1.0, some of the colour before remains.
+    pub fn set_colour(&mut self, id: FixtureId, [red, green, blue]: Rgb, strength: f32) {
         let below = self.below;
         for part in self.parts(id) {
             let Some(known) = below.get(&part) else {
@@ -127,7 +127,8 @@ impl<'a> Layer<'a> {
                     a if a.is_colour() || a.is_filter() => 0.0,
                     _ => continue,
                 };
-                self.set_part(part, attribute, value);
+                let before = self.get(part, attribute).unwrap_or(value);
+                self.set_part(part, attribute, lerp(before, value, strength));
             }
         }
     }
@@ -169,7 +170,7 @@ impl<'a> Layer<'a> {
             if mixes(known) {
                 // In a light with zones, its own number would be all of them.
                 let zoned = self.parts(part).nth(1).is_some();
-                self.set_colour(if zoned { rest_id(part) } else { part }, colour);
+                self.set_colour(if zoned { rest_id(part) } else { part }, colour, 1.0);
                 wanted = [1.0; 3];
             }
             for wheel in wheels.into_iter().flatten() {

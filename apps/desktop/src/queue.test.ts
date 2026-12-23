@@ -40,6 +40,16 @@ test("while an effect is dragged, only its newest shape waits, and other effects
     effect(1, 8, 2, { scene: 1, step: 1 }), effect(1, 10, 2, { scene: 1, step: 2 })]);
 });
 
+test("while a block is dragged, only the newest effects of the same drag wait", async () => {
+  const sent: Command[] = [];
+  const queue = createQueue(async (command) => { sent.push(command); await Promise.resolve(); }, () => {});
+  const drag = (gesture: number, step?: StepPlace): Command => ({ type: "setEffects", effects: [], gesture, step });
+  const from = (beat: number): Command => ({ type: "playEffectsFrom", beat });
+  [drag(1), drag(1), drag(1), drag(2), drag(2, { scene: 1, step: 1 }), from(1), from(2)].forEach(queue);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(sent).toEqual([drag(1), drag(1), drag(2), drag(2, { scene: 1, step: 1 }), from(2)]);
+});
+
 test("cutting the lasers goes before everything that waits, and cancels turning them on", async () => {
   const sent: string[] = [];
   let go = () => {};

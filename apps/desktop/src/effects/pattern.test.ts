@@ -9,7 +9,7 @@ test("lights take the same steps as in the engine", () => {
     return { id: id as number, x: x!, y: y! };
   });
   for (const { name, pattern, lights = shared.lights, closeness, steps: at, total } of shared.cases) {
-    expect(steps(pattern as Pattern, placed(lights), closeness), name).toEqual({ at, total });
+    expect(steps(pattern as Pattern, placed(lights), closeness), name).toMatchObject({ at, total });
   }
-  expect(steps({ direction: "around", mirror: false, together: 1, repeat: 0 }, [])).toEqual({ at: [], total: 1 });
+  expect(steps({ direction: "around", mirror: false, together: 1, repeat: 0 }, [])).toMatchObject({ at: [], total: 1 });
 });

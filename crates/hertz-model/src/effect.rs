@@ -31,7 +31,51 @@ pub struct Effect {
     pub beat_master: Option<MasterId>,
     #[serde(default)]
     pub speed_master: Option<MasterId>,
+    /// Without this, the effect plays all the time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub during: Option<During>,
+    /// Stays in the look without doing anything.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
     pub kind: EffectKind,
+}
+
+/// The part of a loop in which an effect plays, in beats of its beat master. It starts from its
+/// beginning every time, and leaves the lights to everything below for the rest of the loop.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct During {
+    pub start: f32,
+    pub length: f32,
+    /// How long the whole loop is.
+    pub every: f32,
+    #[serde(default)]
+    pub fade_in: f32,
+    #[serde(default)]
+    pub fade_out: f32,
+    /// How strong it is at the start and at the end, from 0.0 to 1.0.
+    #[serde(default = "full")]
+    pub from: f32,
+    #[serde(default = "full")]
+    pub to: f32,
+}
+
+fn full() -> f32 {
+    1.0
+}
+
+impl During {
+    /// How strong the effect is `beats` after the start of the loop. `None` when it does not play.
+    pub fn strength(&self, beats: f64) -> Option<f32> {
+        let at = (beats - f64::from(self.start)) as f32;
+        if !(0.0..self.length).contains(&at) {
+            return None;
+        }
+        let part = |passed: f32, fade: f32| if fade > 0.0 { passed / fade } else { 1.0 };
+        let fades = part(at, self.fade_in).min(part(self.length - at, self.fade_out));
+        let level = self.from + (self.to - self.from) * at / self.length;
+        Some((fades.min(1.0) * level).clamp(0.0, 1.0))
+    }
 }
 
 pub type PaletteId = u32;
@@ -71,6 +115,8 @@ pub enum EffectKind {
         colours: Vec<[f32; 3]>,
         delay: Time,
         fade: Time,
+        #[serde(default, skip_serializing_if = "Style::is_round")]
+        style: Style,
     },
     Curve {
         curves: Vec<Curve>,
@@ -89,7 +135,29 @@ pub enum EffectKind {
         /// Moves around the position below instead of `path.center`.
         #[serde(default)]
         relative: bool,
+        /// The first and the last light move the furthest, away from each other.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fan: bool,
     },
+}
+
+/// How colours spread over the lights.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Style {
+    /// One after the other, in the order of the pattern.
+    #[default]
+    Round,
+    /// Flow into each other over the stage, without any order.
+    Liquid,
+    /// Every light or zone flickers between them by itself.
+    Flames,
+}
+
+impl Style {
+    fn is_round(&self) -> bool {
+        *self == Self::Round
+    }
 }
 
 impl EffectKind {
@@ -245,6 +313,7 @@ pub fn effect_templates() -> Vec<EffectTemplate> {
                 colours: colours.to_vec(),
                 delay,
                 fade,
+                style: Style::Round,
             },
         }
     };
@@ -285,6 +354,7 @@ pub fn effect_templates() -> Vec<EffectTemplate> {
             },
             duration: Time::Beats(8.0),
             relative: true,
+            fan: false,
         },
     };
     vec![

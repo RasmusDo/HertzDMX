@@ -331,6 +331,17 @@ impl Clocks {
         }
     }
 
+    /// The start of something that is `beats` beats into its way on the beat that is closest now.
+    pub fn start_from(&self, beats: f64) -> Origin {
+        let mut origin = self.start();
+        origin.beats.values_mut().for_each(|beat| *beat -= beats);
+        let ms = beats / self.beats_per_ms(MAIN_MASTER);
+        for (id, position) in &mut origin.speeds {
+            *position -= ms * self.speed_value(*id);
+        }
+        origin
+    }
+
     /// A start in the past, for a step that began between two frames.
     pub fn start_before(&self, passed: &Passed, master: MasterId) -> Origin {
         let mut origin = self.start();
@@ -359,6 +370,19 @@ impl Origin {
 
     pub fn ms(&self, clocks: &Clocks, id: MasterId) -> f64 {
         clocks.speed_position(id) - self.speeds.get(&id).copied().unwrap_or(0.0)
+    }
+}
+
+impl Clocks {
+    /// The start of something that has run for `beats` until now.
+    pub fn start_ago(&self, beat: MasterId, speed: MasterId, beats: f64) -> Origin {
+        let from = self.beat_position(beat) - beats;
+        let ms = self.beat(beat).steps(from, 0.0, 1.0);
+        let effect_time = ms * self.speed_value(speed);
+        Origin {
+            beats: BTreeMap::from([(beat, from)]),
+            speeds: BTreeMap::from([(speed, self.speed_position(speed) - effect_time)]),
+        }
     }
 }
 
