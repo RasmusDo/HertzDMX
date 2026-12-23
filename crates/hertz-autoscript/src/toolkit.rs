@@ -6,7 +6,9 @@ use crate::colours::Rgb;
 use crate::drops::turn_white;
 use crate::random::Random;
 use crate::rig::{alternate, ids, units, Colour, Head, Kind, Light};
-use crate::script::{by_model, Function, Maker, Parts, Positions};
+use crate::script::{
+    by_model, Function, Maker, Parts, Positions, ANYWHERE, AROUND, DOWN, OUT, RIGHT, THEATER,
+};
 use crate::travel::{
     blink, colours as colour_effect, flash, hit, hits, random_flash, random_spark, rise, swell,
     travel, Motion, Travel,
@@ -91,8 +93,19 @@ pub fn make(maker: &mut Maker, parts: &Parts, scheme: &[Rgb], seed: u32) -> Vec<
 }
 
 impl<'a> Toolkit<'_, 'a> {
-    fn add(&mut self, function: Function, name: impl Into<String>, shots: Shots) {
+    fn add(&mut self, function: Function, name: impl Into<String>, mut shots: Shots) {
         let name = name.into();
+        // Lamps without a colour to choose have no scene that turns them on otherwise.
+        if matches!(function, Function::Dimmer | Function::Strobe) {
+            for light in &self.maker.rig.lights {
+                let lamps = light.lamps();
+                for part in light.parts.iter().filter(|_| !lamps.is_empty()) {
+                    for (_, look) in &mut shots {
+                        look.values.entry(*part).or_default().extend(&lamps);
+                    }
+                }
+            }
+        }
         self.parts.push(Part {
             function,
             name,
@@ -234,7 +247,30 @@ impl<'a> Toolkit<'_, 'a> {
                 steady(look)
             }));
         }
-        for (name, shots) in made {
+        let rolling: Vec<&Light> = {
+            let all = self.maker.rig.lights.iter().filter(|l| !l.is_partial());
+            all.filter(|l| !l.roll(true).is_empty()).collect()
+        };
+        if !rolling.is_empty() {
+            for (name, fast) in [("Roll", false), ("Roll fast", true)] {
+                let mut look = aim(forward);
+                for light in &rolling {
+                    look.values.insert(light.id, light.roll(fast));
+                }
+                made.push((name, steady(look)));
+            }
+        }
+        for (name, mut shots) in made {
+            // The next movement ends a roll.
+            for (_, look) in &mut shots {
+                for light in &rolling {
+                    let rest = light.mode.defaults();
+                    let values = look.values.entry(light.id).or_default();
+                    for attribute in light.roll(true).into_keys() {
+                        values.entry(attribute).or_insert(rest[&attribute]);
+                    }
+                }
+            }
             self.add(Function::Movement, name, shots);
         }
     }
@@ -262,16 +298,21 @@ impl<'a> Toolkit<'_, 'a> {
         let beats = |beats: f32| beats / self.speed;
         let mut made: Vec<(&str, Shots)> = Vec::new();
         let zooming: Vec<&Light> = {
-            let zooming = lights.iter().filter(|l| l.has(Attribute::Zoom));
+            let zooming = lights.iter().filter(|l| l.zoom().is_some());
             zooming.copied().collect()
         };
         let maker = &*self.maker;
         if !zooming.is_empty() {
             let zoom = |points: &[(f32, f32, Line)], length: f32, spread: f32| {
                 let mut look = open.clone();
-                let kind = curve(Attribute::Zoom, points, beats(length), Blend::Replace);
-                let runs = travel(&zooming, Travel::CenterOut);
-                maker.run(&mut look, runs, spread, &kind);
+                zoom_curve(
+                    maker,
+                    &mut look,
+                    zooming.clone(),
+                    points,
+                    spread,
+                    beats(length),
+                );
                 steady(look)
             };
             let swell = [
@@ -442,6 +483,7 @@ impl<'a> Toolkit<'_, 'a> {
                 maker.chase_zones(&mut look, &units, Travel::CenterOut, 2.0 / speed);
                 steady(look)
             }));
+            made.extend(self.zone_dimmers(pulse, step));
             // One light alone does this in "Left and right".
             if lights.len() > 1 {
                 made.push(("Every other zone", {
@@ -458,6 +500,57 @@ impl<'a> Toolkit<'_, 'a> {
         for (name, shots) in made {
             self.add(Function::Dimmer, name, shots);
         }
+    }
+
+    /// Patterns that every light with zones runs by itself.
+    fn zone_dimmers(&self, pulse: f32, step: f32) -> Vec<(&'static str, Shots)> {
+        let maker = &*self.maker;
+        let lights = maker.rig.patterned();
+        if lights.is_empty() {
+            return Vec::new();
+        }
+        let speed = self.speed;
+        let inside = |pattern, kind: EffectKind, offset, alternate| {
+            let mut look = Look::default();
+            maker.inside(&mut look, &lights, pattern, &kind, offset, alternate);
+            steady(look)
+        };
+        let grids = lights.iter().all(|l| l.grid);
+        let falls = lights.iter().all(|l| l.grid || l.upright);
+        let round = if grids {
+            AROUND
+        } else if falls {
+            DOWN
+        } else {
+            RIGHT
+        };
+        let rain = if falls { DOWN } else { ANYWHERE };
+        let mut made = vec![
+            (
+                "Zone ripple",
+                inside(OUT, hit(0.0, 2.0 / speed), 0.0, false),
+            ),
+            ("Zone spin", inside(round, hit(0.0, 2.0 / speed), 0.0, true)),
+            (
+                "Zone rain",
+                inside(rain, hit(0.0, 2.0 / speed), 0.382, false),
+            ),
+            ("Zone drums", {
+                let mut look = Look::default();
+                for (zones, kind) in maker.rings(&lights).into_iter().zip(two_step(step)) {
+                    look.add_effect(maker.effect(zones, 0.0, 0.0, kind));
+                }
+                steady(look)
+            }),
+        ];
+        if maker.places(&lights, false) >= 2 * THEATER as usize {
+            made.push(("Zone theater", {
+                let mut look = Look::default();
+                look.add_effect(maker.theater(&lights, Travel::Across, 2.0 * pulse));
+                steady(look)
+            }));
+        }
+        made
     }
 
     // Strobes. They are timed with the dimmers, because every model has other speeds on its strobe
@@ -616,6 +709,14 @@ impl<'a> Toolkit<'_, 'a> {
                 let fade = flow(Travel::Across, 0.0, 0.0, 8.0);
                 made.push(("Color fade".into(), fade));
             }
+            let patterned = mixing.iter().filter(|l| l.zones.len() > 2);
+            let patterned: Vec<&Light> = patterned.copied().collect();
+            if !patterned.is_empty() {
+                let mut look = solid(0);
+                let kind = colour_effect(scheme, 0.0, beats(4.0 / scheme.len() as f32));
+                maker.inside(&mut look, &patterned, OUT, &kind, 0.0, false);
+                made.push(("Zone color ripple".into(), steady(look)));
+            }
             if maker.places(&mixing, false) > 2 {
                 let wave = flow(Travel::Across, 360.0, 0.0, 2.0);
                 made.push(("Color wave".into(), wave));
@@ -704,6 +805,34 @@ fn tilt(
         } else {
             maker.trail(look, travel(&lights, Travel::CenterOut), &kind, beats);
         }
+    }
+}
+
+/// Opens and closes the beams, from 0.0 for narrow to 1.0 for wide. Models that count the other way
+/// around get a curve of their own.
+pub fn zoom_curve(
+    maker: &Maker,
+    look: &mut Look,
+    lights: Vec<&Light>,
+    points: &[(f32, f32, Line)],
+    spread: f32,
+    beats: f32,
+) {
+    let mut models: Vec<([f32; 2], Vec<&Light>)> = Vec::new();
+    for light in lights {
+        let Some(ends) = light.zoom() else {
+            continue;
+        };
+        match models.iter_mut().find(|(other, _)| *other == ends) {
+            Some((_, same)) => same.push(light),
+            None => models.push((ends, vec![light])),
+        }
+    }
+    for ([narrow, wide], lights) in models {
+        let place = |y: f32| narrow + (wide - narrow) * y;
+        let points: Vec<_> = points.iter().map(|&(x, y, l)| (x, place(y), l)).collect();
+        let kind = curve(Attribute::Zoom, &points, beats, Blend::Replace);
+        maker.run(look, travel(&lights, Travel::CenterOut), spread, &kind);
     }
 }
 

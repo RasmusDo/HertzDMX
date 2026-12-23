@@ -25,9 +25,9 @@ const ENERGIES: [Energy, string, string][] = [
   ["peak", "Peak", "Pulses, chases and fast movement"], ["strobe", "Strobe", "The whole stage flashes until you stop it"],
 ];
 const FUNCTIONS: [Function, string, string][] = [
-  ["movement", "Movement", "Fans, snaps, waves, sweeps and fly-outs for moving heads"],
+  ["movement", "Movement", "Fans, snaps, waves, sweeps and fly-outs for lights that move"],
   ["beam", "Zoom and gobos", "Zoom, gobos and prisms, for the lights that have them"],
-  ["dimmer", "Dimmer", "Pulses, chases and drum patterns such as kick and snare"],
+  ["dimmer", "Dimmer", "Pulses, chases, drum patterns, and patterns inside lights with zones"],
   ["strobe", "Strobe", "Flashes all together, in turns, at random or on the snare"],
   ["colour", "Color", "Single colors, color changes and chases"],
 ];

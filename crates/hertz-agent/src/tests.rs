@@ -377,6 +377,12 @@ fn makes_a_show_from_nothing() {
         .unwrap()
         .keys()
         .any(|id| ids.contains(&id.parse::<u32>().unwrap().into())));
+    let single = test.ok(
+        "make_looks",
+        json!({ "functions": ["dimmer"], "speed": 2, "trail": 0, "schemes": ["Ocean"] }),
+    );
+    let names = single["scenes"].as_array().unwrap().iter();
+    assert!(names.clone().any(|scene| scene["name"] == "Pulse"));
     // Everything that Autoscript makes can be read and sent back.
     let all = test.ok("get_items", json!({ "kind": "scene" }));
     assert_eq!(

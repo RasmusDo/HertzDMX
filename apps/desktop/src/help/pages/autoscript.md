@@ -18,12 +18,19 @@ Forward, Fan out, Cross, Straight up and Crowd. Aim those five at your real stag
 
 Lasers and smoke machines are left out.
 
+Autoscript looks at what each light can do:
+
+- UV lights get a look of their own, "blacklight", which leaves the other lights low. Color lights with UV lamps join in.
+- Lights with zoom are wide in calm looks and narrow in loud ones. They close bar by bar in a build-up.
+- Bars and strobes that only tilt move with the moving heads, and the heads of a spider light move one after another.
+- Heads that can turn without an end do so in drops and in "tornado".
+
 ## Only for some lights
 
 Select lights on the stage view, right-click one of them and choose **Autoscript for these lights**. You can also press
 **Selected** and **Single functions** in the panel. Each scene then does one thing for these lights:
 
-- **Movement**: fans, snaps, sweeps, waves, ballyhoo, can-can and fly-outs.
+- **Movement**: fans, snaps, sweeps, waves, ballyhoo, can-can and fly-outs, and "Roll" for heads that turn without an end.
 - **Zoom and gobos**: also prisms, for lights that have them.
 - **Dimmer**: pulses, chases, and drum patterns such as "Kick and snare" and "Half-time".
 - **Strobe**: all together, in turns, at random or on the snare.
@@ -73,6 +80,16 @@ To play them by hand, start the build-up on the first beat of a bar and press th
 
 Some lights have parts that can show different things, such as pixel bars. Waves, chases, sparkles, colors and strobes then run
 through all the zones along the stage, and not only from light to light. One pixel bar is enough for most looks.
+
+Lights with three or more zones also get patterns that run inside each light:
+
+- "zone ripple" runs from the middle of each light to its edge.
+- "zone spin" goes around in a panel or a ring, and from end to end in a bar. Every other light runs the other way.
+- "zone rain" falls through panels and upright bars.
+- "zone theater" lights every fourth zone, and they all move on together.
+- "zone drums" hits the kick in the middle of each light and the snare at its edge.
+
+There is more for them:
 
 - Every color scheme with more than one color gets a preset such as "Ocean on zones", which gives neighboring zones different colors.
 - **Single functions** also has "Zone colors", "Zone color swap" and "Every other zone" for them.

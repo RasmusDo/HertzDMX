@@ -33,6 +33,8 @@ pub enum Kind {
     /// Warm white light towards the audience, or a lamp on a dimmer. They take a moment to go dark,
     /// so they hit slowly instead of flashing.
     Blinder,
+    /// Only ultraviolet, which makes white clothes glow and hardly lights anything else.
+    Blacklight,
     Mover,
     /// Lights a part of the stage in a colour.
     Wash,
@@ -76,7 +78,7 @@ pub struct Light<'a> {
     /// Only means something for lights that move.
     pub head: Head,
     pub colour: Colour,
-    /// Pan and tilt range in degrees, for lights that move.
+    /// Pan and tilt range in degrees, for lights that move. Some only do one of the two.
     pub reach: Option<[f32; 2]>,
     /// From -1.0 at one end of the stage to 1.0 at the other.
     pub across: f32,
@@ -88,6 +90,12 @@ pub struct Light<'a> {
     pub zones: Vec<FixtureId>,
     /// Parts for white light alone in a light that also has colours, with what makes them white.
     pub white_zones: Vec<(FixtureId, Values)>,
+    /// The zones do not stand in one line, like in a panel or a ring.
+    pub grid: bool,
+    /// The zones stand from the back to the front and not from side to side.
+    pub upright: bool,
+    /// Several of its parts tilt or pan by themselves, like the heads of a spider light.
+    pub jointed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -158,6 +166,74 @@ impl Light<'_> {
         [degrees[0] / reach[0], degrees[1] / reach[1]]
     }
 
+    /// What gives light in a lamp that cannot mix colours. Nothing for one that is only dimmed.
+    pub fn lamps(&self) -> Values {
+        if self.colour == Colour::Mixes {
+            return Values::new();
+        }
+        let lamps = self.mode.defaults().into_keys().filter(|a| a.is_colour());
+        let (dark, lit): (Vec<_>, Vec<_>) = lamps.partition(|a| *a == Attribute::Uv);
+        let lamps = if lit.is_empty() { dark } else { lit };
+        lamps.into_iter().map(|lamp| (lamp, 1.0)).collect()
+    }
+
+    /// The values for a narrow beam and for a wide one.
+    pub fn zoom(&self) -> Option<[f32; 2]> {
+        const PROGRAMS: [&str; 7] = [
+            "auto", "function", "slow", "fast", "grow", "shrink", "opposite",
+        ];
+        let mut channels = self.mode.channels.iter();
+        let channel = channels.find(|c| c.attribute == Attribute::Zoom && c.fine == 0)?;
+        let plain = channel.ranges.iter().find(|range| {
+            let label = range.label.to_lowercase();
+            !PROGRAMS.iter().any(|word| label.contains(word))
+        });
+        let (from, to, label) = match plain {
+            Some(range) => (range.from, range.to, range.label.to_lowercase()),
+            None if channel.ranges.is_empty() => (0, 255, String::new()),
+            None => return None,
+        };
+        let ends = [from, to].map(|value| f32::from(value) / 255.0);
+        let narrows = channel.degrees.is_some_and(|[from, to]| from > to);
+        if narrows || label.contains("wide to narrow") {
+            return Some([ends[1], ends[0]]);
+        }
+        Some(ends)
+    }
+
+    /// Everything that shapes the beam or turns the head without an end, at rest and with the beam
+    /// half open. Every look sets all of it, so that nothing of the look before goes on.
+    pub fn shape(&self) -> Values {
+        const SHAPES: [Attribute; 7] = [
+            Attribute::Gobo,
+            Attribute::GoboRotation,
+            Attribute::Prism,
+            Attribute::PrismRotation,
+            Attribute::PanRotation,
+            Attribute::TiltRotation,
+            Attribute::Zoom,
+        ];
+        let mut values = self.mode.defaults();
+        values.retain(|attribute, _| SHAPES.contains(attribute));
+        match self.zoom() {
+            Some([narrow, wide]) => {
+                values.insert(Attribute::Zoom, (narrow + wide) / 2.0);
+            }
+            None => {
+                values.remove(&Attribute::Zoom);
+            }
+        }
+        values
+    }
+
+    /// Turns the head or the bar around and around, for lights that can.
+    pub fn roll(&self, fast: bool) -> Values {
+        let turns = [Attribute::PanRotation, Attribute::TiltRotation].into_iter();
+        turns
+            .filter_map(|attribute| Some((attribute, self.spin(attribute, fast)?)))
+            .collect()
+    }
+
     /// The value in the middle of every range of this channel that fits.
     fn places(&self, attribute: Attribute, fits: impl Fn(&str) -> bool) -> Vec<f32> {
         let mut channels = self.mode.channels.iter();
@@ -204,7 +280,7 @@ impl Light<'_> {
         let channel = channels.find(|c| c.attribute == attribute && c.fine == 0)?;
         channel.ranges.iter().find_map(|range| {
             let label = range.label.to_lowercase();
-            if !label.contains("rotat") {
+            if !label.contains("rotat") && !label.contains("continuous") {
                 return None;
             }
             let (from, to) = label.split_once(" to ")?;
@@ -228,46 +304,76 @@ impl Light<'_> {
         })
     }
 
-    /// Places on the colour wheel with the colour they show.
+    /// Where a light keeps its ready-made colours.
+    pub fn wheel_channel(&self) -> Attribute {
+        if self.has(Attribute::ColourWheel) {
+            Attribute::ColourWheel
+        } else {
+            Attribute::ColourPreset
+        }
+    }
+
+    /// Places on the colour wheel, or among the ready-made colours, with the colour they show.
     pub fn wheel(&self) -> Vec<(f32, [f32; 3])> {
+        let attribute = self.wheel_channel();
         let wheel = self.mode.channels.iter();
-        let mut wheel = wheel.filter(|c| c.attribute == Attribute::ColourWheel && c.fine == 0);
+        let mut wheel = wheel.filter(|c| c.attribute == attribute && c.fine == 0);
         let ranges = wheel.next().map_or(&[][..], |c| &c.ranges);
         let single = ranges.iter().filter(|r| r.colours.len() == 1);
         single
             .map(|range| {
                 let value = (f32::from(range.from) + f32::from(range.to)) / 2.0 / 255.0;
                 let mut values = self.mode.defaults();
-                values.insert(Attribute::ColourWheel, value);
+                values.extend(self.lamps());
+                values.insert(attribute, value);
                 (value, self.mode.colour(&values))
             })
+            // Some lists begin with a place that is dark.
+            .filter(|(_, colour)| colour.iter().any(|part| *part > 0.0))
             .collect()
     }
 }
 
 /// Imported files often have no categories, so the name has to do.
-fn kind(profile: Option<&FixtureProfile>, moves: bool, coloured: bool) -> Kind {
+fn kind(profile: Option<&FixtureProfile>, light: &Light) -> Kind {
     let is = |category: &str, word: &str| {
         profile.is_some_and(|p| {
             let named = p.manufacturer != GENERIC && p.name.to_lowercase().contains(word);
             named || p.categories.iter().any(|c| c == category)
         })
     };
-    if moves {
+    let lamps = light.lamps();
+    let turns = light.has(Attribute::Pan) && light.has(Attribute::Tilt);
+    let blinder = is("Blinder", "blinder");
+    let strobe = is("Strobe", "strobe");
+    // Many are listed as both, with what they are made for first.
+    let strobe_first = profile.is_some_and(|p| {
+        let mut listed = p
+            .categories
+            .iter()
+            .filter(|c| *c == "Strobe" || *c == "Blinder");
+        listed.next().is_some_and(|c| c == "Strobe") && !p.name.to_lowercase().contains("blinder")
+    });
+    // A strobe on a motor that only tilts is still a strobe.
+    let flashes = blinder || strobe;
+    if light.reach.is_some() && (turns || !flashes) {
         Kind::Mover
-    } else if is("Blinder", "blinder") {
-        // Many of them are listed as strobes too.
+    } else if !light.has_colour() && lamps.contains_key(&Attribute::Uv) {
+        Kind::Blacklight
+    } else if blinder && !strobe_first {
         Kind::Blinder
-    } else if is("Strobe", "strobe") {
+    } else if flashes {
         Kind::Strobe
-    } else if !coloured {
+    } else if !light.has_colour() {
         Kind::Blinder
     } else {
         Kind::Wash
     }
 }
 
-type Zones = (Vec<FixtureId>, Vec<(FixtureId, Values)>);
+/// The parts that take turns, those for white light, and whether the first ones form a grid or an
+/// upright line.
+type Zones = (Vec<FixtureId>, Vec<(FixtureId, Values)>, [bool; 2]);
 
 fn zones(project: &Project, fixture: &Fixture, mode: &Mode) -> Zones {
     if project.zone_count(fixture) == 0 {
@@ -284,11 +390,31 @@ fn zones(project: &Project, fixture: &Fixture, mode: &Mode) -> Zones {
         let lamps = zone.resting.keys().filter(|a| a.is_white());
         (id(zone), lamps.map(|a| (*a, 1.0)).collect())
     });
-    (main.iter().map(id).collect(), white.collect())
+    let several = |axis: usize| {
+        let places = main
+            .iter()
+            .map(|zone| (zone.place[axis] * 50.0).round() as i32);
+        places.collect::<BTreeSet<_>>().len() > 1
+    };
+    let shape = [several(0) && several(1), !several(0) && several(1)];
+    (main.iter().map(id).collect(), white.collect(), shape)
+}
+
+/// True if at least two parts of a light move by themselves.
+fn jointed(mode: &Mode) -> bool {
+    let moving = mode
+        .channels
+        .iter()
+        .filter(|c| matches!(c.attribute, Attribute::Pan | Attribute::Tilt));
+    moving
+        .filter_map(|c| c.pixel)
+        .collect::<BTreeSet<_>>()
+        .len()
+        > 1
 }
 
 fn reach(mode: &Mode) -> Option<[f32; 2]> {
-    if !mode.has(Attribute::Pan) || !mode.has(Attribute::Tilt) {
+    if !mode.has(Attribute::Pan) && !mode.has(Attribute::Tilt) {
         return None;
     }
     let range = |attribute, usual| {
@@ -331,7 +457,7 @@ impl<'a> Rig<'a> {
             let profile = project.profiles.iter().find(|p| p.id == fixture.profile_id);
             let categories = profile.map_or(&[][..], |p| &p.categories);
             let is = |names: &[&str]| categories.iter().any(|c| names.contains(&c.as_str()));
-            let (mut zones, mut white_zones) = zones(project, fixture, mode);
+            let (mut zones, mut white_zones, [grid, upright]) = zones(project, fixture, mode);
             let mut mixes = mode.has(Attribute::Red) || mode.has(Attribute::Cyan);
             let resting = project.resting(fixture.id).unwrap_or_default();
             if !whole {
@@ -378,13 +504,16 @@ impl<'a> Rig<'a> {
                 parts,
                 zones,
                 white_zones,
+                grid,
+                upright,
+                jointed: project.zone_count(fixture) > 0 && jointed(mode),
             };
             if mixes {
                 light.colour = Colour::Mixes;
             } else if whole && !light.wheel().is_empty() {
                 light.colour = Colour::Wheel;
             }
-            light.kind = kind(profile, light.reach.is_some(), light.has_colour());
+            light.kind = kind(profile, &light);
             placed.push((fixture, light));
         }
 
@@ -439,6 +568,11 @@ impl<'a> Rig<'a> {
         } else {
             Vec::new()
         }
+    }
+
+    /// Lights with enough zones for a pattern inside each of them.
+    pub fn patterned(&self) -> Vec<&Light<'a>> {
+        self.only(|light| light.zones.len() > 2)
     }
 
     pub fn coloured(&self) -> Vec<&Light<'a>> {
@@ -539,8 +673,10 @@ pub fn turn_on(look: &mut Look, light: &Light) {
         // The zones share the shutter, and each has a dimmer of its own.
         values.remove(&Attribute::Dimmer);
         for part in &light.parts {
-            let dimmer = Values::from([(Attribute::Dimmer, 1.0)]);
-            look.values.insert(*part, dimmer);
+            let mut own = light.lamps();
+            values.retain(|attribute, _| !own.contains_key(attribute));
+            own.insert(Attribute::Dimmer, 1.0);
+            look.values.insert(*part, own);
         }
         if !values.is_empty() {
             look.values.insert(rest_id(light.id), values);
@@ -558,6 +694,10 @@ fn full(light: &Light) -> Values {
     }
     if light.has(Attribute::Strobe) {
         values.insert(Attribute::Strobe, 0.0);
+    }
+    values.extend(light.lamps());
+    if !light.is_partial() {
+        values.extend(light.shape());
     }
     values
 }

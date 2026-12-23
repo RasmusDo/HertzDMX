@@ -6,16 +6,16 @@ use crate::random::Random;
 use crate::rig::{
     alternate, ids, lines, rows, turn_on, units, Colour, Head, Kind, LeftOut, Light, Rig,
 };
-use crate::toolkit::{add_prism, Part};
+use crate::toolkit::{add_prism, two_step, zoom_curve, Part};
 use crate::travel::{
-    blink, colours as colour_effect, flash, hit, mirror, spark, swell, travel, Motion, Run, Travel,
-    HAS_MIDDLE,
+    blink, colours as colour_effect, flash, hit, mirror, quiet, spark, swell, travel, Motion, Run,
+    Travel, HAS_MIDDLE,
 };
 use hertz_engine::NewLooks;
 use hertz_model::{
     fixture_of, next_id, zone_of, Attribute, Direction, Effect, EffectKind, FixtureId, Group,
-    GroupId, Look, Palette, PaletteId, Pattern, Phase, Preset, PresetId, PresetKind, PresetUse,
-    Project, Scene, SceneId, SceneSettings, Step, StepTiming, Time, Values, Wait,
+    GroupId, Line, Look, Palette, PaletteId, Pattern, Phase, Preset, PresetId, PresetKind,
+    PresetUse, Project, Scene, SceneId, SceneSettings, Step, StepTiming, Time, Values, Wait,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -93,6 +93,24 @@ pub struct Parts {
 pub const STROBE_LIMITS: RangeInclusive<f32> = 3.0..=15.0;
 
 const LONGEST_TRAIL: f32 = 4.0;
+
+/// How many zones share one lit one in a theater chase.
+pub(crate) const THEATER: u32 = 4;
+
+/// The ways through the zones of one light.
+const fn way(direction: Direction) -> Pattern {
+    Pattern {
+        direction,
+        mirror: false,
+        together: 1,
+        repeat: 0,
+    }
+}
+pub(crate) const OUT: Pattern = way(Direction::Out);
+pub(crate) const AROUND: Pattern = way(Direction::Around);
+pub(crate) const RIGHT: Pattern = way(Direction::Right);
+pub(crate) const DOWN: Pattern = way(Direction::Front);
+pub(crate) const ANYWHERE: Pattern = way(Direction::Random);
 
 /// One new scene, for the list in the interface.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -280,8 +298,11 @@ impl<'a> Maker<'a> {
         self.group("Moving heads", &self.rig.movers());
         let washes = self.rig.only(|l| l.has_colour() && l.reach.is_none());
         self.group("Color lights", &washes);
-        let whites = self.rig.only(|l| !l.has_colour() && l.reach.is_none());
+        let whites = self
+            .rig
+            .only(|l| !l.has_colour() && l.reach.is_none() && l.kind != Kind::Blacklight);
         self.group("White lights", &whites);
+        self.group("UV lights", &self.rig.kind(Kind::Blacklight));
         let rows = rows(&all);
         let count = rows.len();
         // Lights that stand all over the place have as many rows as lights.
@@ -398,7 +419,12 @@ impl<'a> Maker<'a> {
                     (Attribute::Tilt, (0.5 + tilt).clamp(0.0, 1.0)),
                 ])
             };
-            let own: BTreeMap<_, _> = movers.iter().map(|l| (l.id, values(l))).collect();
+            let own = movers.iter().map(|light| {
+                let mut values = values(light);
+                values.retain(|attribute, _| light.has(*attribute));
+                (light.id, values)
+            });
+            let own: BTreeMap<_, _> = own.collect();
             // For moving lights added later.
             let values = values(movers[movers.len() / 2]);
             self.preset(name, PresetKind::Values { values, own })
@@ -514,6 +540,43 @@ impl<'a> Maker<'a> {
         }
     }
 
+    /// The same pattern in every one of these lights by itself, through its own zones. Every next
+    /// light starts `offset` of a round later, and with `alternate` every other one runs the other
+    /// way.
+    pub fn inside(
+        &self,
+        look: &mut Look,
+        lights: &[&Light],
+        pattern: Pattern,
+        kind: &EffectKind,
+        offset: f32,
+        alternate: bool,
+    ) {
+        for (number, light) in lights.iter().enumerate() {
+            let back = alternate && number % 2 == 1;
+            let spread = if back { -360.0 } else { 360.0 };
+            let start = 360.0 * offset * number as f32;
+            let effect = self.effect(light.zones.clone(), start, spread, kind.clone());
+            look.add_effect(Effect {
+                zones: true,
+                pattern,
+                ..effect
+            });
+        }
+    }
+
+    /// The zones around the middle of every light, and those further out.
+    pub fn rings(&self, lights: &[&Light]) -> [Vec<FixtureId>; 2] {
+        let mut rings = [Vec::new(), Vec::new()];
+        for light in lights {
+            let (steps, total) = self.steps(light.zones.clone(), Travel::CenterOut);
+            for (id, step) in steps {
+                rings[usize::from(step > 0 && 2 * step + 1 >= total)].push(id);
+            }
+        }
+        rings
+    }
+
     /// The step that every unit takes on its way over the stage, and how many there are.
     fn steps(&self, units: Vec<FixtureId>, how: Travel) -> (Vec<(FixtureId, usize)>, usize) {
         let mut effect = self.through_zones(units.clone(), how, hit(0.0, 1.0));
@@ -616,6 +679,16 @@ impl<'a> Maker<'a> {
         }
     }
 
+    /// One of every few zones is lit, and all of them move on together, like the lamps around the
+    /// sign of a theater.
+    pub fn theater(&self, lights: &[&Light], how: Travel, beats: f32) -> Effect {
+        let zones = lights.iter().flat_map(|l| l.zones.clone()).collect();
+        let kind = blink(1.0 / THEATER as f32, beats);
+        let mut effect = self.through_zones(zones, how, kind);
+        effect.pattern.repeat = THEATER;
+        effect
+    }
+
     pub fn chase_zones(&self, look: &mut Look, zones: &[FixtureId], how: Travel, beats: f32) {
         let mut effect = self.through_zones(zones.to_vec(), how, blink(0.5, beats));
         let cast = self.project.cast(&effect);
@@ -652,6 +725,37 @@ impl<'a> Maker<'a> {
     }
 
     fn motion(
+        &self,
+        look: &mut Look,
+        movers: &[&Light],
+        motion: Motion,
+        degrees: [f32; 2],
+        beats: f32,
+    ) {
+        // A light with several heads moves them one after another.
+        let (jointed, movers): (Vec<&Light>, Vec<_>) = movers.iter().partition(|l| l.jointed);
+        for (number, light) in jointed.into_iter().enumerate() {
+            let (motion, degrees) = motion.along_one(light, degrees);
+            let kind = motion.kind(light.turn(degrees), beats);
+            let start = 360.0 * self.trail / beats * number as f32;
+            let spread = if self.trail > 0.0 { 360.0 } else { 0.0 };
+            look.add_effect(Effect {
+                zones: true,
+                ..self.effect(vec![light.id], start, spread, kind)
+            });
+        }
+        for axes in [[true, true], [false, true], [true, false]] {
+            let same = |l: &&Light| [Attribute::Pan, Attribute::Tilt].map(|a| l.has(a)) == axes;
+            let same: Vec<&Light> = movers.iter().copied().filter(same).collect();
+            if let Some(first) = same.first() {
+                let (motion, degrees) = motion.along_one(first, degrees);
+                self.heads(look, &same, motion, degrees, beats);
+            }
+        }
+    }
+
+    /// Moves lights that all have the same motors.
+    fn heads(
         &self,
         look: &mut Look,
         movers: &[&Light],
@@ -770,6 +874,18 @@ impl<'a> Maker<'a> {
         result.iter().map(|lights| ids(lights)).collect()
     }
 
+    /// Every light has one colour and its neighbours have others, which keeps a pattern inside of the
+    /// lights easy to see.
+    fn light_colours(&self, lights: &[&Light], count: usize) -> Vec<Vec<FixtureId>> {
+        let mut result = vec![Vec::new(); count];
+        for line in lines(lights) {
+            for (i, light) in line.into_iter().enumerate() {
+                result[i % count].extend(&light.parts);
+            }
+        }
+        result
+    }
+
     /// Zones side by side get different colours. Every light is in the first list too, so that nothing
     /// of it keeps an old colour, and the zones in the other lists then change theirs.
     pub fn zone_colours(&self, lights: &[&Light], count: usize) -> Vec<Vec<FixtureId>> {
@@ -867,7 +983,11 @@ impl<'a> Maker<'a> {
         let group = self.by_lights.get(&ids(&lights));
         let group = group.and_then(|id| self.project.group(*id));
         let every = |keep: fn(&Light) -> bool| lights.iter().all(|l| keep(l));
-        let heads = |head| lights.iter().all(|l| l.reach.is_some() && l.head == head);
+        let heads = |head| {
+            lights
+                .iter()
+                .all(|l| l.kind == Kind::Mover && l.head == head)
+        };
         let whole = Rig::new(self.project, &BTreeSet::new());
         let lights = match group {
             Some(group) => group.name.as_str(),
@@ -876,9 +996,10 @@ impl<'a> Maker<'a> {
             None if heads(Head::Beam) => "Beams",
             None if heads(Head::Spot) => "Spots",
             None if heads(Head::Wash) => "Moving washes",
-            None if every(|l| l.reach.is_some()) => "Moving heads",
+            None if every(|l| l.kind == Kind::Mover) => "Moving heads",
             None if every(|l| l.kind == Kind::Strobe) => "Strobes",
             None if every(|l| l.kind == Kind::Blinder) => "Blinders",
+            None if every(|l| l.kind == Kind::Blacklight) => "UV lights",
             None if every(|l| l.kind == Kind::Wash) => "Color lights",
             None => "My lights",
         };
@@ -896,8 +1017,60 @@ impl<'a> Maker<'a> {
         }
     }
 
-    /// Pictures for spots, and prisms that turn one beam into many. Slow looks stay clean.
+    /// How wide the beams are: soft light for calm looks and narrow beams for hard ones. In a
+    /// build-up they close bar by bar, and in a drop they open and close again with every bar.
+    fn open_beams(&self, energy: Energy, steps: &mut [(StepTiming, Look)]) {
+        let mut beats = 0.0;
+        for (timing, look) in steps {
+            let bar = (beats / 4.0) as usize;
+            for light in &self.rig.lights {
+                let Some([narrow, wide]) = light.zoom() else {
+                    continue;
+                };
+                let beam = light.reach.is_some() && light.head != Head::Wash;
+                let open = match energy {
+                    Energy::Calm => 0.9,
+                    Energy::Groove => 0.5,
+                    Energy::Build => [0.9, 0.6, 0.3, 0.0][bar.min(3)],
+                    Energy::Drop => [0.0, 0.7][bar % 2],
+                    Energy::Peak if beam => 0.1,
+                    Energy::Peak => 0.6,
+                    Energy::Strobe => 1.0,
+                };
+                // Lights that are not in the look stay as they are.
+                if let Some(values) = look.values.get_mut(&light.id) {
+                    let zoom = narrow + (wide - narrow) * open;
+                    values.insert(Attribute::Zoom, zoom);
+                }
+            }
+            if let Wait::Beats(length) = timing.wait {
+                beats += length;
+            }
+        }
+    }
+
+    /// Beams that open and close around the middle of the stage.
+    fn zoom_along(&self, look: &mut Look, points: &[(f32, f32, Line)], spread: f32, beats: f32) {
+        let zooming = self.rig.lights.iter();
+        let zooming = zooming
+            .filter(|l| look.values.contains_key(&l.id))
+            .collect();
+        zoom_curve(self, look, zooming, points, spread, beats);
+    }
+
+    /// Pictures for spots, prisms that turn one beam into many, and heads that turn without an end.
+    /// Slow looks stay clean.
     fn dress(&self, energy: Energy, steps: &mut [(StepTiming, Look)], random: &mut Random) {
+        self.open_beams(energy, steps);
+        if energy == Energy::Drop {
+            for (_, look) in &mut *steps {
+                for light in &self.rig.lights {
+                    if let Some(values) = look.values.get_mut(&light.id) {
+                        values.extend(light.roll(true));
+                    }
+                }
+            }
+        }
         let fast = match energy {
             Energy::Groove => false,
             Energy::Drop | Energy::Peak => true,
@@ -964,6 +1137,9 @@ impl<'a> Maker<'a> {
 
         let zoned = rig.zoned();
         let zones: Vec<FixtureId> = zoned.iter().flat_map(|l| l.zones.clone()).collect();
+        let patterned = rig.patterned();
+        // Zones that share their ultraviolet lamps cannot be told apart here, and do not need to be.
+        let glowing = rig.only(|l| l.has(Attribute::Uv) && !l.is_partial());
         let plain = |light: &&&Light| !zoned.iter().any(|zoned| zoned.id == light.id);
 
         for (name, energy) in RECIPES {
@@ -994,6 +1170,11 @@ impl<'a> Maker<'a> {
                 "swap" => several && self.places(&coloured, false) > 1,
                 "wave" => self.places(&lit, false) > 2,
                 "zone wave" | "zone chase" => !zoned.is_empty(),
+                "zone ripple" | "zone spin" | "zone drums" => !patterned.is_empty(),
+                "zone rain" => patterned.iter().any(|l| l.grid || l.upright),
+                "zone theater" => self.places(&patterned, false) >= 2 * THEATER as usize,
+                "blacklight" => !glowing.is_empty(),
+                "tornado" => rig.lights.iter().any(|l| !l.roll(true).is_empty()),
                 "center out" => self.places(&every, false) >= HAS_MIDDLE,
                 "chase" | "sparkle" => self.places(&every, false) > 2,
                 "hits" => self.places(&every, false) > 1,
@@ -1003,9 +1184,8 @@ impl<'a> Maker<'a> {
                 continue;
             }
             let used = match name {
-                "center out" | "zone chase" | "pulse" | "chase" | "sparkle" | "hits" | "strobe" => {
-                    &every
-                }
+                "center out" | "zone chase" | "pulse" | "chase" | "sparkle" | "hits" | "strobe"
+                | "blacklight" | "tornado" | "zone spin" | "zone theater" | "zone drums" => &every,
                 _ => &lit,
             };
             let mut look = Look::default();
@@ -1030,11 +1210,26 @@ impl<'a> Maker<'a> {
                 }
             };
             let split = self.split(&coloured, colours.len(), random);
+            let split = match name {
+                "zone rain" | "zone spin" | "zone theater" | "zone drums" => {
+                    self.light_colours(&coloured, colours.len())
+                }
+                _ => split,
+            };
             let across = random.pick(&[Travel::Across, Travel::Back]);
             let anywhere = random.pick(&[across, Travel::CenterOut, Travel::OutsideIn]);
             let swing = random.pick(&[Motion::Eight, Motion::Sides, Motion::Circle]);
             let mut title = name;
+            let mut zoom = None;
             let mut more = Vec::new();
+            // The patterns inside of lights leave the others to a slow or a hard beat.
+            let others = |look: &mut Look, kind: EffectKind| {
+                let zoned = |l: &&&Light| !patterned.iter().any(|zoned| zoned.id == l.id);
+                let others: Vec<&Light> = used.iter().filter(zoned).copied().collect();
+                if !others.is_empty() {
+                    look.add_effect(self.effect(ids(&others), 0.0, 0.0, kind));
+                }
+            };
             match name {
                 "wash" => {
                     paint(&mut look, &split, 0);
@@ -1052,6 +1247,12 @@ impl<'a> Maker<'a> {
                     paint(&mut look, &split, 0);
                     aim(&mut look, &|p| p.fan);
                     self.over(&mut look, &lit, false, anywhere, 180.0, &swell(0.3, 8.0));
+                    let breath = [
+                        (0.0, 0.3, Line::Smooth),
+                        (0.5, 1.0, Line::Smooth),
+                        (1.0, 0.3, Line::Linear),
+                    ];
+                    zoom = Some((breath, 180.0, 8.0));
                     self.movement(&mut look, &movers, Motion::Eight, [30.0, 15.0], 16.0);
                 }
                 "wave" => {
@@ -1127,7 +1328,122 @@ impl<'a> Maker<'a> {
                     paint(&mut look, &split, 0);
                     aim(&mut look, &|p| p.forward);
                     look.add_effect(self.effect(ids(&every), 0.0, 0.0, hit(0.05, 1.0)));
+                    // Lenses are slow, so they take a whole bar.
+                    let punch = [
+                        (0.0, 1.0, Line::Linear),
+                        (0.7, 0.0, Line::Linear),
+                        (1.0, 1.0, Line::Linear),
+                    ];
+                    zoom = Some((punch, 0.0, 4.0));
                     self.movement(&mut look, &movers, Motion::UpDown, [0.0, 50.0], 4.0);
+                }
+                "blacklight" => {
+                    // Pure ultraviolet, with a little colour around it.
+                    let glows = |id: &FixtureId| glowing.iter().any(|l| l.id == fixture_of(*id));
+                    let mut colourful = split.clone();
+                    for lights in &mut colourful {
+                        lights.retain(|id| !glows(id));
+                    }
+                    paint(&mut look, &colourful, 0);
+                    aim(&mut look, &|p| p.forward);
+                    for light in &glowing {
+                        let lamps = light.mode.defaults().into_keys();
+                        let lamps = lamps.filter(|a| a.is_colour() || a.is_filter());
+                        let values = look.values.entry(light.id).or_default();
+                        // A closed filter keeps the colours of the other lamps back.
+                        values.extend(lamps.map(|a| (a, if a.is_filter() { 1.0 } else { 0.0 })));
+                        values.insert(Attribute::Uv, 1.0);
+                    }
+                    let dark = |l: &&Light| !glows(&l.id);
+                    let whites = every.iter().copied().filter(|l| dark(l) && !l.has_colour());
+                    light_up(&mut look, &whites.collect::<Vec<_>>(), 0.0);
+                    let around: Vec<&Light> = coloured.iter().copied().filter(dark).collect();
+                    if !around.is_empty() {
+                        let kind = &quiet(0.05, 0.35, 16.0);
+                        self.over(&mut look, &around, false, anywhere, 360.0, kind);
+                    }
+                    self.movement(&mut look, &movers, Motion::Circle, [30.0, 20.0], 32.0);
+                }
+                "tornado" => {
+                    paint(&mut look, &split, 0);
+                    aim(&mut look, &|p| p.fan);
+                    for light in every.iter().filter(|l| !l.is_partial()) {
+                        let values = look.values.entry(light.id).or_default();
+                        values.extend(light.roll(true));
+                    }
+                    self.over(&mut look, &every, false, across, 360.0, &hit(0.2, 2.0));
+                    // The heads that turn by themselves only tilt, and the others circle with them.
+                    self.movement(&mut look, &movers, Motion::Circle, [90.0, 40.0], 4.0);
+                }
+                "zone ripple" => {
+                    paint(&mut look, &split, 0);
+                    aim(&mut look, &|p| p.fan);
+                    let offset = random.pick(&[0.0, 0.25, 0.5]);
+                    let mixes = |l: &&Light| l.colour == Colour::Mixes;
+                    let (mixing, rest): (Vec<_>, Vec<_>) =
+                        patterned.iter().copied().partition(mixes);
+                    if several && !mixing.is_empty() {
+                        let kind = colour_effect(colours, 0.0, 4.0 / colours.len() as f32);
+                        self.inside(&mut look, &mixing, OUT, &kind, offset, false);
+                        self.inside(&mut look, &rest, OUT, &hit(0.1, 2.0), offset, false);
+                    } else {
+                        self.inside(&mut look, &patterned, OUT, &hit(0.1, 2.0), offset, false);
+                    }
+                    others(&mut look, swell(0.3, 4.0));
+                    self.movement(&mut look, &movers, swing, [40.0, 20.0], 8.0);
+                }
+                "zone rain" => {
+                    paint(&mut look, &split, 0);
+                    aim(&mut look, &|p| p.up);
+                    let upright = |l: &&Light| l.grid || l.upright;
+                    let (falling, flat): (Vec<_>, Vec<_>) =
+                        patterned.iter().copied().partition(upright);
+                    // Neighbours are far apart in the round, so that it does not look like a wave.
+                    self.inside(&mut look, &falling, DOWN, &hit(0.0, 2.0), 0.382, false);
+                    self.inside(&mut look, &flat, ANYWHERE, &hit(0.0, 4.0), 0.382, false);
+                    others(&mut look, swell(0.2, 8.0));
+                    self.movement(&mut look, &movers, Motion::Circle, [30.0, 20.0], 16.0);
+                }
+                "zone spin" => {
+                    paint(&mut look, &split, 0);
+                    aim(&mut look, &|p| p.cross);
+                    let (round, flat): (Vec<_>, Vec<_>) =
+                        patterned.iter().copied().partition(|l| l.grid);
+                    let (along, upright): (Vec<_>, Vec<_>) =
+                        flat.into_iter().partition(|l| !l.upright);
+                    for (lights, pattern) in [(round, AROUND), (along, RIGHT), (upright, DOWN)] {
+                        self.inside(&mut look, &lights, pattern, &hit(0.0, 2.0), 0.0, true);
+                    }
+                    others(&mut look, hit(0.05, 1.0));
+                    self.movement(&mut look, &movers, Motion::Circle, [50.0, 30.0], 4.0);
+                }
+                "zone theater" => {
+                    paint(&mut look, &split, 0);
+                    aim(&mut look, &|p| p.fan);
+                    look.add_effect(self.theater(&patterned, across, 2.0));
+                    others(&mut look, hit(0.05, 2.0));
+                    self.movement(&mut look, &movers, Motion::Sides, [60.0, 0.0], 8.0);
+                }
+                "zone drums" => {
+                    paint(&mut look, &split, 0);
+                    let rings = self.rings(&patterned);
+                    if several {
+                        // The kick and the snare have a colour each.
+                        let has_colour = |id: &FixtureId| {
+                            coloured.iter().any(|light| light.id == fixture_of(*id))
+                        };
+                        let mut colourful = rings.clone();
+                        for ring in &mut colourful {
+                            ring.retain(has_colour);
+                        }
+                        paint(&mut look, &colourful, 0);
+                    }
+                    aim(&mut look, &|p| p.cross);
+                    for (zones, kind) in rings.into_iter().zip(two_step(1.0)) {
+                        look.add_effect(self.effect(zones, 0.0, 0.0, kind));
+                    }
+                    others(&mut look, two_step(1.0)[1].clone());
+                    self.movement(&mut look, &movers, Motion::UpDown, [0.0, 40.0], 4.0);
                 }
                 "chase" => {
                     paint(&mut look, &split, 0);
@@ -1178,6 +1494,9 @@ impl<'a> Maker<'a> {
             let steps = std::iter::once(look).chain(more);
             let mut steps: Vec<_> = steps.map(|look| (timing.clone(), look)).collect();
             self.dress(energy, &mut steps, random);
+            if let Some((points, spread, beats)) = zoom {
+                self.zoom_along(&mut steps[0].1, &points, spread, beats);
+            }
             self.scene(
                 format!("{folder} {title}"),
                 &folder,
@@ -1278,15 +1597,18 @@ impl<'a> Maker<'a> {
 }
 
 /// From calm to wild, as they appear in the scene list.
-pub(crate) const RECIPES: [(&str, Energy); 24] = [
+pub(crate) const RECIPES: [(&str, Energy); 31] = [
     ("wash", Energy::Calm),
     ("drift", Energy::Calm),
     ("breathe", Energy::Calm),
+    ("blacklight", Energy::Calm),
     ("wave", Energy::Groove),
     ("center out", Energy::Groove),
     ("color chase", Energy::Groove),
     ("swap", Energy::Groove),
     ("zone wave", Energy::Groove),
+    ("zone ripple", Energy::Groove),
+    ("zone rain", Energy::Groove),
     ("build", Energy::Build),
     ("climb", Energy::Build),
     ("drop", Energy::Drop),
@@ -1300,6 +1622,10 @@ pub(crate) const RECIPES: [(&str, Energy); 24] = [
     ("pulse", Energy::Peak),
     ("chase", Energy::Peak),
     ("zone chase", Energy::Peak),
+    ("zone spin", Energy::Peak),
+    ("zone theater", Energy::Peak),
+    ("zone drums", Energy::Peak),
+    ("tornado", Energy::Peak),
     ("sparkle", Energy::Peak),
     ("hits", Energy::Peak),
     ("strobe", Energy::Strobe),

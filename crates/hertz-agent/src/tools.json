@@ -1239,7 +1239,33 @@
               "strobe"
             ]
           },
-          "description": "What kinds of looks to make."
+          "description": "What kinds of whole looks to make. Leave it out when you ask for functions."
+        },
+        "functions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "movement",
+              "beam",
+              "dimmer",
+              "strobe",
+              "colour"
+            ]
+          },
+          "description": "Makes scenes that each do one thing for the lights, to combine freely, instead of whole looks. beam is zoom, gobos and prisms. The dimmer scenes have patterns that run through the zones inside each light."
+        },
+        "speed": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 4,
+          "description": "Only for functions. 1 follows the beat, 0.5 is half as fast."
+        },
+        "trail": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4,
+          "description": "How many beats each moving head is behind the one next to it. 0 moves them all together."
         },
         "schemes": {
           "type": "array",
@@ -1298,7 +1324,6 @@
         }
       },
       "required": [
-        "energies",
         "schemes"
       ]
     },
