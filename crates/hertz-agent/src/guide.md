@@ -17,7 +17,7 @@ Values go from 0.0 to 1.0. What a light can do stands under `attributes` in `get
 
 Colours are `[red, green, blue]` from 0.0 to 1.0.
 
-A light with zones, such as a pixel bar, is made of parts. The number of the whole light sets all of them. One zone alone has the id `light + 65536 * zone`, where zones count from 1.
+A light with zones, such as a pixel bar, is made of parts. The number of the whole light sets all of them. One zone alone has the id `light + 65536 * zone`, where zones count from 1. `zonePlaces` in `get_show` says where each zone is, seen from the middle of the light, so effects can use only some of them: the outer ones, every second one, or one row. `whiteZones` are the ones without colour, such as the white bar between the colour segments of a strobe. Give that bar effects of its own.
 
 ## Looks
 
@@ -42,7 +42,7 @@ Times are `{ "unit": "ms", "value": 500 }` or `{ "unit": "beats", "value": 4 }`.
 
 ## Effects
 
-An effect animates `fixtures`, `groups` or both. `phase.spread` divides degrees over the lights: 0 moves them all together, 360 runs one whole wave across them, and a negative number runs the other way. `pattern.direction` is the order they go in: picked, together, right, left, front, back, out, in, diagonal, around or random. `pattern.mirror` makes both halves mirror each other. `zones: true` gives every zone a step of its own, so that all zones together are one picture that the pattern runs across. Lights without zones take part as one step.
+An effect animates `fixtures`, `groups` or both. `phase.spread` divides degrees over the lights: 0 moves them all together, 360 runs one whole wave across them, and a negative number runs the other way. `pattern.direction` is the order they go in: picked, together, right, left, front, back, out, in, diagonal, around, spiral, rows or random. `pattern.mirror` makes both halves mirror each other. `zones: true` gives every zone a step of its own, so that all zones together are one picture that the pattern runs across. Lights without zones take part as one step.
 
 With `zones: true`, `pattern.inside` runs the pattern inside each light instead, such as every ring spinning around its own middle:
 
@@ -53,7 +53,9 @@ With `zones: true`, `pattern.inside` runs the pattern inside each light instead,
     "delay": { "unit": "beats", "value": 0 }, "fade": { "unit": "beats", "value": 1 } } }
 ```
 
-`offset` divides degrees over the lights, so 0 keeps them in step and 360 starts them one after the other over a whole round. `order` is the direction in which the lights start, right without it. `alternate` makes every second light run the other way. Good choices for `direction` are right for a bar, around or out for a ring, and diagonal or out for a square panel.
+`offset` divides degrees over the lights, so 0 keeps them in step and 360 starts them one after the other over a whole round. `order` is the direction in which the lights start, right without it. `alternate` makes every second light run the other way. Good choices for `direction` are right for a bar, around, spiral or out for a ring, and diagonal, rows or out for a square panel.
+
+`pattern.turns` says what follows a round. `backAndForth` runs every second round the other way. With `startOver` every round begins anew for all lights: a curve that stays at 1 until its end then fills a row of lights one after the other.
 
 Colours that change, holding each for `delay` and taking `fade` to the next:
 
@@ -62,6 +64,8 @@ Colours that change, holding each for `delay` and taking `fade` to the next:
   "kind": { "type": "colour", "colours": [[1, 0, 0], [0, 0, 1]],
     "delay": { "unit": "beats", "value": 0 }, "fade": { "unit": "beats", "value": 2 } } }
 ```
+
+`"style": "liquid"` lets the colours flow into each other over the stage, and `"flames"` lets every light or zone flicker between them. Both take one round, which is `delay` and `fade` for every colour. With both at 0, colours stand still, side by side when `spread` is 360.
 
 A curve on any attribute, here a pulse on every beat that runs from the middle outwards. `line.type` is linear, smooth or hold. `blend` is replace, highest or relative:
 
@@ -81,6 +85,22 @@ A movement of moving heads. `path.shape.type` is circle, eight, square or points
   "kind": { "type": "position", "relative": true, "duration": { "unit": "beats", "value": 8 },
     "path": { "shape": { "type": "circle" }, "size": [0.2, 0.15], "center": [0.5, 0.5], "rotation": 0 } } }
 ```
+
+`"fan": true` next to `path` moves the outer lights the furthest and away from each other. Use it with a `spread` of 0.
+
+### Effects one after the other
+
+`during` plays an effect only in a part of a loop, counted in beats from 0. Give every effect of a look the same `every`, and build a sequence from several: another chase after 8 beats, or strobes only in the last 4. The effect starts from its beginning each time. Here a pulse grows over the second half of 16 beats:
+
+```json
+{ "fixtures": [5, 6], "phase": { "start": 0, "spread": 360 }, "pattern": { "direction": "right", "turns": "backAndForth" },
+  "during": { "start": 8, "length": 8, "every": 16, "fadeIn": 1, "fadeOut": 0, "from": 0.2, "to": 1 },
+  "kind": { "type": "curve", "loop": true, "duration": { "unit": "beats", "value": 2 }, "blend": "replace",
+    "curves": [{ "attribute": "dimmer", "points": [
+      { "x": 0, "y": 1, "line": { "type": "linear" } }, { "x": 0.5, "y": 0, "line": { "type": "hold" } }] }] } }
+```
+
+While it does not play, the lights show the `set` values and the effects before it in the list. So leave the `dimmer` at 0 for dark gaps. Later effects win over earlier ones on the same light or zone. The user sees this as a timeline, with one track for each set of lights and a row for dimmer, colour, movement and so on. Give effects for the same lights the same `fixtures` in the same order, so that they share a track.
 
 ## Presets and palettes
 

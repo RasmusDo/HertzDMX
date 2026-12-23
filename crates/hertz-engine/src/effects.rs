@@ -1,11 +1,12 @@
 //! Works out what an effect does to a fixture at one moment.
 
 use crate::clock::{Clocks, Origin};
-use crate::layers::Layer;
+use crate::layers::{blend, Layer, Rgb};
 use hertz_model::{
-    Attribute, Blend, Cast, CurvePoint, Effect, EffectId, EffectKind, MasterId, Path, Project,
-    Random, Shape, Steps, Time, MAIN_MASTER,
+    Attribute, Blend, Cast, CurvePoint, Effect, EffectId, EffectKind, MasterId, Path, Pattern,
+    Project, Random, Shape, Steps, Style, Time, Turns, MAIN_MASTER,
 };
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::f32::consts::TAU;
@@ -76,6 +77,7 @@ pub fn cycles(effect: &Effect, clocks: &Clocks, origin: &Origin, masters: Master
             colours,
             delay,
             fade,
+            ..
         } => ([*delay, *fade], colours.len().max(1) as f64),
         EffectKind::Curve {
             random: Some(random),
@@ -265,6 +267,111 @@ fn scramble(number: u64) -> u64 {
     mixed ^ (mixed >> 31)
 }
 
+/// Where the loop of an effect is, in beats. `None` for one that plays all the time.
+pub fn loop_beat(
+    effect: &Effect,
+    clocks: &Clocks,
+    origin: &Origin,
+    masters: Masters,
+) -> Option<f64> {
+    let during = effect.during?;
+    // Just before the beat that the effect starts on, the end of the loop must not show.
+    let passed = origin
+        .steps(clocks, masters.of(effect).0, 1.0, 0.0)
+        .max(0.0);
+    let every = f64::from(during.every);
+    Some(if every > 0.0 { passed % every } else { passed })
+}
+
+/// How strong an effect is now and when it started. `None` while it does not play.
+fn playing<'o>(
+    effect: &Effect,
+    clocks: &Clocks,
+    origin: &'o Origin,
+    masters: Masters,
+) -> Option<(f32, Cow<'o, Origin>)> {
+    if effect.muted {
+        return None;
+    }
+    let (Some(during), Some(at)) = (effect.during, loop_beat(effect, clocks, origin, masters))
+    else {
+        return Some((1.0, Cow::Borrowed(origin)));
+    };
+    let strength = during.strength(at)?;
+    let (beat, speed) = masters.of(effect);
+    let start = clocks.start_ago(beat, speed, at - f64::from(during.start));
+    Some((strength, Cow::Owned(start)))
+}
+
+/// How far a unit is into its round, from 0.0 to 1.0. `cycles` counts the rounds of the first one.
+fn round_of(effect: &Effect, steps: &Steps, unit: usize, cycles: f64, repeats: bool) -> f32 {
+    let Pattern { inside, turns, .. } = effect.pattern;
+    let offset = inside.map_or(0.0, |inside| inside.offset) * steps.light[unit];
+    let (part, last) = (steps.part[unit], steps.last[unit]);
+    let spread = effect.phase.spread;
+    if turns == Turns::Onward {
+        let behind = f64::from((effect.phase.start + spread * part + offset) / 360.0);
+        let at = cycles - behind;
+        return if repeats {
+            wrap(at)
+        } else {
+            at.clamp(0.0, 1.0) as f32
+        };
+    }
+    let cycles = cycles - f64::from((effect.phase.start + offset) / 360.0);
+    let ahead = if spread < 0.0 { last - part } else { part };
+    let turn = |ahead: f32| (ahead * spread.abs() / 360.0).min(1.0);
+    let (round, now) = (cycles.floor(), wrap(cycles));
+    let back = |round: f64| turns == Turns::BackAndForth && round.rem_euclid(2.0) == 1.0;
+    let turn_in = |round: f64| turn(if back(round) { last - ahead } else { ahead });
+    let at = now - turn_in(round);
+    // The end of the round is where a light waits for its turn.
+    match turns {
+        _ if at >= 0.0 => at,
+        Turns::BackAndForth => (now + 1.0 - turn_in(round - 1.0)).clamp(0.0, 1.0),
+        _ => 1.0,
+    }
+}
+
+/// The colour at `x` of a round. The first part of each step holds it, and the rest fades.
+fn colour_at(colours: &[Rgb], x: f32, hold: f32) -> Rgb {
+    let at = x * colours.len() as f32;
+    let index = (at as usize).min(colours.len() - 1);
+    let within = at - index as f32;
+    let mix = if within > hold {
+        (within - hold) / (1.0 - hold)
+    } else {
+        0.0
+    };
+    // A light that waits for its turn keeps the last colour.
+    let next = colours[if x < 1.0 {
+        (index + 1) % colours.len()
+    } else {
+        index
+    }];
+    std::array::from_fn(|c| lerp(colours[index][c], next[c], mix))
+}
+
+/// Where in the colours a place on the stage is. The same after every whole round.
+fn liquid([x, y]: [f32; 2], cycles: f64, size: f32) -> f32 {
+    let time = wrap(cycles) * TAU;
+    let (x, y) = (x * size, y * size);
+    let waves = (x + time).sin() + (y * 1.9 - time * 2.0).sin() + ((x + y) * 1.3 + time).sin();
+    wrap(f64::from(0.5 + waves / 4.0))
+}
+
+/// How often a flame flickers in one round.
+const FLICKERS: f64 = 8.0;
+
+/// Where in the colours the flame of one light or zone is, from the first to the last.
+fn flame(id: u32, cycles: f64, colours: usize) -> f32 {
+    let seed = scramble(id.into());
+    let at = cycles * FLICKERS + (seed % 1024) as f64 / 1024.0;
+    let height = |flicker: f64| (scramble(seed ^ flicker as i64 as u64) % 1024) as f32 / 1024.0;
+    let height = lerp(height(at.floor()), height(at.floor() + 1.0), wrap(at));
+    height * (colours - 1) as f32 / colours as f32
+}
+
 pub fn apply(
     effect: &Effect,
     layer: &mut Layer,
@@ -273,18 +380,18 @@ pub fn apply(
     origin: &Origin,
     masters: Masters,
 ) {
-    let cycles = cycles(effect, clocks, origin, masters);
-    let behind = |unit: usize| {
-        let offset = effect.pattern.inside.map_or(0.0, |inside| inside.offset);
-        let degrees = effect.phase.start + effect.phase.spread * steps.part[unit];
-        f64::from((degrees + offset * steps.light[unit]) / 360.0)
+    let Some((strength, origin)) = playing(effect, clocks, origin, masters) else {
+        return;
     };
+    let cycles = cycles(effect, clocks, &origin, masters);
+    let round = |unit: usize| round_of(effect, steps, unit, cycles, true);
 
     match &effect.kind {
         EffectKind::Colour {
             colours,
             delay,
             fade,
+            style,
         } => {
             if colours.is_empty() {
                 return;
@@ -292,35 +399,31 @@ pub fn apply(
             let colours = layer.in_palette(colours);
             let hold = hold(*delay, *fade, clocks, masters.of(effect).0);
             for (id, unit) in &cast.members {
-                let at = wrap(cycles - behind(*unit)) * colours.len() as f32;
-                let index = (at as usize).min(colours.len() - 1);
-                let within = at - index as f32;
-                let mix = if within > hold {
-                    (within - hold) / (1.0 - hold)
-                } else {
-                    0.0
+                let phase = f64::from(effect.phase.start / 360.0);
+                let (place, hold) = match style {
+                    Style::Round => (round(*unit), hold),
+                    Style::Liquid => {
+                        let size = effect.phase.spread / 360.0;
+                        (liquid(cast.units[*unit].1, cycles - phase, size), 0.0)
+                    }
+                    Style::Flames => {
+                        let id = cast.units[*unit].0;
+                        (flame(id, cycles - phase, colours.len()), 0.0)
+                    }
                 };
-                let next = colours[(index + 1) % colours.len()];
-                layer.set_colour(
-                    *id,
-                    std::array::from_fn(|c| lerp(colours[index][c], next[c], mix)),
-                );
+                layer.set_colour(*id, colour_at(&colours, place, hold), strength);
             }
         }
         EffectKind::Curve {
             curves,
             looped,
-            blend,
+            blend: mode,
             random,
             ..
         } => {
-            let pulses = pulses(effect, cast, clocks, origin, masters);
+            let pulses = pulses(effect, cast, clocks, &origin, masters);
             for (id, unit) in &cast.members {
-                let x = if *looped {
-                    wrap(cycles - behind(*unit))
-                } else {
-                    (cycles - behind(*unit)).clamp(0.0, 1.0) as f32
-                };
+                let x = round_of(effect, steps, *unit, cycles, *looped);
                 for curve in curves {
                     let value = match random {
                         Some(_) => overlap(&curve.points, &pulses[*unit]),
@@ -330,26 +433,42 @@ pub fn apply(
                         let Some(below) = layer.get(part, curve.attribute) else {
                             continue;
                         };
-                        let value = match blend {
-                            Blend::Replace => value,
-                            Blend::Highest => value.max(below),
-                            Blend::Relative => below + value - 0.5,
+                        let dims = curve.attribute == Attribute::Dimmer;
+                        let value = match mode {
+                            Blend::Relative => below + (value - 0.5) * strength,
+                            Blend::Highest if dims => below.max(value * strength),
+                            // Fading in means from dark, whatever the light does below.
+                            Blend::Replace if dims => value * strength,
+                            Blend::Highest => {
+                                blend(curve.attribute, below, value.max(below), strength)
+                            }
+                            Blend::Replace => blend(curve.attribute, below, value, strength),
                         };
                         layer.set_part(part, curve.attribute, value);
                     }
                 }
             }
         }
-        EffectKind::Position { path, relative, .. } => {
+        EffectKind::Position {
+            path,
+            relative,
+            fan,
+            ..
+        } => {
             for (id, unit) in &cast.members {
-                let offset = position(path, wrap(cycles - behind(*unit)));
+                let mut offset = position(path, round(*unit));
+                if *fan && steps.last[*unit] > 0.0 {
+                    let side = steps.part[*unit] / steps.last[*unit] * 2.0 - 1.0;
+                    offset = offset.map(|along| along * side);
+                }
                 for (axis, attribute) in [Attribute::Pan, Attribute::Tilt].into_iter().enumerate() {
                     for part in layer.parts(*id) {
                         let Some(below) = layer.get(part, attribute) else {
                             continue;
                         };
                         let center = if *relative { below } else { path.center[axis] };
-                        layer.set_part(part, attribute, center + offset[axis]);
+                        let value = lerp(below, center + offset[axis], strength);
+                        layer.set_part(part, attribute, value);
                     }
                 }
             }

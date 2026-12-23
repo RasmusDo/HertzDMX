@@ -362,6 +362,19 @@ impl Origin {
     }
 }
 
+impl Clocks {
+    /// The start of something that has run for `beats` until now.
+    pub fn start_ago(&self, beat: MasterId, speed: MasterId, beats: f64) -> Origin {
+        let from = self.beat_position(beat) - beats;
+        let ms = self.beat(beat).steps(from, 0.0, 1.0);
+        let effect_time = ms * self.speed_value(speed);
+        Origin {
+            beats: BTreeMap::from([(beat, from)]),
+            speeds: BTreeMap::from([(speed, self.speed_position(speed) - effect_time)]),
+        }
+    }
+}
+
 /// Time spent in a fade or a wait, counted both ways so that either can end it.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Passed {

@@ -1,6 +1,6 @@
 use crate::clock::{Clocks, LiveBeat, Origin, Passed};
 use crate::edit::{NewLane, NewLooks, ScenePlace};
-use crate::effects::{cycles, places, Casts, Known, Masters};
+use crate::effects::{cycles, loop_beat, places, Casts, Known, Masters};
 use crate::lasers::LaserSlots;
 use crate::layers::{
     blend, cover, mark, render_look, EffectKey, Frame, Layer, Rgb, Source, Sources,
@@ -565,6 +565,8 @@ pub struct LiveEffect {
     /// Only for random effects: how far each light, or each zone in an effect with `zones`, is along
     /// the curve. 1.0 waits for its turn.
     pub places: Vec<f32>,
+    /// Only for effects that play during a part of a loop: how many beats the loop has run.
+    pub beat: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1079,7 +1081,9 @@ impl Show {
                 _ => programmer,
             });
             let effect = look.effects.iter().find(|e| e.id == key.1);
-            effect.is_some_and(|e| !matches!(e.kind, EffectKind::Curve { looped: false, .. }))
+            effect.is_some_and(|e| {
+                e.during.is_some() || !matches!(e.kind, EffectKind::Curve { looped: false, .. })
+            })
         };
         let mut shared = self.origins.iter().filter(|(key, _)| repeats(key));
         let shared = shared.next().map(|(_, origin)| origin.clone());
@@ -1305,6 +1309,7 @@ impl Show {
                     effect: effect.id,
                     cycles: cycles(effect, &self.clocks, origin, masters),
                     places: places(effect, &cast.0, &self.clocks, origin, masters),
+                    beat: loop_beat(effect, &self.clocks, origin, masters),
                 }
             })
             .collect()

@@ -249,13 +249,21 @@ impl Desk<'_> {
                     .fixtures
                     .iter()
                     .find(|f| f.profile_id == profile.id && f.mode == index)?;
-                Some(json!({
+                let mut known = json!({
                     "mode": index,
                     "name": mode.name,
                     "channels": mode.footprint(),
                     "zones": show.zone_count(light),
                     "attributes": attributes(&show, light.id),
-                }))
+                });
+                if show.zone_count(light) > 0 {
+                    let zones = mode.zones();
+                    let places = zones.iter().map(|zone| zone.place);
+                    known["zonePlaces"] = places.collect();
+                    let white = zones.iter().filter(|zone| zone.only_white);
+                    known["whiteZones"] = white.map(|zone| zone.number).collect();
+                }
+                Some(known)
             });
             json!({
                 "profile": profile.id,

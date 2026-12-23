@@ -468,6 +468,8 @@ impl<'a> Maker<'a> {
             },
             beat_master: None,
             speed_master: None,
+            during: None,
+            muted: false,
             kind,
         }
     }

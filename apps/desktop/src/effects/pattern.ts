@@ -15,7 +15,7 @@ export const IN_ORDER: Pattern = { direction: "picked", mirror: false, together:
 
 export const DIRECTIONS: [Direction, string][] = [
   ["together", "Together"], ["right", "To the right"], ["left", "To the left"], ["front", "To the front"], ["back", "To the back"],
-  ["out", "Middle out"], ["in", "Outside in"], ["diagonal", "Diagonal"], ["around", "Around"], ["random", "Random"], ["picked", "As picked"],
+  ["out", "Middle out"], ["in", "Outside in"], ["diagonal", "Diagonal"], ["around", "Around"], ["rows", "Row by row"], ["spiral", "Spiral"], ["random", "Random"], ["picked", "As picked"],
 ];
 
 /** Looks random, but is the same in the engine. This is the end of MurmurHash3. */
@@ -35,9 +35,29 @@ function around(x: number, y: number): number {
 
 const middle = (along: number[]) => (Math.min(...along) + Math.max(...along)) / 2;
 
+/** Numbers lights that are at about the same place alike, from the lowest key to the highest. */
+function inSteps(key: number[], tolerance: number): number[] {
+  const order = key.map((_, i) => i).sort((a, b) => key[a]! - key[b]!);
+  const at = key.map(() => 0);
+  let step = 0;
+  let first = key[order[0]!] ?? 0;
+  for (const light of order) {
+    if (key[light]! - first > tolerance) {
+      step += 1;
+      first = key[light]!;
+    }
+    at[light] = step;
+  }
+  return at;
+}
+
 /** Where each light is along the way. */
-function keys(direction: Direction, lights: Placed[]): number[] {
+function keys(direction: Direction, lights: Placed[], closeness: number): number[] {
   const [mx, my] = [middle(lights.map((l) => l.x)), middle(lights.map((l) => l.y))];
+  const rows = direction === "rows" ? inSteps(lights.map((l) => l.y - my), SAME_STEP * closeness) : [];
+  // More than the way along one row, so that the next one follows after it.
+  const width = Math.max(0, ...lights.map((l) => Math.abs(l.x - mx))) * 2 + 1;
+  const reach = Math.max(Number.MIN_VALUE, ...lights.map((l) => Math.hypot(l.x - mx, l.y - my)));
   return lights.map(({ id, ...light }, i) => {
     const [x, y] = [light.x - mx, light.y - my];
     switch (direction) {
@@ -52,6 +72,9 @@ function keys(direction: Direction, lights: Placed[]): number[] {
       case "diagonal": return x + y;
       case "around": return around(x, y);
       case "random": return mixed(id);
+      case "rows": return rows[i]! * width + (rows[i]! % 2 ? -x : x);
+      // The middle itself has no angle.
+      case "spiral": return Math.hypot(x, y) < 1e-6 ? 0 : around(x, y) + (Math.hypot(x, y) / reach) * TURN;
     }
   });
 }
@@ -81,20 +104,10 @@ function stepsInside(pattern: Pattern, { order, alternate }: Inside, units: Plac
 
 /** The steps of these lights or zones as one picture. */
 function along({ direction, mirror, together, repeat }: Pattern, lights: Placed[], closeness: number): { at: number[]; total: number } {
-  const key = keys(direction, lights);
-  const tolerance = (direction === "picked" || direction === "random" ? 0 : direction === "around" ? SAME_ANGLE : SAME_STEP) * closeness;
-  const order = lights.map((_, i) => i).sort((a, b) => key[a]! - key[b]!);
-  let at = lights.map(() => 0);
-  let step = 0;
-  let first = key[order[0]!] ?? 0;
-  for (const light of order) {
-    if (key[light]! - first > tolerance) {
-      step += 1;
-      first = key[light]!;
-    }
-    at[light] = step;
-  }
-  let total = step + 1;
+  const angle = direction === "around" || direction === "spiral";
+  const tolerance = (direction === "picked" || direction === "random" ? 0 : angle ? SAME_ANGLE : SAME_STEP) * closeness;
+  let at = inSteps(keys(direction, lights, closeness), tolerance);
+  let total = Math.max(0, ...at) + 1;
   if (mirror) {
     const last = total - 1;
     at = at.map((s) => Math.min(s, last - s));

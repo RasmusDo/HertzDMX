@@ -32,6 +32,29 @@ pub enum Direction {
     Around,
     /// Mixed, but in the same order every round.
     Random,
+    /// Along the first row from the back, and then along the next one the other way.
+    Rows,
+    /// Clockwise around the middle, and outwards at the same time.
+    Spiral,
+}
+
+/// What a light does between its turns.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Turns {
+    /// The next round follows without a gap.
+    #[default]
+    Onward,
+    /// Every second round runs the other way.
+    BackAndForth,
+    /// Every round starts anew for all lights, so what has begun stays until the end of the round.
+    StartOver,
+}
+
+impl Turns {
+    fn is_onward(&self) -> bool {
+        *self == Self::Onward
+    }
 }
 
 /// Every light runs the pattern through its own zones, instead of all zones being one large picture.
@@ -70,6 +93,8 @@ pub struct Pattern {
     /// Only for effects with `zones`. Lights without zones are one step each then.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inside: Option<Inside>,
+    #[serde(skip_serializing_if = "Turns::is_onward")]
+    pub turns: Turns,
 }
 
 impl Default for Pattern {
@@ -80,6 +105,7 @@ impl Default for Pattern {
             together: 1,
             repeat: 0,
             inside: None,
+            turns: Turns::Onward,
         }
     }
 }
@@ -95,6 +121,8 @@ pub struct Steps {
     pub part: Vec<f32>,
     /// The same for the way from light to light. 0.0 without `inside`.
     pub light: Vec<f32>,
+    /// The `part` of the last one on the way that each one is on.
+    pub last: Vec<f32>,
 }
 
 type Placed = (FixtureId, [f32; 2]);
@@ -111,6 +139,7 @@ impl Pattern {
         Steps {
             part: parts(&at, total),
             light: vec![0.0; at.len()],
+            last: vec![last_part(total); at.len()],
             at,
             total,
         }
@@ -145,6 +174,7 @@ impl Pattern {
             total: 1,
             part: vec![0.0; units.len()],
             light: vec![0.0; units.len()],
+            last: vec![0.0; units.len()],
         };
         for (index, (_, own)) in lights.iter().enumerate() {
             let (mut at, total) = self.along(&zones[index], closeness);
@@ -156,6 +186,7 @@ impl Pattern {
                 steps.at[*unit] = *step;
                 steps.part[*unit] = part;
                 steps.light[*unit] = late[index];
+                steps.last[*unit] = last_part(total);
             }
         }
         steps
@@ -163,7 +194,7 @@ impl Pattern {
 
     /// The steps of these lights or zones as one picture.
     fn along(&self, lights: &[Placed], closeness: f32) -> (Vec<usize>, usize) {
-        let keys = self.direction.keys(lights);
+        let keys = self.direction.keys(lights, f64::from(closeness));
         let tolerance = self.direction.tolerance() * f64::from(closeness);
         let mut at = in_steps(&keys, tolerance);
         let mut total = at.iter().max().map_or(1, |last| last + 1);
@@ -188,16 +219,29 @@ impl Direction {
     fn tolerance(self) -> f64 {
         match self {
             Self::Picked | Self::Random => 0.0,
-            Self::Around => SAME_ANGLE,
+            Self::Around | Self::Spiral => SAME_ANGLE,
             _ => SAME_STEP,
         }
     }
 
     /// Where each light is along the way.
-    fn keys(self, lights: &[Placed]) -> Vec<f64> {
+    fn keys(self, lights: &[Placed], closeness: f64) -> Vec<f64> {
         let middle = middle(lights);
-        let keys = lights.iter().enumerate().map(|(i, (id, [x, y]))| {
-            let (x, y) = (f64::from(*x) - middle[0], f64::from(*y) - middle[1]);
+        let from_middle = |axis: usize| {
+            let away = move |(_, place): &Placed| f64::from(place[axis]) - middle[axis];
+            lights.iter().map(away).collect::<Vec<_>>()
+        };
+        let (xs, ys) = (from_middle(0), from_middle(1));
+        let rows = match self {
+            Self::Rows => in_steps(&ys, SAME_STEP * closeness),
+            _ => vec![0; lights.len()],
+        };
+        // More than the way along one row, so that the next one follows after it.
+        let width = xs.iter().fold(0.0_f64, |most, x| most.max(x.abs())) * 2.0 + 1.0;
+        let reach = xs.iter().zip(&ys).map(|(x, y)| x.hypot(*y));
+        let reach = reach.fold(0.0_f64, f64::max).max(f64::MIN_POSITIVE);
+        let keys = lights.iter().enumerate().map(|(i, (id, _))| {
+            let (x, y) = (xs[i], ys[i]);
             match self {
                 Self::Picked => i as f64,
                 Self::Together => 0.0,
@@ -210,6 +254,11 @@ impl Direction {
                 Self::Diagonal => x + y,
                 Self::Around => around(x, y),
                 Self::Random => f64::from(mixed(*id)),
+                Self::Rows if rows[i] % 2 == 1 => rows[i] as f64 * width - x,
+                Self::Rows => rows[i] as f64 * width + x,
+                // The middle itself has no angle.
+                Self::Spiral if x.hypot(y) < 1e-6 => 0.0,
+                Self::Spiral => around(x, y) + x.hypot(y) / reach * TAU,
             }
         });
         keys.collect()
@@ -229,6 +278,10 @@ fn middle(lights: &[Placed]) -> [f64; 2] {
 
 fn parts(at: &[usize], total: usize) -> Vec<f32> {
     at.iter().map(|step| *step as f32 / total as f32).collect()
+}
+
+fn last_part(total: usize) -> f32 {
+    (total - 1) as f32 / total as f32
 }
 
 /// The angle clockwise from the top, from 0 to a whole turn.
@@ -333,6 +386,7 @@ mod tests {
         let third = 1.0 / 3.0;
         let late = [0.0, 0.0, 0.0, 0.0, third, third, 2.0 * third];
         assert_eq!(steps.light, late);
+        assert_eq!(steps.last, [0.75, 0.75, 0.75, 0.75, 0.5, 0.5, 0.0]);
 
         // Whole lights have nothing inside, so they go one after the other as always.
         let whole = [(1, [0.0, 0.0]), (2, [1.0, 0.0])];
@@ -341,7 +395,7 @@ mod tests {
 
     #[test]
     fn no_lights_are_no_problem() {
-        let directions = [Direction::Picked, Direction::Out, Direction::Around];
+        let directions = [Direction::Picked, Direction::Rows, Direction::Spiral];
         for direction in directions {
             let pattern = Pattern {
                 direction,
@@ -349,6 +403,7 @@ mod tests {
                 together: 0,
                 repeat: 3,
                 inside: Some(Inside::default()),
+                turns: Turns::BackAndForth,
             };
             assert_eq!(pattern.steps(&[], 1.0).total, 1);
         }

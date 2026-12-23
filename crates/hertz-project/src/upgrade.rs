@@ -77,7 +77,8 @@ fn sizes_are_new(_: &mut Value) {}
 /// is found by itself in older ones.
 fn zones_are_new(_: &mut Value) {}
 
-/// Version 11 can run a pattern inside each light. Older effects run over all zones as one picture.
+/// Version 11 can run a pattern inside each light, and play an effect only during a part of a loop.
+/// Older effects run over all zones as one picture, and play all the time.
 fn patterns_inside_are_new(_: &mut Value) {}
 
 fn items(list: &mut Value) -> impl Iterator<Item = &mut Value> {
