@@ -219,6 +219,8 @@ impl Laser {
             beat_master: None,
             speed_master: None,
             kind,
+            during: None,
+            muted: false,
         }
     }
 

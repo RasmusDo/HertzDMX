@@ -111,6 +111,8 @@ const fn way(direction: Direction) -> Pattern {
         mirror: false,
         together: 1,
         repeat: 0,
+        inside: None,
+        turns: hertz_model::Turns::Onward,
     }
 }
 pub(crate) const OUT: Pattern = way(Direction::Out);
