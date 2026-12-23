@@ -152,6 +152,39 @@ fn the_whole_light_takes_one_step_unless_an_effect_uses_zones() {
 }
 
 #[test]
+fn each_light_can_run_the_pattern_through_its_own_zones() {
+    let lit = |inside: Value| {
+        let mut stage = strobes(2);
+        stage.effect(json!({
+            "fixtures": [1, 2], "zones": true,
+            "phase": { "start": 0.0, "spread": 360.0 },
+            "pattern": { "direction": "picked", "inside": inside },
+            "kind": {
+                "type": "curve", "duration": ms(1200), "loop": true,
+                "curves": [{ "attribute": "dimmer", "points": [
+                    { "x": 0.0, "y": 1.0, "line": { "type": "hold" } },
+                    { "x": 0.33, "y": 0.0, "line": { "type": "hold" } },
+                ] }],
+            },
+        }));
+        let mut rounds = Vec::new();
+        for _ in 0..3 {
+            let on = |light| {
+                let zones = seen(&stage, light);
+                zones.iter().position(|zone| zone.iter().any(|v| *v > 0))
+            };
+            rounds.push([on(1), on(2)].map(|zone| zone.expect("one zone is lit")));
+            stage.wait(400);
+        }
+        rounds
+    };
+    assert_eq!(lit(json!({})), [[0, 0], [1, 1], [2, 2]]);
+    assert_eq!(lit(json!({ "alternate": true })), [[0, 2], [1, 1], [2, 0]]);
+    // Two lights share the offset, so the second one is a third of a round behind.
+    assert_eq!(lit(json!({ "offset": 240.0 })), [[0, 2], [1, 0], [2, 1]]);
+}
+
+#[test]
 fn colours_reach_the_white_bar_only_as_white() {
     let colour = |colour: [f32; 3]| {
         json!({

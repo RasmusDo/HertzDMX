@@ -275,8 +275,9 @@ pub fn apply(
 ) {
     let cycles = cycles(effect, clocks, origin, masters);
     let behind = |unit: usize| {
-        let part = steps.at[unit] as f32 / steps.total as f32;
-        f64::from((effect.phase.start + effect.phase.spread * part) / 360.0)
+        let offset = effect.pattern.inside.map_or(0.0, |inside| inside.offset);
+        let degrees = effect.phase.start + effect.phase.spread * steps.part[unit];
+        f64::from((degrees + offset * steps.light[unit]) / 360.0)
     };
 
     match &effect.kind {

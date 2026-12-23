@@ -176,6 +176,15 @@ export interface Effect {
 
 /** The way over the stage as it is seen from above, with the front at the bottom. `picked` is the order of the lights in the effect. */
 export type Direction = "picked" | "together" | "right" | "left" | "front" | "back" | "out" | "in" | "diagonal" | "around" | "random";
+/** Every light runs the pattern through its own zones. */
+export interface Inside {
+  /** Which lights start first when they do not all start together. */
+  order: Direction;
+  /** Degrees of one cycle, divided over the lights. */
+  offset: number;
+  /** Every second light runs the other way. */
+  alternate: boolean;
+}
 export interface Pattern {
   direction: Direction;
   mirror: boolean;
@@ -183,6 +192,8 @@ export interface Pattern {
   together: number;
   /** Starts over after this many steps. 0 goes through all lights once. */
   repeat: number;
+  /** Only for effects with `zones`. Without it, all zones are one large picture. */
+  inside?: Inside;
 }
 
 /** Colors to use in effects, which copy them, or for all scenes while the palette is on. */

@@ -202,6 +202,7 @@ fn a_show_with_scenes_and_mappings_loses_nothing() {
         "version-7-random",
         "version-8-patterns",
         "version-9-light-sizes",
+        "version-10-zones",
     ] {
         let path = format!("tests/shows/{name}.hertz");
         let path = Path::new(&path);

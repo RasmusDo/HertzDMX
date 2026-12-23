@@ -142,7 +142,7 @@ fn every_tool_does_something_and_the_guide_is_right() {
         test.ok(tool.unwrap().1, example);
         saved += 1;
     }
-    assert_eq!((effects.len(), saved), (3, 4));
+    assert_eq!((effects.len(), saved), (4, 4));
     test.ok(
         "save_scenes",
         json!({ "items": [{ "name": "Effects", "steps": [{ "effects": effects }] }] }),

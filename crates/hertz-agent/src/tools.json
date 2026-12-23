@@ -585,6 +585,37 @@
                             "repeat": {
                               "type": "integer",
                               "description": "Starts over after this many steps. 0 never does."
+                            },
+                            "inside": {
+                              "type": "object",
+                              "description": "With zones, every light runs the pattern through its own zones. Leave it out to run over all zones as one picture.",
+                              "properties": {
+                                "order": {
+                                  "type": "string",
+                                  "enum": [
+                                    "picked",
+                                    "together",
+                                    "right",
+                                    "left",
+                                    "front",
+                                    "back",
+                                    "out",
+                                    "in",
+                                    "diagonal",
+                                    "around",
+                                    "random"
+                                  ],
+                                  "description": "Which lights start first. right without it."
+                                },
+                                "offset": {
+                                  "type": "number",
+                                  "description": "Degrees divided over the lights. 0 keeps them in step."
+                                },
+                                "alternate": {
+                                  "type": "boolean",
+                                  "description": "Every second light runs the other way."
+                                }
+                              }
                             }
                           }
                         },
@@ -923,6 +954,37 @@
                               "repeat": {
                                 "type": "integer",
                                 "description": "Starts over after this many steps. 0 never does."
+                              },
+                              "inside": {
+                                "type": "object",
+                                "description": "With zones, every light runs the pattern through its own zones. Leave it out to run over all zones as one picture.",
+                                "properties": {
+                                  "order": {
+                                    "type": "string",
+                                    "enum": [
+                                      "picked",
+                                      "together",
+                                      "right",
+                                      "left",
+                                      "front",
+                                      "back",
+                                      "out",
+                                      "in",
+                                      "diagonal",
+                                      "around",
+                                      "random"
+                                    ],
+                                    "description": "Which lights start first. right without it."
+                                  },
+                                  "offset": {
+                                    "type": "number",
+                                    "description": "Degrees divided over the lights. 0 keeps them in step."
+                                  },
+                                  "alternate": {
+                                    "type": "boolean",
+                                    "description": "Every second light runs the other way."
+                                  }
+                                }
                               }
                             }
                           },

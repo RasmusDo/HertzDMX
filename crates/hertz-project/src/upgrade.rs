@@ -18,6 +18,7 @@ const STEPS: [fn(&mut Value); PROJECT_VERSION as usize - 1] = [
     patterns_are_new,
     sizes_are_new,
     zones_are_new,
+    patterns_inside_are_new,
 ];
 
 pub fn upgrade(show: &mut Value) -> Result<(), ProjectError> {
@@ -75,6 +76,9 @@ fn sizes_are_new(_: &mut Value) {}
 /// still set all of their zones. Scenes can also say which of their colours a palette replaces, which
 /// is found by itself in older ones.
 fn zones_are_new(_: &mut Value) {}
+
+/// Version 11 can run a pattern inside each light. Older effects run over all zones as one picture.
+fn patterns_inside_are_new(_: &mut Value) {}
 
 fn items(list: &mut Value) -> impl Iterator<Item = &mut Value> {
     let objects = list.as_array_mut().into_iter().flatten();

@@ -42,7 +42,18 @@ Times are `{ "unit": "ms", "value": 500 }` or `{ "unit": "beats", "value": 4 }`.
 
 ## Effects
 
-An effect animates `fixtures`, `groups` or both. `phase.spread` divides degrees over the lights: 0 moves them all together, 360 runs one whole wave across them, and a negative number runs the other way. `pattern.direction` is the order they go in: picked, together, right, left, front, back, out, in, diagonal, around or random. `pattern.mirror` makes both halves mirror each other. `zones: true` runs through the zones of each light.
+An effect animates `fixtures`, `groups` or both. `phase.spread` divides degrees over the lights: 0 moves them all together, 360 runs one whole wave across them, and a negative number runs the other way. `pattern.direction` is the order they go in: picked, together, right, left, front, back, out, in, diagonal, around or random. `pattern.mirror` makes both halves mirror each other. `zones: true` gives every zone a step of its own, so that all zones together are one picture that the pattern runs across. Lights without zones take part as one step.
+
+With `zones: true`, `pattern.inside` runs the pattern inside each light instead, such as every ring spinning around its own middle:
+
+```json
+{ "fixtures": [1, 2, 3, 4], "zones": true, "phase": { "start": 0, "spread": 360 },
+  "pattern": { "direction": "around", "inside": { "offset": 180, "alternate": true } },
+  "kind": { "type": "colour", "colours": [[1, 0, 0.8], [0, 0, 0]],
+    "delay": { "unit": "beats", "value": 0 }, "fade": { "unit": "beats", "value": 1 } } }
+```
+
+`offset` divides degrees over the lights, so 0 keeps them in step and 360 starts them one after the other over a whole round. `order` is the direction in which the lights start, right without it. `alternate` makes every second light run the other way. Good choices for `direction` are right for a bar, around or out for a ring, and diagonal or out for a square panel.
 
 Colours that change, holding each for `delay` and taking `fade` to the next:
 
