@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { appConfig, claudeCode } from "./agents";
+import { appConfig, claudeCode, opencode } from "./agents";
 
 const setup = {
   settings: { on: true, port: 47310, key: "abc", strobeLimit: 4 },
@@ -8,6 +8,10 @@ const setup = {
 
 test("Windows paths survive in the settings of an app", () => {
   expect(JSON.parse(appConfig(setup)).mcpServers.hertz).toEqual({ command: setup.program, args: setup.args });
+});
+
+test("Opencode gets the program and its arguments in one list", () => {
+  expect(JSON.parse(opencode(setup))).toEqual({ mcp: { hertz: { type: "local", command: [setup.program, ...setup.args] } } });
 });
 
 test("Claude Code gets the address and the key", () => {

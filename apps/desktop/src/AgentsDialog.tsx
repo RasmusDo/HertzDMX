@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
-import { appConfig, claudeCode, STROBE_LIMITS } from "./agents";
+import { appConfig, claudeCode, opencode, STROBE_LIMITS } from "./agents";
 import { openHelp } from "./help/Help";
 import { useApp } from "./store";
 import type { AgentSetup } from "./types";
@@ -46,6 +46,7 @@ export function AgentsDialog({ onClose }: { onClose: () => void }) {
             <h3>Connect an app once</h3>
             <Copy title="Claude Desktop, Cursor and most other apps" hint="Add this to the MCP settings of the app, then start the app again. In Claude Desktop, they are under Settings, Developer, Edit Config." rows={11} text={appConfig(setup)} />
             <Copy title="Claude Code" hint="Run this in a terminal. It holds a key to your project, so do not share it." rows={2} text={claudeCode(setup)} />
+            <Copy title="Opencode" hint="Add this to opencode.json in the folder .config/opencode of your user folder, then start Opencode again." rows={12} text={opencode(setup)} />
           </>}
         </>}
         {problem && <p className="error" role="alert">{problem}</p>}
