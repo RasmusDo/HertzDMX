@@ -66,6 +66,7 @@ fn read_description(xml: &str) -> Result<FixtureProfile, String> {
         }),
     };
     profile.find_zones();
+    profile.find_tubes();
     Ok(profile)
 }
 

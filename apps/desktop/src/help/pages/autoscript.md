@@ -82,8 +82,11 @@ does what suits it:
 - Moving heads jump to a new position with every hit.
 - Color lights keep the colors and pulse on the beat.
 
-A strobe with a white bar and color segments, such as the Varytec NerveStrobe HP, does both at once: the bar flashes and the
-segments keep the colors.
+A strobe with a white bar and color segments, such as the Varytec NerveStrobe HP or the GLP JDC1, does both at once: the bar
+flashes and the segments keep the colors. The loop "White bars on the snare" flashes only the bars, on top of any other scene.
+With **Strobe** ticked there is also "White bars 12 a second".
+
+> A JDC1 that was added to a show before Hertz knew its bar still lights the bar with every color. Remove it and add it again.
 
 Some looks follow the drums of drum and bass. "two-step" and "roller" hit the snare on 2 and 4, and "halftime" waits for 3.
 

@@ -1606,6 +1606,33 @@ impl<'a> Maker<'a> {
                 look.add_effect(self.effect(ids(&blinders), 0.0, 0.0, hit(0.0, 4.0)));
             });
         }
+        // Only the white parts, so that the colours next to them do what the scene below says.
+        let barred = self
+            .rig
+            .only(|l| !l.zones.is_empty() && !l.white_zones.is_empty());
+        let bars: Vec<FixtureId> = barred
+            .iter()
+            .flat_map(|l| l.white_zones.iter().map(|(id, _)| *id))
+            .collect();
+        let with_bars = |look: &mut Look, kind: EffectKind| {
+            turn_white(look, &barred);
+            for id in &bars {
+                let values = look.values.entry(*id).or_default();
+                values.insert(Attribute::Dimmer, 0.0);
+            }
+            look.add_effect(self.effect(bars.clone(), 0.0, 0.0, kind));
+        };
+        let bar_strobing = format!("White bars {} a second", self.strobe_limit);
+        if !bars.is_empty() {
+            add("White bars on the snare", &|look| {
+                with_bars(look, two_step(1.0)[1].clone());
+            });
+            if strobe {
+                add(&bar_strobing, &|look| {
+                    with_bars(look, flash(self.strobe_limit));
+                });
+            }
+        }
         // With its speed in the name, so that another limit gives another loop.
         let strobing = format!("Strobe {} a second", self.strobe_limit);
         if strobe {

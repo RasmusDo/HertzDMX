@@ -1470,3 +1470,74 @@ fn looks_for_lasers_have_to_be_asked_for_and_come_once() {
         }
     }
 }
+
+/// The brightest that the white and the coloured lamps of light 1 get in a scene, on DMX, with this
+/// one on top.
+fn tube_and_colours(show: &Show, scenes: &[SceneId]) -> (u8, u8) {
+    let project = show.project().clone();
+    let mode = project.mode_of(&project.fixtures[0]).unwrap();
+    let whites = mode.zones().into_iter().filter(|zone| zone.only_white);
+    let whites: BTreeSet<_> = whites.map(|zone| zone.number - 1).collect();
+    let mut playing = Show::new(project.clone());
+    playing.advance(Duration::ZERO);
+    for (number, scene) in scenes.iter().enumerate() {
+        playing
+            .apply(Command::Go {
+                scene: *scene,
+                step: None,
+                on_top: number > 0,
+            })
+            .unwrap();
+    }
+    let mut most = (0, 0);
+    for frame in 1..300 {
+        playing.advance(Duration::from_millis(20) * frame);
+        // The first scene fades in for a second.
+        if frame <= 55 {
+            continue;
+        }
+        let bytes = &playing.render().universes[&project.fixtures[0].universe];
+        let start = usize::from(project.fixtures[0].address) - 1;
+        for (channel, byte) in mode.channels.iter().zip(&bytes[start..]) {
+            let tube = channel.pixel.is_some_and(|pixel| whites.contains(&pixel));
+            if tube && channel.attribute == Attribute::White {
+                most.0 = most.0.max(*byte);
+            } else if channel.attribute == Attribute::Blue {
+                most.1 = most.1.max(*byte);
+            }
+        }
+    }
+    most
+}
+
+#[test]
+fn the_tube_of_a_strobe_only_flashes_when_it_should() {
+    let jdc = from_library("JDC1");
+    let modes = jdc.modes.len();
+    let lights = (0..modes).map(|mode| {
+        let mut light = jdc.clone();
+        light.modes.swap(0, mode);
+        light
+    });
+    for light in lights.chain([nerve(), from_library("Pan T Bot")]) {
+        let place = format!("{} {}", light.name, light.modes[0].name);
+        let mut show = segments(light, 2);
+        let made = add(&mut show, &choices(&["Ocean"]));
+        let wash = scene(&made, "Ocean wash");
+        for look in ["Ocean wash", "Ocean breathe", "Ocean pulse"] {
+            let (tube, colours) = tube_and_colours(&show, &[scene(&made, look)]);
+            assert_eq!(tube, 0, "{place}: {look}");
+            assert!(colours > 100, "{place}: {look}");
+        }
+        for look in ["Ocean drop", "Ocean strobe"] {
+            let (tube, _) = tube_and_colours(&show, &[scene(&made, look)]);
+            assert!(tube > 200, "{place}: {look}");
+        }
+        for name in ["White bars on the snare", "White bars 4 a second"] {
+            let (tube, colours) = tube_and_colours(&show, &[wash, scene(&made, name)]);
+            assert!(tube > 200 && colours > 100, "{place}: {name}");
+        }
+    }
+    let made = script(club().project(), &choices(&["Ocean"])).unwrap();
+    assert!(!made.made.iter().any(|m| m.name.starts_with("White bars")));
+}
