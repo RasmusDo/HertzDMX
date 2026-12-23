@@ -2,6 +2,7 @@
 
 use crate::colours::{self, Rgb, Scheme};
 use crate::drops::{light_up, turn_white, Bank};
+use crate::lasers::Lasers;
 use crate::random::Random;
 use crate::rig::{
     alternate, ids, lines, rows, turn_on, units, Colour, Head, Kind, LeftOut, Light, Rig,
@@ -15,7 +16,8 @@ use hertz_engine::NewLooks;
 use hertz_model::{
     fixture_of, next_id, zone_of, Attribute, Direction, Effect, EffectKind, FixtureId, Group,
     GroupId, Line, Look, Palette, PaletteId, Pattern, Phase, Preset, PresetId, PresetKind,
-    PresetUse, Project, Scene, SceneId, SceneSettings, Step, StepTiming, Time, Values, Wait,
+    PresetUse, Project, Scene, SceneId, SceneSettings, Shared, Step, StepTiming, Time, Values,
+    Wait,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,6 +26,8 @@ use std::ops::RangeInclusive;
 /// The folder of the groups, and the one for loops that go on top of any look.
 pub const GROUPS: &str = "Auto groups";
 pub const LOOPS: &str = "Loops";
+/// The folder of the looks for lasers, which no other look touches.
+pub const LASERS: &str = "Lasers";
 const ALL: &str = "All lights";
 /// The folder of looks that are not tied to one colour scheme.
 const ONE_SET: &str = "Auto";
@@ -57,6 +61,9 @@ pub struct Choices {
     pub energies: BTreeSet<Energy>,
     /// Also makes movements and dimmer effects to play on top of any look.
     pub loops: bool,
+    /// Also makes looks for lasers, in a folder of their own.
+    #[serde(default)]
+    pub lasers: bool,
     /// Flashes per second. Every strobe is this fast, and nothing flashes faster at any tempo.
     pub strobe_limit: f32,
     /// How many beats a moving light is behind the one next to it, so that the beams trail each other.
@@ -137,7 +144,12 @@ pub struct Script {
 /// Makes looks without changing the show. Everything has numbers that are free in `project`.
 pub fn script(project: &Project, choices: &Choices) -> Result<Script, String> {
     let rig = Rig::new(project, &choices.fixtures);
-    if rig.lights.is_empty() {
+    let scheme = longest(&choices.schemes).map_or(&[][..], |s| &s.colours);
+    let picked = &choices.fixtures;
+    let wanted = choices.lasers && choices.parts.is_none();
+    let lasers = wanted.then(|| Lasers::new(project, picked, scheme));
+    let lasers = lasers.filter(|lasers| !lasers.ids().is_empty());
+    if rig.lights.is_empty() && lasers.is_none() {
         return Err("Add lights that can be dimmed or mix colors first.".into());
     }
     for Scheme { colours, .. } in &choices.schemes {
@@ -169,44 +181,21 @@ pub fn script(project: &Project, choices: &Choices) -> Result<Script, String> {
         script.left_out.clone_from(&rig.left_out);
         return Ok(script);
     }
-    maker.groups();
-    let positions = maker.positions();
-    if rig.coloured().is_empty() {
-        // Colours make no difference to these lights.
-        let white = Scheme {
-            name: "White light".into(),
-            colours: vec![[1.0; 3]],
-        };
-        if !choices.schemes.is_empty() {
-            maker.bank(&white, &positions, choices);
-        }
-    } else {
-        for scheme in &choices.schemes {
-            maker.palette(scheme);
-            maker.zone_preset(scheme);
-        }
-        if choices.one_set {
-            if let Some(scheme) = longest(&choices.schemes) {
-                let scheme = Scheme {
-                    name: ONE_SET.into(),
-                    colours: scheme.colours.clone(),
-                };
-                maker.bank(&scheme, &positions, choices);
-            }
-        } else {
-            for scheme in &choices.schemes {
-                maker.bank(scheme, &positions, choices);
-            }
-        }
+    if !rig.lights.is_empty() {
+        maker.looks(choices);
     }
-    if choices.loops {
-        maker.loops(choices.energies.contains(&Energy::Strobe));
+    if let Some(lasers) = &lasers {
+        maker.lasers(lasers, choices.seed);
     }
     let mut script = maker.out;
     if script.made.is_empty() {
         script.looks = NewLooks::default();
     }
     script.left_out.clone_from(&rig.left_out);
+    let used = lasers.map(|lasers| lasers.ids()).unwrap_or_default();
+    script
+        .left_out
+        .retain(|light| !used.contains(&light.fixture));
     Ok(script)
 }
 
@@ -284,6 +273,43 @@ impl<'a> Maker<'a> {
                 .unwrap_or(0),
             colours: None,
             out: Script::default(),
+        }
+    }
+
+    /// Whole looks for every kind of light but lasers.
+    fn looks(&mut self, choices: &Choices) {
+        self.groups();
+        let positions = self.positions();
+        if self.rig.coloured().is_empty() {
+            // Colours make no difference to these lights.
+            let white = Scheme {
+                name: "White light".into(),
+                colours: vec![[1.0; 3]],
+            };
+            if !choices.schemes.is_empty() {
+                self.bank(&white, &positions, choices);
+            }
+        } else {
+            for scheme in &choices.schemes {
+                self.palette(scheme);
+                self.zone_preset(scheme);
+            }
+            if choices.one_set {
+                if let Some(scheme) = longest(&choices.schemes) {
+                    let scheme = Scheme {
+                        name: ONE_SET.into(),
+                        colours: scheme.colours.clone(),
+                    };
+                    self.bank(&scheme, &positions, choices);
+                }
+            } else {
+                for scheme in &choices.schemes {
+                    self.bank(scheme, &positions, choices);
+                }
+            }
+        }
+        if choices.loops {
+            self.loops(choices.energies.contains(&Energy::Strobe));
         }
     }
 
@@ -1111,7 +1137,9 @@ impl<'a> Maker<'a> {
                 .iter()
                 .any(|s| s.settings.folder == name)
         };
-        let folder = free_name(&scheme.name, |name| name == LOOPS || taken(name));
+        let folder = free_name(&scheme.name, |name| {
+            name == LOOPS || name == LASERS || taken(name)
+        });
         let rig = self.rig;
         let every: Vec<&Light> = rig.lights.iter().collect();
         let coloured = rig.coloured();
@@ -1504,6 +1532,27 @@ impl<'a> Maker<'a> {
                 None,
                 steps,
             );
+        }
+    }
+
+    /// Scenes for lasers alone. One that is there already is not added again.
+    fn lasers(&mut self, lasers: &Lasers, seed: u32) {
+        let old = &self.project.scenes;
+        let folder = |scene: &&Shared<Scene>| scene.settings.folder == LASERS;
+        for (name, shots) in lasers.looks(seed) {
+            let same = |scene: &Scene| {
+                let steps = scene.steps.iter().map(|step| &step.look.values);
+                steps.eq(shots.iter().map(|(_, look)| &look.values))
+            };
+            let mut there = old.iter().filter(folder);
+            if there.any(|scene| scene.settings.name.starts_with(name) && same(scene)) {
+                continue;
+            }
+            let taken = |name: &str| {
+                let mut there = old.iter().filter(folder);
+                there.any(|scene| scene.settings.name == name)
+            };
+            self.scene(free_name(name, taken), LASERS, None, None, shots);
         }
     }
 

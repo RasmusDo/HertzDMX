@@ -844,6 +844,8 @@ impl Desk<'_> {
             loops: make.loops,
             strobe_limit: self.strobe_limit,
             trail: make.trail,
+            // AI apps leave lasers as the user has them.
+            lasers: false,
             one_set: make.one_set,
             parts: (!make.functions.is_empty()).then_some(Parts {
                 functions: make.functions,

@@ -5,7 +5,8 @@ use hertz_autoscript::{
 };
 use hertz_engine::{Command, Place, Show};
 use hertz_model::{
-    zone_id, Attribute, EffectKind, FixtureId, FixtureProfile, PresetKind, Project, SceneId, Values,
+    zone_id, Attribute, EffectKind, FixtureId, FixtureProfile, LaserLimits, PresetKind, Project,
+    SceneId, SizeDirection, Values,
 };
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -69,6 +70,7 @@ fn choices(names: &[&str]) -> Choices {
         ]
         .into(),
         loops: true,
+        lasers: false,
         strobe_limit: 4.0,
         trail: 0.5,
         one_set: false,
@@ -1334,5 +1336,137 @@ fn neighbours_differ_in_every_row() {
     let bar = zones_of(&preview, 0..12)[2].clone();
     for pair in bar.windows(2) {
         assert_ne!(pair[0] == [0; 3], pair[1] == [0; 3], "{bar:?}");
+    }
+}
+
+/// Two pars and two lasers of this kind, with the looks for all of them.
+fn with_lasers(name: &str) -> (Show, Script) {
+    let lasers = (0..2).map(|i| (from_library(name), 3.0 * i as f32, 0.0));
+    let pars = (0..2).map(|i| (builtin(PAR), 3.0 * i as f32, 2.0));
+    let mut show = show(&lasers.chain(pars).collect::<Vec<_>>());
+    let limits = LaserLimits {
+        size_direction: SizeDirection::HigherIsSmaller,
+        pan: [0.3, 0.5],
+        ..LaserLimits::default()
+    };
+    show.apply(Command::SetLimits {
+        fixtures: vec![1, 2],
+        limits: Some(limits),
+    })
+    .unwrap();
+    let choices = Choices {
+        lasers: true,
+        ..choices(&["Ocean"])
+    };
+    let made = add(&mut show, &choices);
+    (show, made)
+}
+
+const LASER: &str = "3W RGB laser (12/25 channels)";
+
+#[test]
+fn lasers_get_looks_of_their_own_and_stay_dark_until_they_are_turned_on() {
+    let (mut show, made) = with_lasers(LASER);
+    assert!(made.left_out.is_empty());
+    let looks: Vec<_> = made.made.iter().filter(|m| m.folder == "Lasers").collect();
+    assert!(looks.len() > 5, "{looks:?}");
+    for scene in &show.project().scenes {
+        let lasers = scene.settings.folder == "Lasers";
+        for step in &scene.steps {
+            let effects = step.look.effects.iter().flat_map(|e| &e.fixtures);
+            let presets = step.look.presets.iter().flat_map(|p| &p.fixtures);
+            let used = step.look.values.keys().chain(effects).chain(presets);
+            for light in used {
+                assert_eq!([1, 2].contains(light), lasers, "{}", scene.settings.name);
+            }
+        }
+    }
+
+    let profile = from_library(LASER);
+    let channels = &profile.modes[0].channels;
+    let mut time = Duration::ZERO;
+    show.advance(time);
+    assert!(!show.snapshot().lasers);
+    for look in looks {
+        for on in [false, true] {
+            show.apply(Command::SetLasers { on }).unwrap();
+            show.apply(Command::Go {
+                scene: look.scene,
+                step: None,
+                on_top: false,
+            })
+            .unwrap();
+            let mut was_on = false;
+            for _ in 0..100 {
+                time += Duration::from_millis(100);
+                show.advance(time);
+                let rendered = show.render();
+                let fixture = show.project().fixture(1).unwrap();
+                let start = usize::from(fixture.address) - 1;
+                let bytes = &rendered.universes[&fixture.universe][start..][..channels.len()];
+                was_on |= bytes[0] >= 42;
+                for (channel, byte) in channels.iter().zip(bytes) {
+                    let mut ranges = channel.ranges.iter();
+                    let range = ranges.find(|r| (r.from..=r.to).contains(byte));
+                    assert!(!range.is_some_and(|r| r.moves), "{}", look.name);
+                }
+            }
+            assert_eq!(was_on, on, "{}", look.name);
+        }
+    }
+}
+
+#[test]
+fn looks_for_lasers_stay_inside_the_area_by_themselves() {
+    let (mut show, made) = with_lasers(LASER);
+    let scenes = show.project().scenes.iter();
+    let effects = scenes
+        .filter(|s| s.settings.folder == "Lasers")
+        .flat_map(|s| s.steps.iter().flat_map(|step| &step.look.effects));
+    let mut moving = 0;
+    for effect in effects {
+        if let EffectKind::Position { path, relative, .. } = &effect.kind {
+            let (low, high) = (
+                path.center[0] - path.size[0] / 2.0,
+                path.center[0] + path.size[0] / 2.0,
+            );
+            assert!(!relative && low >= 0.3 && high <= 0.5, "{low} to {high}");
+            moving += 1;
+        }
+    }
+    assert_eq!(moving, 4);
+    // The preview shows the lasers and leaves the real ones as they are.
+    show.apply(Command::Undo).unwrap();
+    let preview = play(show.project(), &made, "Laser pattern");
+    let at = |light| track(&preview, light)[20].0;
+    assert!(at(1) > 60 && at(2) > 60);
+    assert_eq!((at(3), at(4)), (0, 0));
+    assert!(!show.snapshot().lasers);
+}
+
+#[test]
+fn looks_for_lasers_have_to_be_asked_for_and_come_once() {
+    let (mut show, first) = with_lasers(LASER);
+    let count = |made: &Script| made.made.iter().filter(|m| m.folder == "Lasers").count();
+    let again = Choices {
+        lasers: true,
+        ..choices(&["Ocean"])
+    };
+    assert!(count(&first) > 5);
+    assert_eq!(count(&add(&mut show, &again)), 0);
+    let without = script(show.project(), &choices(&["Ocean"])).unwrap();
+    assert_eq!(count(&without), 0);
+    assert_eq!(without.left_out.len(), 2);
+    // Nobody can tell which part of this one is the laser.
+    let (_, made) = with_lasers("Multi FX Bar");
+    assert_eq!((count(&made), made.left_out.len()), (0, 2));
+    // Pattern 7 of this one looks like a swastika.
+    let (show, made) = with_lasers("Diamond PRO 2.8");
+    assert!(count(&made) > 5);
+    for scene in &show.project().scenes {
+        for values in scene.steps.iter().flat_map(|s| s.look.values.values()) {
+            let pattern = values.get(&Attribute::Effect).map(|v| (v * 255.0).round());
+            assert_ne!(pattern, Some(6.0), "{}", scene.settings.name);
+        }
     }
 }

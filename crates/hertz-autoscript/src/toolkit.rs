@@ -836,7 +836,7 @@ pub fn zoom_curve(
     }
 }
 
-fn curve(
+pub fn curve(
     attribute: Attribute,
     points: &[(f32, f32, Line)],
     beats: f32,
