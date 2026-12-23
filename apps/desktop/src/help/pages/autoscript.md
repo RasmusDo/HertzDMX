@@ -16,14 +16,34 @@ Forward, Fan out, Cross, Straight up and Crowd. Aim those five at your real stag
 
 **Loops to play on top of other scenes** adds scenes that only move the lights or change the dimmer.
 
-Lasers and smoke machines are left out.
+Smoke machines are left out. Lasers only get looks of their own, see below.
+
+Autoscript looks at what each light can do:
+
+- UV lights get a look of their own, "blacklight", which leaves the other lights low. Color lights with UV lamps join in.
+- Lights with zoom are wide in calm looks and narrow in loud ones. They close bar by bar in a build-up.
+- Bars and strobes that only tilt move with the moving heads, and the heads of a spider light move one after another.
+- Heads that can turn without an end do so in drops and in "tornado".
+
+## Lasers
+
+When the show has a laser, **Laser looks** adds scenes for it in the folder Lasers: patterns, slow movements, turning, size and
+colors. Untick it to leave lasers out. No other look uses a laser, and these scenes play until you stop them.
+
+> They give no light until you [turn the lasers on](help:lasers) yourself. Set the limits of each laser first, because the
+> looks fill the area and the size that you allow. Hertz does not know what each pattern looks like, so watch every look
+> on a wall with nobody near it before the show.
+
+Built-in programs of the laser are never used, and nothing flashes fast. If the size is locked in the limits, there is no look
+that changes it. Lasers are left out when their channels do not say how to turn them off or where their patterns are, and so
+are bars that have a laser and other lights in one.
 
 ## Only for some lights
 
 Select lights on the stage view, right-click one of them and choose **Autoscript for these lights**. You can also press
 **Selected** and **Single functions** in the panel. Each scene then does one thing for these lights:
 
-- **Movement**: fans, snaps, sweeps, waves, ballyhoo, can-can and fly-outs.
+- **Movement**: fans, snaps, sweeps, waves, ballyhoo, can-can and fly-outs, and "Roll" for heads that turn without an end.
 - **Zoom and gobos**: also prisms, for lights that have them.
 - **Dimmer**: pulses, chases, and drum patterns such as "Kick and snare" and "Half-time".
 - **Strobe**: all together, in turns, at random or on the snare.
@@ -62,8 +82,11 @@ does what suits it:
 - Moving heads jump to a new position with every hit.
 - Color lights keep the colors and pulse on the beat.
 
-A strobe with a white bar and color segments, such as the Varytec NerveStrobe HP, does both at once: the bar flashes and the
-segments keep the colors.
+A strobe with a white bar and color segments, such as the Varytec NerveStrobe HP or the GLP JDC1, does both at once: the bar
+flashes and the segments keep the colors. The loop "White bars on the snare" flashes only the bars, on top of any other scene.
+With **Strobe** ticked there is also "White bars 12 a second".
+
+> A JDC1 that was added to a show before Hertz knew its bar still lights the bar with every color. Remove it and add it again.
 
 Some looks follow the drums of drum and bass. "two-step" and "roller" hit the snare on 2 and 4, and "halftime" waits for 3.
 
@@ -73,6 +96,16 @@ To play them by hand, start the build-up on the first beat of a bar and press th
 
 Some lights have parts that can show different things, such as pixel bars. Waves, chases, sparkles, colors and strobes then run
 through all the zones along the stage, and not only from light to light. One pixel bar is enough for most looks.
+
+Lights with three or more zones also get patterns that run inside each light:
+
+- "zone ripple" runs from the middle of each light to its edge.
+- "zone spin" goes around in a panel or a ring, and from end to end in a bar. Every other light runs the other way.
+- "zone rain" falls through panels and upright bars.
+- "zone theater" lights every fourth zone, and they all move on together.
+- "zone drums" hits the kick in the middle of each light and the snare at its edge.
+
+There is more for them:
 
 - Every color scheme with more than one color gets a preset such as "Ocean on zones", which gives neighboring zones different colors.
 - **Single functions** also has "Zone colors", "Zone color swap" and "Every other zone" for them.

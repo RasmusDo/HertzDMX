@@ -489,14 +489,23 @@ impl<'b, 'a> Bank<'b, 'a> {
                 let colours: Vec<_> = colours.flat_map(|l| l.zones.clone()).collect();
                 self.maker
                     .colour_zones(&mut look, &colours, how, self.scheme);
-                for mut run in travel(&flashing, how) {
-                    for id in &mut run.fixtures {
-                        // The colours of a light with a white part stay on.
+                for run in travel(&flashing, how) {
+                    // The colours of a light with white parts stay on.
+                    let whites = |id: &FixtureId| {
                         let light = flashing.iter().find(|l| l.parts.contains(id));
-                        let white = light.and_then(|l| l.white_zones.first());
-                        *id = white.map_or(*id, |(zone, _)| *zone);
+                        let whites = light.map_or(&[][..], |l| &l.white_zones);
+                        whites.iter().map(|(zone, _)| *zone).collect::<Vec<_>>()
+                    };
+                    let most = run.fixtures.iter().map(|id| whites(id).len()).max();
+                    // One run for each white part, so that all parts of a light flash together.
+                    for part in 0..most.unwrap_or(0).max(1) {
+                        let mut run = run.clone();
+                        for id in &mut run.fixtures {
+                            let whites = whites(id);
+                            *id = whites.get(part).or(whites.last()).copied().unwrap_or(*id);
+                        }
+                        self.maker.chase_run(&mut look, run, 2.0);
                     }
-                    self.maker.chase_run(&mut look, run, 2.0);
                 }
             }
             self.move_heads(&mut look, Motion::Eight, [50.0, 30.0], 4.0);

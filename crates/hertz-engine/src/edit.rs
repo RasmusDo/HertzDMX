@@ -662,6 +662,24 @@ impl State {
         Ok(())
     }
 
+    pub fn set_effects(
+        &mut self,
+        effects: Vec<Effect>,
+        step: Option<StepPlace>,
+    ) -> Result<(), String> {
+        let mut next = next_id(effects.iter().map(|e| e.id));
+        let mut known = BTreeSet::from([0]);
+        let numbered = effects.into_iter().map(|mut effect| {
+            if !known.insert(effect.id) {
+                effect.id = next;
+                next += 1;
+            }
+            effect
+        });
+        self.look_mut(step)?.effects = numbered.collect();
+        Ok(())
+    }
+
     /// Makes a scene with the programmer as its first step, or with only some of its attributes.
     pub fn create_scene(
         &mut self,

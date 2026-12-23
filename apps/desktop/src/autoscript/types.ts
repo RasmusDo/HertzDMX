@@ -17,6 +17,8 @@ export interface Choices {
   schemes: Scheme[];
   energies: Energy[];
   loops: boolean;
+  /** Also makes looks for lasers, in a folder of their own. */
+  lasers: boolean;
   /** Flashes per second that no strobe goes above. */
   strobeLimit: number;
   /** Beats between two moving lights that stand next to each other. */

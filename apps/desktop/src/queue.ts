@@ -11,6 +11,11 @@ export function replaces(next: Command, previous: Command): boolean {
       && next.step?.scene === previous.step?.scene && next.step?.step === previous.step?.step
       && next.gesture !== undefined && next.gesture === previous.gesture;
   }
+  if (next.type === "playEffectsFrom") return previous.type === "playEffectsFrom";
+  if (next.type === "setEffects") {
+    return previous.type === "setEffects" && next.step?.scene === previous.step?.scene && next.step?.step === previous.step?.step
+      && next.gesture !== undefined && next.gesture === previous.gesture;
+  }
   return (
     next.type === "setValues" &&
     previous.type === "setValues" &&

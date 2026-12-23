@@ -6,7 +6,8 @@ A scene is a saved look, or several looks that follow each other as steps.
 
 1. Set some lights by hand, or add an effect.
 2. Press **Save as scene** in the bar at the bottom. The bar always says which lights and functions are not saved yet.
-3. Type a name, and take away the functions the scene should not have. To save one effect, press **Save only this** on its track.
+3. Type a name, and take away the functions the scene should not have. To save the
+   color alone, for example, right-click a block with colors on the timeline and press **Save only this function**.
 4. Press **Save**. The lights go on as they are, now as a scene.
 
 ## Start and stop

@@ -5,7 +5,8 @@ use hertz_autoscript::{
 };
 use hertz_engine::{Command, Place, Show};
 use hertz_model::{
-    zone_id, Attribute, EffectKind, FixtureId, FixtureProfile, PresetKind, Project, SceneId, Values,
+    zone_id, Attribute, EffectKind, FixtureId, FixtureProfile, LaserLimits, PresetKind, Project,
+    SceneId, SizeDirection, Values,
 };
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -69,6 +70,7 @@ fn choices(names: &[&str]) -> Choices {
         ]
         .into(),
         loops: true,
+        lasers: false,
         strobe_limit: 4.0,
         trail: 0.5,
         one_set: false,
@@ -532,7 +534,15 @@ fn busiest(jumps: &[usize]) -> usize {
 #[test]
 fn the_stage_never_flashes_faster_than_the_limit() {
     let bars = segments(pixel_bar(), 2);
-    for show in [festival(), club(), nerves(3, 5), nerves(1, 3), bars] {
+    let tilting = segments(from_library("JDC1"), 1);
+    for show in [
+        festival(),
+        club(),
+        nerves(3, 5),
+        nerves(1, 3),
+        bars,
+        tilting,
+    ] {
         for (limit, bpm) in [
             (3.0, 90.0),
             (4.0, 128.0),
@@ -830,13 +840,196 @@ fn spots_show_gobos_and_beams_a_prism() {
         assert_eq!(values(name, 9).get(&Attribute::Gobo), None);
     }
     assert!(values("Ocean two-step", 1)[&Attribute::Prism] > 0.0);
-    assert_eq!(values("Ocean wash", 1).get(&Attribute::Prism), None);
+    // Set and not left out, or the prism of the look before would stay in.
+    assert_eq!(values("Ocean wash", 1)[&Attribute::Prism], 0.0);
+}
+
+#[test]
+fn a_calm_look_takes_the_gobos_of_the_look_before_away() {
+    let mut show = heads();
+    let made = add(&mut show, &choices(&["Ocean"]));
+    show.advance(Duration::ZERO);
+    let mut gobo = |name: &str, seconds: u64| {
+        let scene = scene(&made, name);
+        show.apply(Command::Go {
+            scene,
+            step: None,
+            on_top: false,
+        })
+        .unwrap();
+        show.advance(Duration::from_secs(seconds));
+        show.render().fixtures[4].gobo.unwrap()
+    };
+    assert!(gobo("Ocean wave", 5) > 0.0);
+    assert_eq!(gobo("Ocean wash", 15), 0.0);
+}
+
+/// The first light of a look at its first step.
+fn values_in(made: &Script, name: &str, light: FixtureId) -> Values {
+    let id = scene(made, name);
+    let scene = made.looks.scenes.iter().find(|s| s.id == id).unwrap();
+    scene.steps[0].look.values[&light].clone()
+}
+
+#[test]
+fn beams_are_wide_in_calm_looks_and_narrow_in_loud_ones() {
+    // The zoom channel of the first goes from narrow to wide, and the one of the second the other way.
+    for (name, narrow_is_high) in [("Rogue R2 Wash", false), ("BTX-Titan", true)] {
+        let show = segments(from_library(name), 3);
+        let made = script(show.project(), &choices(&["Ocean"])).unwrap();
+        let zoom = |look| values_in(&made, look, 1)[&Attribute::Zoom];
+        let (calm, loud) = (zoom("Ocean wash"), zoom("Ocean drop"));
+        assert_eq!(calm < loud, narrow_is_high, "{name}: {calm} and {loud}");
+        assert!((calm - loud).abs() > 0.5, "{name}: {calm} and {loud}");
+    }
+}
+
+#[test]
+fn unusual_lamps_give_light() {
+    for name in [
+        "UV Eco Bar",
+        "LED SLS-6 UV Floor",
+        "CW/WW Fader",
+        "CUEPIX Blinder WW2",
+    ] {
+        let show = segments(from_library(name), 3);
+        let made = script(show.project(), &choices(&["Ocean"])).unwrap();
+        for look in made.made.iter().filter(|m| m.energy.is_some()) {
+            let preview = play(show.project(), &made, &look.name);
+            let lit = |light| track(&preview, light).iter().any(|t| t.0 > 60);
+            assert!((1..=3).all(lit), "{name} stays dark in {}", look.name);
+        }
+        let made = script(show.project(), &parts(&[Function::Dimmer], 1.0)).unwrap();
+        let preview = play(show.project(), &made, "Full");
+        assert!(track(&preview, 1)[5].0 > 60, "{name} stays dark at full");
+    }
+}
+
+#[test]
+fn ultraviolet_lights_glow_and_do_not_blind() {
+    let uv = (0..2).map(|i| (from_library("UV Eco Bar"), 3.0 * i as f32, 0.0));
+    let six = (0..2).map(|i| (from_library("SIXPAR 100"), 3.0 * i as f32, 1.0));
+    let pars = (0..4).map(|i| (builtin(PAR), i as f32, 3.0));
+    let show = show(&uv.chain(six).chain(pars).collect::<Vec<_>>());
+    let made = script(show.project(), &choices(&["Fire"])).unwrap();
+    let blinders = made.made.iter().any(|m| m.name == "Blinder hits");
+    assert!(!blinders);
+    let preview = play(show.project(), &made, "Fire blacklight");
+    let last = preview.frames.last().unwrap();
+    for light in 0..4 {
+        // Ultraviolet is drawn as violet, and Fire has no blue in it.
+        assert!(last[light * 6 + 2] > 200, "light {light}");
+        assert!(last[light * 6 + 2] > last[light * 6], "light {light}");
+    }
+    assert!((5..=8).all(|par| track(&preview, par).iter().all(|t| t.0 < 100)));
+}
+
+#[test]
+fn lights_with_one_motor_or_several_heads_move() {
+    for name in [
+        "Boston 60",
+        "8x 3W LED Spider Effect",
+        "Impression X4 Bar 10",
+    ] {
+        let show = segments(from_library(name), 3);
+        let made = script(show.project(), &choices(&["Ocean"])).unwrap();
+        // Not all of them have colours to choose from.
+        let chase = made.made.iter().find(|m| m.name.ends_with(" chase"));
+        for look in [
+            &chase.unwrap().name[..],
+            "Move side to side",
+            "Move up and down",
+        ] {
+            let preview = play(show.project(), &made, look);
+            let tilts: BTreeSet<_> = track(&preview, 1).iter().map(|t| t.2).collect();
+            assert!(tilts.len() > 8, "{name} stands still in {look}");
+        }
+    }
+    // The two rows of a spider light tilt against each other.
+    let show = segments(from_library("8x 3W LED Spider Effect"), 1);
+    let made = script(show.project(), &choices(&["Ocean"])).unwrap();
+    let id = scene(&made, "Move up and down");
+    let scene = made.looks.scenes.iter().find(|s| s.id == id).unwrap();
+    let effect = &scene.steps[0].look.effects[0];
+    assert!(effect.zones && effect.phase.spread == 360.0);
+    // A strobe that tilts is still a strobe.
+    let show = segments(from_library("JDC1"), 2);
+    let choices = Choices {
+        fixtures: [1].into(),
+        ..parts(&[Function::Movement], 1.0)
+    };
+    let made = script(show.project(), &choices).unwrap();
+    assert!(made.made.iter().all(|m| m.folder == "Strobes"));
+}
+
+#[test]
+fn heads_that_turn_without_an_end_do_so_in_drops_only() {
+    let show = segments(from_library("MagicBlade FX"), 2);
+    let made = script(show.project(), &choices(&["Ocean"])).unwrap();
+    let turn = |look| values_in(&made, look, 1)[&Attribute::PanRotation];
+    assert_eq!(turn("Ocean wash"), 0.0);
+    for look in ["Ocean drop", "Ocean tornado"] {
+        // Between the slowest and the fastest speed in one direction.
+        assert!((0.5..0.62).contains(&turn(look)), "{look}: {}", turn(look));
+    }
+    let made = script(club().project(), &choices(&["Ocean"])).unwrap();
+    assert!(!made.made.iter().any(|m| m.name.ends_with("tornado")));
+}
+
+#[test]
+fn every_light_runs_the_patterns_through_its_own_zones() {
+    let show = segments(pixel_bar(), 3);
+    let made = script(show.project(), &choices(&["Ocean"])).unwrap();
+    let bar = |frame: &[[u8; 3]], number: usize| -> Vec<u8> {
+        let zones = frame[number * 12..][..12].iter();
+        zones.map(|zone| *zone.iter().max().unwrap()).collect()
+    };
+    let frames = |name| zones_of(&play(show.project(), &made, name), 0..36);
+    for frame in frames("Ocean zone spin").iter().skip(5).step_by(7) {
+        // Every other bar runs the other way at the same time.
+        assert_eq!(bar(frame, 0), bar(frame, 2));
+        assert_ne!(bar(frame, 0), bar(frame, 1));
+    }
+    // The kick is in the middle of every bar, and the snare one beat later at the ends.
+    let drums = frames("Ocean zone drums");
+    for (at, middle) in [(2, true), (22, false)] {
+        for number in 0..3 {
+            let levels = bar(&drums[at], number);
+            assert_eq!(levels[5] > 60, middle, "{at}: {levels:?}");
+            assert_eq!(levels[0] > 60, !middle, "{at}: {levels:?}");
+        }
+    }
+    for frame in frames("Ocean zone theater").iter().skip(5).step_by(7) {
+        let lit = frame.iter().filter(|zone| **zone != [0; 3]).count();
+        assert_eq!(lit, 9);
+    }
+}
+
+#[test]
+fn a_pattern_goes_around_in_a_panel() {
+    let show = segments(from_library("Flash Matrix 250"), 1);
+    let made = script(show.project(), &choices(&["Ocean"])).unwrap();
+    let preview = play(show.project(), &made, "White light zone spin");
+    let zones = &preview.zones;
+    // Where the brightest zones are, as an angle.
+    let angle = |frame: usize| {
+        let bytes = &preview.frames[frame][6..];
+        let brightest = (0..zones.len()).max_by_key(|zone| bytes[zone * 6]).unwrap();
+        let [x, y] = zones[brightest].middle;
+        x.atan2(-y).to_degrees()
+    };
+    // A round takes 40 frames, so a quarter of it takes 10.
+    for quarter in 0..4 {
+        let turned = (angle(12 + quarter * 10) - angle(2 + quarter * 10)).rem_euclid(360.0);
+        assert!((50.0..130.0).contains(&turned), "{quarter}: {turned}");
+    }
 }
 
 /// Then the next scene of a function replaces the one before, and the others go on.
 #[test]
 fn the_scenes_of_one_function_change_the_same_things() {
-    for show in [heads(), festival(), club(), segments(nerve(), 1)] {
+    let blades = segments(from_library("MagicBlade FX"), 2);
+    for show in [heads(), festival(), club(), segments(nerve(), 1), blades] {
         for function in FUNCTIONS {
             let mut show = Show::new(show.project().clone());
             let made = add(&mut show, &parts(&[function], 1.0));
@@ -877,7 +1070,13 @@ fn the_scenes_of_one_function_change_the_same_things() {
                         }
                     }
                     let fits = |a: &Attribute| match function {
-                        Function::Movement => matches!(a, Attribute::Pan | Attribute::Tilt),
+                        Function::Movement => matches!(
+                            a,
+                            Attribute::Pan
+                                | Attribute::Tilt
+                                | Attribute::PanRotation
+                                | Attribute::TiltRotation
+                        ),
                         Function::Beam => matches!(
                             a,
                             Attribute::Zoom
@@ -1138,4 +1337,207 @@ fn neighbours_differ_in_every_row() {
     for pair in bar.windows(2) {
         assert_ne!(pair[0] == [0; 3], pair[1] == [0; 3], "{bar:?}");
     }
+}
+
+/// Two pars and two lasers of this kind, with the looks for all of them.
+fn with_lasers(name: &str) -> (Show, Script) {
+    let lasers = (0..2).map(|i| (from_library(name), 3.0 * i as f32, 0.0));
+    let pars = (0..2).map(|i| (builtin(PAR), 3.0 * i as f32, 2.0));
+    let mut show = show(&lasers.chain(pars).collect::<Vec<_>>());
+    let limits = LaserLimits {
+        size_direction: SizeDirection::HigherIsSmaller,
+        pan: [0.3, 0.5],
+        ..LaserLimits::default()
+    };
+    show.apply(Command::SetLimits {
+        fixtures: vec![1, 2],
+        limits: Some(limits),
+    })
+    .unwrap();
+    let choices = Choices {
+        lasers: true,
+        ..choices(&["Ocean"])
+    };
+    let made = add(&mut show, &choices);
+    (show, made)
+}
+
+const LASER: &str = "3W RGB laser (12/25 channels)";
+
+#[test]
+fn lasers_get_looks_of_their_own_and_stay_dark_until_they_are_turned_on() {
+    let (mut show, made) = with_lasers(LASER);
+    assert!(made.left_out.is_empty());
+    let looks: Vec<_> = made.made.iter().filter(|m| m.folder == "Lasers").collect();
+    assert!(looks.len() > 5, "{looks:?}");
+    for scene in &show.project().scenes {
+        let lasers = scene.settings.folder == "Lasers";
+        for step in &scene.steps {
+            let effects = step.look.effects.iter().flat_map(|e| &e.fixtures);
+            let presets = step.look.presets.iter().flat_map(|p| &p.fixtures);
+            let used = step.look.values.keys().chain(effects).chain(presets);
+            for light in used {
+                assert_eq!([1, 2].contains(light), lasers, "{}", scene.settings.name);
+            }
+        }
+    }
+
+    let profile = from_library(LASER);
+    let channels = &profile.modes[0].channels;
+    let mut time = Duration::ZERO;
+    show.advance(time);
+    assert!(!show.snapshot().lasers);
+    for look in looks {
+        for on in [false, true] {
+            show.apply(Command::SetLasers { on }).unwrap();
+            show.apply(Command::Go {
+                scene: look.scene,
+                step: None,
+                on_top: false,
+            })
+            .unwrap();
+            let mut was_on = false;
+            for _ in 0..100 {
+                time += Duration::from_millis(100);
+                show.advance(time);
+                let rendered = show.render();
+                let fixture = show.project().fixture(1).unwrap();
+                let start = usize::from(fixture.address) - 1;
+                let bytes = &rendered.universes[&fixture.universe][start..][..channels.len()];
+                was_on |= bytes[0] >= 42;
+                for (channel, byte) in channels.iter().zip(bytes) {
+                    let mut ranges = channel.ranges.iter();
+                    let range = ranges.find(|r| (r.from..=r.to).contains(byte));
+                    assert!(!range.is_some_and(|r| r.moves), "{}", look.name);
+                }
+            }
+            assert_eq!(was_on, on, "{}", look.name);
+        }
+    }
+}
+
+#[test]
+fn looks_for_lasers_stay_inside_the_area_by_themselves() {
+    let (mut show, made) = with_lasers(LASER);
+    let scenes = show.project().scenes.iter();
+    let effects = scenes
+        .filter(|s| s.settings.folder == "Lasers")
+        .flat_map(|s| s.steps.iter().flat_map(|step| &step.look.effects));
+    let mut moving = 0;
+    for effect in effects {
+        if let EffectKind::Position { path, relative, .. } = &effect.kind {
+            let (low, high) = (
+                path.center[0] - path.size[0] / 2.0,
+                path.center[0] + path.size[0] / 2.0,
+            );
+            assert!(!relative && low >= 0.3 && high <= 0.5, "{low} to {high}");
+            moving += 1;
+        }
+    }
+    assert_eq!(moving, 4);
+    // The preview shows the lasers and leaves the real ones as they are.
+    show.apply(Command::Undo).unwrap();
+    let preview = play(show.project(), &made, "Laser pattern");
+    let at = |light| track(&preview, light)[20].0;
+    assert!(at(1) > 60 && at(2) > 60);
+    assert_eq!((at(3), at(4)), (0, 0));
+    assert!(!show.snapshot().lasers);
+}
+
+#[test]
+fn looks_for_lasers_have_to_be_asked_for_and_come_once() {
+    let (mut show, first) = with_lasers(LASER);
+    let count = |made: &Script| made.made.iter().filter(|m| m.folder == "Lasers").count();
+    let again = Choices {
+        lasers: true,
+        ..choices(&["Ocean"])
+    };
+    assert!(count(&first) > 5);
+    assert_eq!(count(&add(&mut show, &again)), 0);
+    let without = script(show.project(), &choices(&["Ocean"])).unwrap();
+    assert_eq!(count(&without), 0);
+    assert_eq!(without.left_out.len(), 2);
+    // Nobody can tell which part of this one is the laser.
+    let (_, made) = with_lasers("Multi FX Bar");
+    assert_eq!((count(&made), made.left_out.len()), (0, 2));
+    // Pattern 7 of this one looks like a swastika.
+    let (show, made) = with_lasers("Diamond PRO 2.8");
+    assert!(count(&made) > 5);
+    for scene in &show.project().scenes {
+        for values in scene.steps.iter().flat_map(|s| s.look.values.values()) {
+            let pattern = values.get(&Attribute::Effect).map(|v| (v * 255.0).round());
+            assert_ne!(pattern, Some(6.0), "{}", scene.settings.name);
+        }
+    }
+}
+
+/// The brightest that the white and the coloured lamps of light 1 get in a scene, on DMX, with this
+/// one on top.
+fn tube_and_colours(show: &Show, scenes: &[SceneId]) -> (u8, u8) {
+    let project = show.project().clone();
+    let mode = project.mode_of(&project.fixtures[0]).unwrap();
+    let whites = mode.zones().into_iter().filter(|zone| zone.only_white);
+    let whites: BTreeSet<_> = whites.map(|zone| zone.number - 1).collect();
+    let mut playing = Show::new(project.clone());
+    playing.advance(Duration::ZERO);
+    for (number, scene) in scenes.iter().enumerate() {
+        playing
+            .apply(Command::Go {
+                scene: *scene,
+                step: None,
+                on_top: number > 0,
+            })
+            .unwrap();
+    }
+    let mut most = (0, 0);
+    for frame in 1..300 {
+        playing.advance(Duration::from_millis(20) * frame);
+        // The first scene fades in for a second.
+        if frame <= 55 {
+            continue;
+        }
+        let bytes = &playing.render().universes[&project.fixtures[0].universe];
+        let start = usize::from(project.fixtures[0].address) - 1;
+        for (channel, byte) in mode.channels.iter().zip(&bytes[start..]) {
+            let tube = channel.pixel.is_some_and(|pixel| whites.contains(&pixel));
+            if tube && channel.attribute == Attribute::White {
+                most.0 = most.0.max(*byte);
+            } else if channel.attribute == Attribute::Blue {
+                most.1 = most.1.max(*byte);
+            }
+        }
+    }
+    most
+}
+
+#[test]
+fn the_tube_of_a_strobe_only_flashes_when_it_should() {
+    let jdc = from_library("JDC1");
+    let modes = jdc.modes.len();
+    let lights = (0..modes).map(|mode| {
+        let mut light = jdc.clone();
+        light.modes.swap(0, mode);
+        light
+    });
+    for light in lights.chain([nerve(), from_library("Pan T Bot")]) {
+        let place = format!("{} {}", light.name, light.modes[0].name);
+        let mut show = segments(light, 2);
+        let made = add(&mut show, &choices(&["Ocean"]));
+        let wash = scene(&made, "Ocean wash");
+        for look in ["Ocean wash", "Ocean breathe", "Ocean pulse"] {
+            let (tube, colours) = tube_and_colours(&show, &[scene(&made, look)]);
+            assert_eq!(tube, 0, "{place}: {look}");
+            assert!(colours > 100, "{place}: {look}");
+        }
+        for look in ["Ocean drop", "Ocean strobe"] {
+            let (tube, _) = tube_and_colours(&show, &[scene(&made, look)]);
+            assert!(tube > 200, "{place}: {look}");
+        }
+        for name in ["White bars on the snare", "White bars 4 a second"] {
+            let (tube, colours) = tube_and_colours(&show, &[wash, scene(&made, name)]);
+            assert!(tube > 200 && colours > 100, "{place}: {name}");
+        }
+    }
+    let made = script(club().project(), &choices(&["Ocean"])).unwrap();
+    assert!(!made.made.iter().any(|m| m.name.starts_with("White bars")));
 }

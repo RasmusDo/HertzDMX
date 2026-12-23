@@ -20,7 +20,7 @@ export const toggleHelp = () => useHelp.setState(({ open }) => ({ open: !open })
 /** Where the pages say that a panel is. The stage and the functions are in both, so they open where the user is. */
 const HOME: Record<Exclude<PanelId, "stage" | "functions">, Tab> = {
   universe: "setup", patchlist: "setup", add: "setup", properties: "setup", controls: "setup",
-  board: "control", scenes: "control", scene: "control", effects: "control", presets: "control", masters: "control",
+  board: "control", scenes: "control", scene: "control", effects: "control", library: "control", block: "control", presets: "control", masters: "control",
   timeline: "control", autoscript: "control", decks: "control",
 };
 function openPanel(id: PanelId) {

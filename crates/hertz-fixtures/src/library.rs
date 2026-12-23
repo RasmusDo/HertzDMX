@@ -661,6 +661,28 @@ mod tests {
     }
 
     #[test]
+    fn the_tube_of_a_strobe_is_apart_from_its_colours() {
+        let (_folder, library) = library();
+        let profile = library.get("ofl/glp/jdc1").unwrap();
+        for (mode, tubes) in profile.modes.iter().zip([1, 1, 13, 13, 1, 1]) {
+            let zones = mode.zones();
+            let white = zones.iter().filter(|zone| zone.only_white).count();
+            assert_eq!(white, tubes, "{}", mode.name);
+            assert!(zones.iter().any(|zone| zone.mixes), "{}", mode.name);
+            // Dark until a dimmer is raised, also for each zone by itself.
+            let parts = mode.resting_parts();
+            for (zone, resting) in zones.iter().zip(&parts.zones) {
+                let level = resting[&Attribute::Dimmer];
+                let lit = resting.iter().any(|(a, v)| a.is_colour() && *v > 0.0);
+                assert!(level == 0.0 || !lit, "{}, {}", mode.name, zone.label);
+            }
+        }
+        // The blades of a fan are not a tube.
+        let fan = library.get("ofl/briteq/bt-ledrotor").unwrap();
+        assert!(!fan.modes.iter().flat_map(Mode::zones).any(|z| z.only_white));
+    }
+
+    #[test]
     fn search_ignores_spelling_details() {
         let (_folder, library) = library();
         let first = |query: &str| library.search(query, 5).first().map(|s| s.id.clone());

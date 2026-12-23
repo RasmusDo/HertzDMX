@@ -153,7 +153,7 @@ pub fn paint(colour: Rgb, lights: &[&Light]) -> (Values, BTreeMap<FixtureId, Val
                 let far = |slot: &&(f32, Rgb)| distance(pure(slot.1), pure(colour));
                 let closest = slots.iter().min_by(|a, b| far(a).total_cmp(&far(b)));
                 closest
-                    .map(|(value, _)| (Attribute::ColourWheel, *value))
+                    .map(|(value, _)| (light.wheel_channel(), *value))
                     .into_iter()
                     .collect()
             }

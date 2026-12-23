@@ -96,9 +96,14 @@ fn dimmer(points: &[(f32, f32, Line)], duration: Time) -> EffectKind {
 
 /// Swells and fades between `low` and full.
 pub fn swell(low: f32, beats: f32) -> EffectKind {
+    quiet(low, 1.0, beats)
+}
+
+/// The same, but never brighter than `high`.
+pub fn quiet(low: f32, high: f32, beats: f32) -> EffectKind {
     let points = [
         (0.0, low, Line::Smooth),
-        (0.5, 1.0, Line::Smooth),
+        (0.5, high, Line::Smooth),
         (1.0, low, Line::Linear),
     ];
     dimmer(&points, Time::Beats(beats))
@@ -213,6 +218,7 @@ pub fn colours(colours: &[[f32; 3]], hold: f32, fade: f32) -> EffectKind {
         colours: colours.to_vec(),
         delay: Time::Beats(hold),
         fade: Time::Beats(fade),
+        style: Default::default(),
     }
 }
 
@@ -245,6 +251,17 @@ impl Motion {
             },
             duration: Time::Beats(beats),
             relative: true,
+            fan: false,
+        }
+    }
+
+    /// The closest thing for a light that only tilts, or only pans.
+    pub fn along_one(self, light: &Light, size: [f32; 2]) -> (Self, [f32; 2]) {
+        match (self, light.has(Attribute::Pan), light.has(Attribute::Tilt)) {
+            // A tilt has half the range of a pan, and more would point into the ceiling.
+            (Self::Sides, false, true) => (Self::UpDown, [0.0, size[0] / 2.0]),
+            (Self::UpDown, true, false) => (Self::Sides, [size[1], 0.0]),
+            _ => (self, size),
         }
     }
 

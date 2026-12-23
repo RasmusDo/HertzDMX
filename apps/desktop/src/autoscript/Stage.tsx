@@ -15,7 +15,8 @@ function reaches({ fixtures, profiles }: Pick<Project, "fixtures" | "profiles">)
       const channel = channels.find((c) => c.attribute === attribute);
       return channel && (channel.degrees ? Math.abs(channel.degrees[1] - channel.degrees[0]) : USUAL[attribute]);
     });
-    return pan && tilt ? [[fixture.id, [pan, tilt] as const] as const] : [];
+    // Some lights only tilt.
+    return pan || tilt ? [[fixture.id, [pan ?? 0, tilt ?? 0] as const] as const] : [];
   }));
 }
 const EDGE = 26;

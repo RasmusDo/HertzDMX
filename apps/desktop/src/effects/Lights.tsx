@@ -3,7 +3,7 @@ import { pick } from "../arrange";
 import { select, useApp } from "../store";
 import type { Effect } from "../types";
 import { countLights, covers, nameOfLight, type Place, placesOf, without, zoneOf } from "../zones";
-import type { Change } from "./draft";
+import type { Change } from "./tracks";
 
 /** Which lights and zones an effect moves, and in which order. The numbers are the same as on its graph. */
 export function Lights({ effect, lights, onChange }: { effect: Effect; lights: number[]; onChange: Change }) {

@@ -173,6 +173,7 @@ pub fn read(json: &[u8], key: &str, manufacturer: &str) -> Result<FixtureProfile
         }),
     };
     profile.find_zones();
+    profile.find_tubes();
     Ok(profile)
 }
 

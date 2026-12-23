@@ -3,6 +3,7 @@
 use crate::colours::paint;
 use crate::drops::turn_white;
 use crate::rig::{turn_on, Rig};
+use crate::script::LASERS;
 use hertz_engine::{Command, LiveFixture, NewLooks, Show};
 use hertz_model::{
     FixtureId, Look, Mode, Project, Scene, SceneId, SceneSettings, Step, StepTiming, Time, Wait,
@@ -71,7 +72,18 @@ pub fn preview(
 ) -> Result<Preview, String> {
     let everything = BTreeSet::new();
     let left_out = Rig::new(&project, &everything).left_out;
-    let left_out: BTreeSet<_> = left_out.iter().map(|light| light.fixture).collect();
+    let mut left_out: BTreeSet<_> = left_out.iter().map(|light| light.fixture).collect();
+    let mut scenes = looks
+        .scenes
+        .iter()
+        .chain(project.scenes.iter().map(|s| &**s));
+    let lasers = scenes.find(|s| s.id == scene && s.settings.folder == LASERS);
+    let on_top = on_top && lasers.is_none();
+    let shown = lasers.map(|scene| {
+        let steps = scene.steps.iter();
+        let shown = steps.flat_map(|step| step.look.values.keys().copied());
+        shown.collect::<BTreeSet<FixtureId>>()
+    });
     let mut below = None;
     if on_top {
         let old = project.scenes.iter().map(|s| s.id);
@@ -107,6 +119,11 @@ pub fn preview(
     }
     let mut show = Show::new(project);
     show.advance(Duration::ZERO);
+    if let Some(shown) = shown {
+        left_out.retain(|light| !shown.contains(light));
+        // Only in this copy of the show, which has no outputs. The real lasers stay as they are.
+        show.apply(Command::SetLasers { on: true })?;
+    }
     show.apply(Command::AddLooks { looks, lane: None })?;
     show.apply(Command::SetTempo {
         master: MAIN_MASTER,

@@ -571,7 +571,9 @@
                                 "in",
                                 "diagonal",
                                 "around",
-                                "random"
+                                "random",
+                                "rows",
+                                "spiral"
                               ]
                             },
                             "mirror": {
@@ -585,6 +587,48 @@
                             "repeat": {
                               "type": "integer",
                               "description": "Starts over after this many steps. 0 never does."
+                            },
+                            "inside": {
+                              "type": "object",
+                              "description": "With zones, every light runs the pattern through its own zones. Leave it out to run over all zones as one picture.",
+                              "properties": {
+                                "order": {
+                                  "type": "string",
+                                  "enum": [
+                                    "picked",
+                                    "together",
+                                    "right",
+                                    "left",
+                                    "front",
+                                    "back",
+                                    "out",
+                                    "in",
+                                    "diagonal",
+                                    "around",
+                                    "random",
+                                    "rows",
+                                    "spiral"
+                                  ],
+                                  "description": "Which lights start first. right without it."
+                                },
+                                "offset": {
+                                  "type": "number",
+                                  "description": "Degrees divided over the lights. 0 keeps them in step."
+                                },
+                                "alternate": {
+                                  "type": "boolean",
+                                  "description": "Every second light runs the other way."
+                                }
+                              }
+                            },
+                            "turns": {
+                              "type": "string",
+                              "enum": [
+                                "onward",
+                                "backAndForth",
+                                "startOver"
+                              ],
+                              "description": "backAndForth runs every second round the other way. startOver begins each round anew for all lights, so that a row of lights fills up."
                             }
                           }
                         },
@@ -595,6 +639,47 @@
                         "speedMaster": {
                           "type": "integer",
                           "description": "Usually left out."
+                        },
+                        "during": {
+                          "type": "object",
+                          "description": "Plays only in this part of a loop, in beats, and from its beginning every time. Leave it out to play all the time.",
+                          "properties": {
+                            "start": {
+                              "type": "number"
+                            },
+                            "length": {
+                              "type": "number"
+                            },
+                            "every": {
+                              "type": "number",
+                              "description": "The length of the whole loop. Use the same one for all effects of a look."
+                            },
+                            "fadeIn": {
+                              "type": "number",
+                              "description": "Beats."
+                            },
+                            "fadeOut": {
+                              "type": "number",
+                              "description": "Beats."
+                            },
+                            "from": {
+                              "type": "number",
+                              "description": "Strength at the start, from 0 to 1. 1 without it."
+                            },
+                            "to": {
+                              "type": "number",
+                              "description": "Strength at the end."
+                            }
+                          },
+                          "required": [
+                            "start",
+                            "length",
+                            "every"
+                          ]
+                        },
+                        "muted": {
+                          "type": "boolean",
+                          "description": "Keeps the effect without playing it."
                         },
                         "kind": {
                           "type": "object",
@@ -909,7 +994,9 @@
                                   "in",
                                   "diagonal",
                                   "around",
-                                  "random"
+                                  "random",
+                                  "rows",
+                                  "spiral"
                                 ]
                               },
                               "mirror": {
@@ -923,6 +1010,48 @@
                               "repeat": {
                                 "type": "integer",
                                 "description": "Starts over after this many steps. 0 never does."
+                              },
+                              "inside": {
+                                "type": "object",
+                                "description": "With zones, every light runs the pattern through its own zones. Leave it out to run over all zones as one picture.",
+                                "properties": {
+                                  "order": {
+                                    "type": "string",
+                                    "enum": [
+                                      "picked",
+                                      "together",
+                                      "right",
+                                      "left",
+                                      "front",
+                                      "back",
+                                      "out",
+                                      "in",
+                                      "diagonal",
+                                      "around",
+                                      "random",
+                                      "rows",
+                                      "spiral"
+                                    ],
+                                    "description": "Which lights start first. right without it."
+                                  },
+                                  "offset": {
+                                    "type": "number",
+                                    "description": "Degrees divided over the lights. 0 keeps them in step."
+                                  },
+                                  "alternate": {
+                                    "type": "boolean",
+                                    "description": "Every second light runs the other way."
+                                  }
+                                }
+                              },
+                              "turns": {
+                                "type": "string",
+                                "enum": [
+                                  "onward",
+                                  "backAndForth",
+                                  "startOver"
+                                ],
+                                "description": "backAndForth runs every second round the other way. startOver begins each round anew for all lights, so that a row of lights fills up."
                               }
                             }
                           },
@@ -933,6 +1062,47 @@
                           "speedMaster": {
                             "type": "integer",
                             "description": "Usually left out."
+                          },
+                          "during": {
+                            "type": "object",
+                            "description": "Plays only in this part of a loop, in beats, and from its beginning every time. Leave it out to play all the time.",
+                            "properties": {
+                              "start": {
+                                "type": "number"
+                              },
+                              "length": {
+                                "type": "number"
+                              },
+                              "every": {
+                                "type": "number",
+                                "description": "The length of the whole loop. Use the same one for all effects of a look."
+                              },
+                              "fadeIn": {
+                                "type": "number",
+                                "description": "Beats."
+                              },
+                              "fadeOut": {
+                                "type": "number",
+                                "description": "Beats."
+                              },
+                              "from": {
+                                "type": "number",
+                                "description": "Strength at the start, from 0 to 1. 1 without it."
+                              },
+                              "to": {
+                                "type": "number",
+                                "description": "Strength at the end."
+                              }
+                            },
+                            "required": [
+                              "start",
+                              "length",
+                              "every"
+                            ]
+                          },
+                          "muted": {
+                            "type": "boolean",
+                            "description": "Keeps the effect without playing it."
                           },
                           "kind": {
                             "type": "object",
@@ -1239,7 +1409,33 @@
               "strobe"
             ]
           },
-          "description": "What kinds of looks to make."
+          "description": "What kinds of whole looks to make. Leave it out when you ask for functions."
+        },
+        "functions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "movement",
+              "beam",
+              "dimmer",
+              "strobe",
+              "colour"
+            ]
+          },
+          "description": "Makes scenes that each do one thing for the lights, to combine freely, instead of whole looks. beam is zoom, gobos and prisms. The dimmer scenes have patterns that run through the zones inside each light."
+        },
+        "speed": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 4,
+          "description": "Only for functions. 1 follows the beat, 0.5 is half as fast."
+        },
+        "trail": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4,
+          "description": "How many beats each moving head is behind the one next to it. 0 moves them all together."
         },
         "schemes": {
           "type": "array",
@@ -1298,7 +1494,6 @@
         }
       },
       "required": [
-        "energies",
         "schemes"
       ]
     },
