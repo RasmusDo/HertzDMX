@@ -128,6 +128,39 @@ fn save(path: &Path, settings: &Settings) -> Result<(), String> {
     Ok(())
 }
 
+/// The program that apps start. Windows locks a program while it runs, and apps keep theirs running
+/// all day, so there they get a copy. Hertz itself can then be updated and built.
+fn program(settings: &Path) -> Result<PathBuf, String> {
+    let hertz = std::env::current_exe().map_err(|e| e.to_string())?;
+    if !cfg!(windows) {
+        return Ok(hertz);
+    }
+    let copy = copy_path(settings);
+    refresh(&hertz, &copy).map_err(|e| format!("The program for apps could not be saved: {e}"))?;
+    Ok(copy)
+}
+
+fn copy_path(settings: &Path) -> PathBuf {
+    settings.with_file_name(format!("hertz-agents{}", std::env::consts::EXE_SUFFIX))
+}
+
+/// Makes the copy if it is missing or from another version. One that an app is using right now stays
+/// as it is, and is replaced the next time.
+fn refresh(hertz: &Path, copy: &Path) -> std::io::Result<()> {
+    let version = |path: &Path| {
+        let file = std::fs::metadata(path)?;
+        Ok::<_, std::io::Error>((file.len(), file.modified()?))
+    };
+    let new = version(hertz)?;
+    if version(copy).is_ok_and(|old| old == new) {
+        return Ok(());
+    }
+    match std::fs::copy(hertz, copy) {
+        Err(e) if !copy.exists() => Err(e),
+        _ => Ok(()),
+    }
+}
+
 /// Needs the projects and the fixture library to be there already.
 pub fn start(app: &AppHandle, engine: Engine) {
     let status = Arc::new(Mutex::default());
@@ -140,8 +173,14 @@ pub fn start(app: &AppHandle, engine: Engine) {
         status,
     };
     // Damaged settings must not stop Hertz from opening. They keep agents out.
-    if let Ok(settings) = settings_file(app, SETTINGS).and_then(|path| read(&path)) {
-        door.set(app, settings);
+    if let Ok(path) = settings_file(app, SETTINGS) {
+        if let Ok(settings) = read(&path) {
+            door.set(app, settings);
+        }
+        if copy_path(&path).exists() {
+            // Copying takes a moment, and the window should not wait for it.
+            std::thread::spawn(move || program(&path));
+        }
     }
     app.manage(door);
 }
@@ -156,7 +195,7 @@ pub fn agent_setup(app: AppHandle) -> Result<Setup, String> {
     let path = settings_file(&app, SETTINGS)?;
     Ok(Setup {
         settings: read(&path)?,
-        program: std::env::current_exe().map_err(|e| e.to_string())?,
+        program: program(&path)?,
         args: [BRIDGE.into(), path.display().to_string()],
     })
 }
@@ -182,6 +221,19 @@ pub fn set_agent_settings(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn apps_get_a_copy_that_follows_new_versions() {
+        let folder = tempfile::tempdir().unwrap();
+        let hertz = folder.path().join("hertz");
+        let copy = copy_path(&folder.path().join(SETTINGS));
+        assert!(refresh(&hertz, &copy).is_err());
+        for version in ["one", "newer"] {
+            std::fs::write(&hertz, version).unwrap();
+            refresh(&hertz, &copy).unwrap();
+            assert_eq!(std::fs::read_to_string(&copy).unwrap(), version);
+        }
+    }
 
     #[test]
     fn agents_are_kept_out_at_first_and_the_key_stays_the_same() {
