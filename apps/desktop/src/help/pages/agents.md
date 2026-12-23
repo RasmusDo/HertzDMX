@@ -7,7 +7,9 @@ Model Context Protocol, which many AI apps know. The app has to run on this comp
 2. For Claude Desktop, Cursor and most other apps, press **Copy** and add the text to the MCP settings of the app. In Claude Desktop, open
    Settings, then Developer, then Edit Config. If there are other servers in the file, add only the part with "hertz" to them.
 3. For Claude Code, copy the command and run it in a terminal while Hertz is open.
-4. Start the app again, and ask it for something, such as "Look at my show in Hertz and make six calm scenes in blue and purple, with a
+4. For Opencode, copy its text into `opencode.json` in the folder `.config/opencode` of your user folder. Make the file if it is not
+   there. If it already has a part called "mcp", add only the part with "hertz" to it.
+5. Start the app again, and ask it for something, such as "Look at my show in Hertz and make six calm scenes in blue and purple, with a
    Touch page for them".
 
 You connect an app only once. After that, open Hertz and leave the switch on.
