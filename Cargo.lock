@@ -1448,7 +1448,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "hertz-agent"
-version = "0.1.0-beta.1"
+version = "0.2.0-beta"
 dependencies = [
  "axum",
  "getrandom 0.4.4",
@@ -1465,7 +1465,7 @@ dependencies = [
 
 [[package]]
 name = "hertz-audio"
-version = "0.1.0-beta.1"
+version = "0.2.0-beta"
 dependencies = [
  "cpal",
  "hertz-model",
@@ -1478,7 +1478,7 @@ dependencies = [
 
 [[package]]
 name = "hertz-autoscript"
-version = "0.1.0-beta.1"
+version = "0.2.0-beta"
 dependencies = [
  "hertz-engine",
  "hertz-fixtures",
@@ -1489,7 +1489,7 @@ dependencies = [
 
 [[package]]
 name = "hertz-control"
-version = "0.1.0-beta.1"
+version = "0.2.0-beta"
 dependencies = [
  "core-foundation-sys",
  "hertz-engine",
@@ -1501,7 +1501,7 @@ dependencies = [
 
 [[package]]
 name = "hertz-desktop"
-version = "0.1.0-beta.1"
+version = "0.2.0-beta"
 dependencies = [
  "hertz-agent",
  "hertz-audio",
@@ -1524,7 +1524,7 @@ dependencies = [
 
 [[package]]
 name = "hertz-engine"
-version = "0.1.0-beta.1"
+version = "0.2.0-beta"
 dependencies = [
  "hertz-fixtures",
  "hertz-model",
@@ -1535,7 +1535,7 @@ dependencies = [
 
 [[package]]
 name = "hertz-fixtures"
-version = "0.1.0-beta.1"
+version = "0.2.0-beta"
 dependencies = [
  "hertz-model",
  "indexmap 2.15.0",
@@ -1551,7 +1551,7 @@ dependencies = [
 
 [[package]]
 name = "hertz-model"
-version = "0.1.0-beta.1"
+version = "0.2.0-beta"
 dependencies = [
  "serde",
  "serde_json",
@@ -1560,7 +1560,7 @@ dependencies = [
 
 [[package]]
 name = "hertz-output"
-version = "0.1.0-beta.1"
+version = "0.2.0-beta"
 dependencies = [
  "hertz-engine",
  "hertz-fixtures",
@@ -1574,7 +1574,7 @@ dependencies = [
 
 [[package]]
 name = "hertz-project"
-version = "0.1.0-beta.1"
+version = "0.2.0-beta"
 dependencies = [
  "hertz-fixtures",
  "hertz-model",
@@ -1588,7 +1588,7 @@ dependencies = [
 
 [[package]]
 name = "hertz-sync"
-version = "0.1.0-beta.1"
+version = "0.2.0-beta"
 dependencies = [
  "hertz-model",
  "network-interface",
