@@ -787,6 +787,8 @@ export type Command =
   | { type: "releasePreset"; preset: number }
   | { type: "saveEffect"; effect: Effect; /** Takes its lights out of the other effects that move the same functions. */ replace?: boolean; /** Without one, the effect goes to the programmer. */ step?: StepPlace; gesture?: number }
   | { type: "deleteEffect"; effect: number; step?: StepPlace }
+  /** All effects of the step or the programmer at once. An effect goes on where it is while it keeps its number. */
+  | { type: "setEffects"; effects: Effect[]; step?: StepPlace; gesture?: number }
   | { type: "releaseProgrammer"; fixtures?: number[]; fade?: Time }
   // Timelines. Numbers inside a timeline belong to that timeline only.
   | { type: "createTimeline"; name: string }
@@ -810,7 +812,8 @@ export type Command =
   | { type: "seekTimeline"; timeline: number; positionMs: number }
   | { type: "pauseTimeline" | "stopTimeline" }
   | { type: "setSceneLevel"; scene: number; value: number }
-  | { type: "restartEffect"; effect: number }
+  /** Moves all effects in the programmer to a beat of their loop, from 0. */
+  | { type: "playEffectsFrom"; beat: number }
   // For flash buttons: on top of the programmer until released by the same key.
   | { type: "holdValues"; key: number; fixtures: number[]; values: Values }
   | { type: "releaseValues"; key: number }

@@ -366,6 +366,16 @@ pub enum Command {
         #[serde(default)]
         step: Option<StepPlace>,
     },
+    /// All effects at once, so that a change of several is one undo step. An effect keeps its number
+    /// and goes on where it is. 0 asks for a new number.
+    SetEffects {
+        effects: Vec<Effect>,
+        /// Without one, these are the effects of the programmer.
+        #[serde(default)]
+        step: Option<StepPlace>,
+        #[serde(default)]
+        gesture: Option<u64>,
+    },
     /// Fades the programmer out to the layers below.
     ReleaseProgrammer {
         /// Everything when empty.
@@ -426,9 +436,9 @@ pub enum Command {
         scene: SceneId,
         value: f32,
     },
-    /// Plays an effect in the programmer from its start.
-    RestartEffect {
-        effect: EffectId,
+    /// Moves all effects in the programmer to this beat of their loop, counted from 0.
+    PlayEffectsFrom {
+        beat: f64,
     },
     /// Puts values on top of everything but highlight and the masters until they are released,
     /// for flash buttons. The programmer stays as it is.
@@ -876,8 +886,12 @@ impl Show {
             }
             Command::ReleaseValues { key } => self.held_values.retain(|held| held.0 != key),
             Command::SetSceneLevel { scene, value } => self.player.set_level(scene, value)?,
-            Command::RestartEffect { effect } => {
-                self.origins.insert((None, effect), self.clocks.start());
+            Command::PlayEffectsFrom { beat } => {
+                self.timeline = self.clocks.start_from(beat.max(0.0));
+                for effect in &self.state.programmer.effects {
+                    let key = (None, effect.id);
+                    self.origins.insert(key, self.timeline.clone());
+                }
             }
             Command::SetBlind { on } => self.blind = on,
             Command::UsePalette { palette } => self.use_palette(palette)?,
@@ -932,6 +946,7 @@ impl Show {
             Command::SetValues { gesture, .. } | Command::SetEach { gesture, .. } => Some(*gesture),
             Command::SavePreset { gesture, .. }
             | Command::SaveEffect { gesture, .. }
+            | Command::SetEffects { gesture, .. }
             | Command::SaveClips { gesture, .. }
             | Command::SaveTouchPage { gesture, .. }
             | Command::SavePalette { gesture, .. }
@@ -1811,6 +1826,7 @@ impl State {
                 ..
             } => self.save_effect(effect, step, replace)?,
             Command::DeleteEffect { effect, step } => self.delete_effect(effect, step)?,
+            Command::SetEffects { effects, step, .. } => self.set_effects(effects, step)?,
             Command::ReleaseProgrammer { fixtures, .. } => self.release_programmer(&fixtures),
             Command::SetGrandMaster { .. }
             | Command::SetBlackout { .. }
@@ -1826,7 +1842,7 @@ impl State {
             | Command::Stop { .. }
             | Command::StopAll
             | Command::SetSceneLevel { .. }
-            | Command::RestartEffect { .. }
+            | Command::PlayEffectsFrom { .. }
             | Command::HoldValues { .. }
             | Command::ReleaseValues { .. }
             | Command::SetBlind { .. }

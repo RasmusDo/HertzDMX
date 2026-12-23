@@ -65,7 +65,7 @@ Colours that change, holding each for `delay` and taking `fade` to the next:
     "delay": { "unit": "beats", "value": 0 }, "fade": { "unit": "beats", "value": 2 } } }
 ```
 
-`"style": "liquid"` lets the colours flow into each other over the stage, and `"flames"` lets every light or zone flicker between them. Both take one round, which is `delay` and `fade` for every colour. With both at 0, colours stand still, side by side when `spread` is 360.
+`"style": "liquid"` lets the colours flow into each other over the stage, and `"flames"` lets every light or zone flicker between them. Both take one round, which is `delay` and `fade` for every colour. With both at 0, colours stand still, side by side when `spread` is 360, with the first colour on the first light.
 
 A curve on any attribute, here a pulse on every beat that runs from the middle outwards. `line.type` is linear, smooth or hold. `blend` is replace, highest or relative:
 

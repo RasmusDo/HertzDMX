@@ -172,6 +172,20 @@ fn colours_fade_in_from_the_ones_below() {
 }
 
 #[test]
+fn colours_without_any_time_stand_side_by_side() {
+    let mut stage = Stage::new(&["rgbw"; 6]);
+    let mut still = colours("round");
+    still["colours"] = json!([[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
+    still["fade"] = beats(0.0);
+    let spread = json!({ "phase": { "start": 0.0, "spread": 360.0 } });
+    stage.effect(effect(6, still, spread));
+    let seen: [u8; 24] = dmx(&mut stage, BEAT);
+    let lit = |light: &[u8]| light.iter().position(|level| *level == 255).unwrap();
+    let order: Vec<_> = seen.chunks(4).map(lit).collect();
+    assert_eq!(order, [0, 0, 1, 1, 2, 2]);
+}
+
+#[test]
 fn liquid_and_flames_mix_the_colours_and_differ_between_lights() {
     for style in ["liquid", "flames"] {
         let mut stage = Stage::new(&["rgbw"; 6]);
@@ -217,4 +231,49 @@ fn a_fan_opens_from_the_middle() {
     assert_eq!(pans(&stage), [70.0, 50.0, 30.0]);
     stage.wait(2 * BEAT);
     assert_eq!(pans(&stage), [30.0, 50.0, 70.0]);
+}
+
+#[test]
+fn all_effects_change_together_and_go_on_where_they_are() {
+    let mut stage = Stage::dimmers(2);
+    let hits = |id: u32| {
+        let mut hits = effect(1, quarter(4.0), json!({ "id": id }));
+        hits["during"] = json!({ "start": 0.0, "length": 8.0, "every": 8.0 });
+        hits
+    };
+    let set = |effects: Value| json!({ "type": "setEffects", "effects": effects });
+    stage.send(set(json!([hits(0), hits(0)])));
+    let ids = |stage: &Stage| -> Vec<u32> {
+        let effects = &stage.show.snapshot().programmer_effects;
+        effects.iter().map(|e| e.id).collect()
+    };
+    assert_eq!(ids(&stage), [1, 2]);
+    // Another half beat in, one is taken away and one comes, and the first does not start over.
+    stage.wait(BEAT / 2 + 3 * BEAT);
+    stage.send(set(json!([hits(2), hits(0)])));
+    assert_eq!(ids(&stage), [2, 3]);
+    let beats: Vec<_> = stage.frame().effects.iter().map(|e| e.beat).collect();
+    assert!(
+        beats.iter().all(|b| (b.unwrap() - 3.5).abs() < 1e-6),
+        "{beats:?}"
+    );
+    stage.send(json!({ "type": "undo" }));
+    assert_eq!(ids(&stage), [1, 2]);
+}
+
+#[test]
+fn effects_play_from_any_beat() {
+    let mut stage = Stage::dimmers(1);
+    let late = json!({ "during": { "start": 6.0, "length": 2.0, "every": 8.0 } });
+    let mut timed = effect(1, quarter(4.0), late);
+    timed["kind"]["duration"] = ms(2000);
+    stage.effect(timed);
+    assert_eq!(stage.dmx(), [0]);
+    stage.wait(BEAT / 4);
+    stage.send(json!({ "type": "playEffectsFrom", "beat": 6.0 }));
+    // It stays on the beat of the music.
+    assert_eq!(dmx::<1>(&mut stage, BEAT / 4), [255]);
+    let beat = stage.frame().effects[0].beat.unwrap();
+    assert!((beat - 6.5).abs() < 1e-6, "{beat}");
+    assert_eq!(dmx::<1>(&mut stage, BEAT), [0]);
 }

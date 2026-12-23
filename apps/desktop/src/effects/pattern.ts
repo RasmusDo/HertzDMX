@@ -79,27 +79,47 @@ function keys(direction: Direction, lights: Placed[], closeness: number): number
   });
 }
 
-/** The step of each light, counted from 0, and how many there are. Zones sit closer to each other than lights, by `closeness`. */
-export function steps(pattern: Pattern, lights: Placed[], closeness = 1): { at: number[]; total: number } {
+export interface Steps {
+  /** Counted from 0. */
+  at: number[];
+  /** The most that any light has. */
+  total: number;
+  /** How far along the way each one is, from 0 to below 1. */
+  part: number[];
+  /** The same from light to light, for a pattern inside each light. */
+  light: number[];
+  /** The `part` of the last one on the way that each one is on. */
+  last: number[];
+}
+
+/** The step of each light. Zones sit closer to each other than lights, by `closeness`. */
+export function steps(pattern: Pattern, lights: Placed[], closeness = 1): Steps {
   const { inside } = pattern;
-  return inside && lights.some(({ id }) => zoneOf(id)) ? stepsInside(pattern, inside, lights, closeness) : along(pattern, lights, closeness);
+  if (inside && lights.some(({ id }) => zoneOf(id))) return stepsInside(pattern, inside, lights, closeness);
+  const { at, total } = along(pattern, lights, closeness);
+  return { at, total, part: at.map((step) => step / total), light: at.map(() => 0), last: at.map(() => (total - 1) / total) };
 }
 
 /** Every light has steps of its own. The total is the most that any of them has. */
-function stepsInside(pattern: Pattern, { order, alternate }: Inside, units: Placed[], closeness: number): { at: number[]; total: number } {
+function stepsInside(pattern: Pattern, { order, alternate }: Inside, units: Placed[], closeness: number): Steps {
   const numbered = units.map((unit, i) => ({ unit, i }));
   const lights = wholeLights(units.map(({ id }) => id)).map((id) => [id, numbered.filter(({ unit }) => lightOf(unit.id) === id)] as const);
   const middles = lights.map(([id, own]) => ({ id, x: middle(own.map(({ unit }) => unit.x)), y: middle(own.map(({ unit }) => unit.y)) }));
-  const turns = along({ ...IN_ORDER, direction: order }, middles, 1).at;
-  const at = units.map(() => 0);
+  const { at: turns, total: count } = along({ ...IN_ORDER, direction: order }, middles, 1);
+  const [at, part, light, last] = [units.map(() => 0), units.map(() => 0), units.map(() => 0), units.map(() => 0)];
   let most = 1;
   lights.forEach(([, own], index) => {
     const { at: steps, total } = along(pattern, own.map(({ unit }) => unit), closeness);
     const back = alternate && turns[index]! % 2 === 1;
-    own.forEach(({ i }, n) => { at[i] = back ? total - 1 - steps[n]! : steps[n]!; });
+    own.forEach(({ i }, n) => {
+      at[i] = back ? total - 1 - steps[n]! : steps[n]!;
+      part[i] = at[i]! / total;
+      light[i] = turns[index]! / count;
+      last[i] = (total - 1) / total;
+    });
     most = Math.max(most, total);
   });
-  return { at, total: most };
+  return { at, total: most, part, light, last };
 }
 
 /** The steps of these lights or zones as one picture. */

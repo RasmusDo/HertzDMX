@@ -331,6 +331,17 @@ impl Clocks {
         }
     }
 
+    /// The start of something that is `beats` beats into its way on the beat that is closest now.
+    pub fn start_from(&self, beats: f64) -> Origin {
+        let mut origin = self.start();
+        origin.beats.values_mut().for_each(|beat| *beat -= beats);
+        let ms = beats / self.beats_per_ms(MAIN_MASTER);
+        for (id, position) in &mut origin.speeds {
+            *position -= ms * self.speed_value(*id);
+        }
+        origin
+    }
+
     /// A start in the past, for a step that began between two frames.
     pub fn start_before(&self, passed: &Passed, master: MasterId) -> Origin {
         let mut origin = self.start();

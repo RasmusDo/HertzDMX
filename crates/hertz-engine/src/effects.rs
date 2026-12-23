@@ -105,7 +105,7 @@ pub fn cycles(effect: &Effect, clocks: &Clocks, origin: &Origin, masters: Master
     steps / colours
 }
 
-/// The part of a step that holds its colour.
+/// The part of a step that holds its colour. Not a number when the step takes no time.
 fn hold(delay: Time, fade: Time, clocks: &Clocks, beat: MasterId) -> f32 {
     // Milliseconds become beats when only one of the two follows the beat.
     let (hold, change) = match (delay, fade) {
@@ -352,6 +352,12 @@ fn colour_at(colours: &[Rgb], x: f32, hold: f32) -> Rgb {
     std::array::from_fn(|c| lerp(colours[index][c], next[c], mix))
 }
 
+/// Where in the colours a light stands that is this far into its round, with the first colour on the
+/// first light. Rounding must not give a light the colour before its own.
+fn beside(round: f32) -> f32 {
+    wrap(1.0001 - f64::from(round))
+}
+
 /// Where in the colours a place on the stage is. The same after every whole round.
 fn liquid([x, y]: [f32; 2], cycles: f64, size: f32) -> f32 {
     let time = wrap(cycles) * TAU;
@@ -401,6 +407,8 @@ pub fn apply(
             for (id, unit) in &cast.members {
                 let phase = f64::from(effect.phase.start / 360.0);
                 let (place, hold) = match style {
+                    // Without any time, the colours stand side by side.
+                    Style::Round if hold.is_nan() => (beside(round(*unit)), 1.0),
                     Style::Round => (round(*unit), hold),
                     Style::Liquid => {
                         let size = effect.phase.spread / 360.0;

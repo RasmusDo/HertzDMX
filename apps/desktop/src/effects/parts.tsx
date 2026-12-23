@@ -1,4 +1,3 @@
-import { type LucideIcon, Move, Palette, Spline } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { controlsOf } from "../attributes";
 import { canDim, laserLabel, patternOf } from "../laser";
@@ -11,11 +10,8 @@ import { gradient, holdPart, pathAt, progress, sample } from "./shapes";
 
 type Type = EffectKind["type"];
 
-export const KINDS: Record<Type, { title: string; icon: LucideIcon; about: string; needs: Attribute[] }> = {
-  colour: { title: "Color", icon: Palette, about: "Moves through a list of colors", needs: ["red", "cyan"] },
-  curve: { title: "Curve", icon: Spline, about: "Moves the dimmer or any other function up and down", needs: [] },
-  position: { title: "Position", icon: Move, about: "Moves pan and tilt along a path", needs: ["pan", "tilt"] },
-};
+/** What a light needs for a kind of effect to show, at least one of them. */
+const NEEDS: Record<Type, Attribute[]> = { colour: ["red", "cyan"], curve: [], position: ["pan", "tilt"] };
 
 export const START_BPM = 120;
 export const useTempo = (master: number | null) => useApp((s) => {
@@ -45,7 +41,7 @@ export function functionsOf(project: Snapshot["project"], lights: number[]): Map
 
 /** Whether at least one of the lights can show this kind of effect. */
 export function canShow(project: Snapshot["project"], lights: number[], type: Type): boolean {
-  const { needs } = KINDS[type];
+  const needs = NEEDS[type];
   return lights.some((id) => !needs.length || controlsAt(project, id).some((c) => needs.includes(c.attribute)));
 }
 

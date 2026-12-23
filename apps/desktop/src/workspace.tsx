@@ -6,6 +6,8 @@ import { AddFixtures } from "./AddFixtures";
 import { Autoscript } from "./autoscript/Autoscript";
 import { ControlMapping } from "./ControlMapping";
 import { DjDecks } from "./DjDecks";
+import { BlockSettings } from "./effects/BlockSettings";
+import { Library } from "./effects/Library";
 import { Effects } from "./Effects";
 import { Functions } from "./Functions";
 import { Masters } from "./Masters";
@@ -31,6 +33,8 @@ const components = {
   scenes: SceneList,
   scene: SceneSteps,
   effects: Effects,
+  library: Library,
+  block: BlockSettings,
   presets: Presets,
   masters: Masters,
   timeline: TimelinePanel,
@@ -51,6 +55,8 @@ export const PANELS: Record<PanelId, string> = {
   scenes: "Scene list",
   scene: "Scene",
   effects: "Effects",
+  library: "Effect library",
+  block: "Block settings",
   presets: "Presets",
   masters: "Masters",
   timeline: "Timeline",
@@ -128,17 +134,14 @@ function build(name: LayoutName) {
     add("properties", { referencePanel: "patchlist", direction: "right" }, { initialWidth: 300 });
     add("add", { referencePanel: "properties", direction: "within" });
   } else if (name === "Effects") {
-    // From the lights to a scene: select on the stage, build on the right, and find the scenes below.
+    // Select lights in the middle, take effects from the left, arrange them on the beats below and change them on the right.
     add("stage");
-    add("effects", { referencePanel: "stage", direction: "right" }, { initialWidth: Math.max(500, width * 0.45) });
-    add("board", { referencePanel: "stage", direction: "below" }, { initialHeight: Math.min(300, height * 0.36) });
-    add("scenes", { referencePanel: "board", direction: "within" });
-    add("autoscript", { referencePanel: "board", direction: "within" });
-    add("functions", { referencePanel: "effects", direction: "within" });
-    add("presets", { referencePanel: "effects", direction: "within" });
-    add("scene", { referencePanel: "effects", direction: "within" });
-    add("masters", { referencePanel: "effects", direction: "within" });
-    for (const id of ["board", "effects"] as const) api.getPanel(id)?.api.setActive();
+    add("effects", { referencePanel: "stage", direction: "below" }, { initialHeight: Math.max(300, height * 0.47) });
+    add("library", { referencePanel: "stage", direction: "left" }, { initialWidth: Math.min(300, width * 0.22) });
+    add("block", { referencePanel: "stage", direction: "right" }, { initialWidth: Math.min(380, width * 0.27) });
+    for (const id of ["board", "scenes", "autoscript"] as const) add(id, { referencePanel: "effects", direction: "within" });
+    for (const id of ["functions", "presets", "scene", "masters"] as const) add(id, { referencePanel: "block", direction: "within" });
+    for (const id of ["effects", "block"] as const) api.getPanel(id)?.api.setActive();
   } else if (name === "Scenes") {
     add("board");
     add("stage", { referencePanel: "board", direction: "below" }, { initialHeight: Math.min(330, height / 2) });
@@ -219,6 +222,13 @@ export function showPanel(id: PanelId) {
   openTab(homeOf(id));
 }
 
+export const isOpen = (id: PanelId) => !!api?.getPanel(id);
+/** Brings a panel to the front if it is there, and leaves the focus where it is. */
+export function activatePanel(id: PanelId) {
+  const panel = api?.getPanel(id);
+  if (panel && !panel.api.isVisible) panel.api.setActive();
+}
+
 const read = (key: string): unknown => {
   try {
     return JSON.parse(localStorage.getItem(key) ?? "null");
@@ -233,8 +243,8 @@ function beforeTabs(tab: Tab) {
   return before?.panels && tabFor(Object.keys(before.panels)) === tab ? before : null;
 }
 
-/** Set once the layout for effects was shown. */
-const SAW_EFFECTS = "hertz.workspace.effects";
+/** Set once the layout for effects with the timeline was shown. */
+const SAW_EFFECTS = "hertz.workspace.effects.timeline";
 const EARLIER = "My earlier layout";
 
 /** Opens the layout for effects the first time. What the user had before becomes a layout of its own. */
@@ -243,7 +253,10 @@ function introduceEffects(tab: Tab) {
   localStorage.setItem(SAW_EFFECTS, "yes");
   const saved = (read(storage(tab)) ?? beforeTabs(tab)) as Arrangement | string | null;
   if (!saved) return;
-  if (typeof saved === "object" && !(EARLIER in ownLayouts())) localStorage.setItem(OWN, JSON.stringify({ ...ownLayouts(), [EARLIER]: { ...saved, tab } }));
+  if (typeof saved === "object") {
+    const name = EARLIER in ownLayouts() ? `${EARLIER} 2` : EARLIER;
+    localStorage.setItem(OWN, JSON.stringify({ ...ownLayouts(), [name]: { ...saved, tab } }));
+  }
   localStorage.setItem(storage(tab), JSON.stringify("Effects" satisfies LayoutName));
 }
 

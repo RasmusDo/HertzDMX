@@ -8,7 +8,8 @@ This takes you from an empty project to a scene on a large button. You do not ne
 3. Choose the **Mode** that your light is set to, type how many you have under **Amount**, and press **Add to patch**.
 4. The lights are now on the stage view at the bottom left. Drag them to where they stand in the room.
 5. Open the [Control](tab:control) tab. Click a light on the stage view, or press **All** above it.
-6. Press **Wave** in the panel [Effects](panel:effects) on the right, and then **Rainbow**. The stage view shows what the lights do.
+6. Press **Wave** in the [Effect library](panel:library) on the left, and then **Color flow**. The stage view shows what the lights
+   do, and the timeline below shows it beat by beat.
    To set a color and brightness that stand still, use the panel [Functions](panel:functions) instead.
 7. Press **Save as scene** in the bar at the bottom, type a name and press **Save**.
 8. The scene is running now, and it has a button of its own under the stage view.

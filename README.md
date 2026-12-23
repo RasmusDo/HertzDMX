@@ -15,7 +15,7 @@ Join the [Discord](https://discord.gg/qwN2dpqXQ8) to talk about features and bug
 ## Screenshots
 
 <table>
-  <tr><td><img src="docs/screenshots/control.png" alt="The Control tab, with the stage view and a rainbow on four pixel bars" width="420"><br>Give lights an effect in beats</td>
+  <tr><td><img src="docs/screenshots/control.png" alt="The Control tab, with the effect library, the stage view and a timeline of effects" width="420"><br>Give lights an effect in beats</td>
        <td><img src="docs/screenshots/touch.gif" alt="A Touch page, with scenes and palettes started from large buttons" width="420"><br>Run the show from large buttons</td></tr>
   <tr><td><img src="docs/screenshots/autoscript.png" alt="Autoscript, with looks it made from the lights in the show" width="420"><br>Let Autoscript make the looks</td>
        <td><img src="docs/screenshots/setup.png" alt="The Setup tab, with the DMX universe, the patch and the functions of a light" width="420"><br>Patch your lights</td></tr>
@@ -50,8 +50,10 @@ Press `F1` for the manual. It starts with **Your first show**, which you can fol
 - Scenes in folders, sorted by dragging. A pressed scene takes over the lights and functions it sets, and leaves the rest
   running.
 - Scenes with steps, linked presets, effects, masters and tap tempo.
-- Effects on one timeline in beats: select lights on the stage, paint colors on the beats, pick how it moves across the
-  lights, and save it as a scene.
+- Effects on a timeline in beats: every light or group you select gets its own track. Press chases, colors, palettes and
+  movement in the library, drag them to the beats where they play, and save it all as a scene.
+- Patterns inside lights: run an effect through the zones of each light, make one picture over all of them, or give outer
+  and inner zones or the bar of a strobe light a track of their own.
 - Timelines that hold scenes and sound, with the lights in step with what comes out of the speakers.
 
 **Touch**
