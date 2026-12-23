@@ -1,11 +1,11 @@
 name: Publish release
 
-# Publishes the installers of an earlier "Check and build" run, so nothing is built twice.
+# Publishes the installers of earlier "Check and build" runs, so nothing is built twice.
 on:
   workflow_dispatch:
     inputs:
       run:
-        description: Number of a run that passed on Windows and macOS
+        description: Number of a run that passed on Windows and macOS, or two numbers with a space between when each passed on one
         required: true
       tag:
         description: Version, such as v0.1.0-alpha.1
@@ -13,6 +13,10 @@ on:
       notes:
         description: What is new, in Markdown
         required: true
+      latest:
+        description: Show it as the latest release instead of a pre-release
+        type: boolean
+        default: false
 
 permissions:
   actions: read
@@ -24,17 +28,25 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      RUN: ${{ inputs.run }}
+      RUNS: ${{ inputs.run }}
       TAG: ${{ inputs.tag }}
       NOTES: ${{ inputs.notes }}
+      KIND: ${{ inputs.latest && '--latest' || '--prerelease' }}
     steps:
-      - name: Check that the run passed
+      - name: Download the installers that passed, all from one commit
         run: |
-          result=$(gh run view "$RUN" --json conclusion,workflowName --jq '.workflowName + " " + .conclusion')
-          test "$result" = "Check and build success"
-      - run: gh run download "$RUN" --dir installers
+          for run in $RUNS; do
+            test "$(gh run view "$run" --json workflowName --jq .workflowName)" = "Check and build"
+            gh run view "$run" --json headSha --jq .headSha >> commits
+            for os in windows-latest macos-latest; do
+              passed=$(gh run view "$run" --json jobs --jq "any(.jobs[]; .name == \"build ($os)\" and .conclusion == \"success\")")
+              if [ "$passed" = true ] && [ ! -d "installers/hertz-$os" ]; then
+                gh run download "$run" --name "hertz-$os" --dir "installers/hertz-$os"
+              fi
+            done
+          done
+          test "$(sort -u commits | wc -l)" = 1
+          find installers -type f -exec sha256sum {} +
       - run: |
-          commit=$(gh run view "$RUN" --json headSha --jq .headSha)
-          find installers -type f
-          gh release create "$TAG" --prerelease --target "$commit" --title "Hertz ${TAG#v}" --notes "$NOTES" \
+          gh release create "$TAG" "$KIND" --target "$(head -1 commits)" --title "Hertz ${TAG#v}" --notes "$NOTES" \
             installers/hertz-windows-latest/nsis/*.exe installers/hertz-macos-latest/dmg/*.dmg
