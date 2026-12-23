@@ -274,5 +274,6 @@ function ready(tab: Tab, event: DockviewReadyEvent) {
 
 export function Workspace({ tab }: { tab: Tab }) {
   useEffect(() => { wanted = null; }, []);
-  return <DockviewReact className="workspace" theme={theme} components={components} onReady={(event) => ready(tab, event)} />;
+  // Shift and drag makes a panel float. It stays inside the work area, or its handle could end up under the bars or above the window.
+  return <DockviewReact className="workspace" theme={theme} components={components} floatingGroupBounds="boundedWithinViewport" onReady={(event) => ready(tab, event)} />;
 }
