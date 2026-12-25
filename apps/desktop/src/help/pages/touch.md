@@ -24,6 +24,10 @@ run now, and those you start later. **Own colors** brings the colors back that y
 At the top of the other tabs, **Palette** shows which one is on. A palette can also be a button on a page of your own, or be mapped to
 a key or MIDI.
 
+## Let the lights follow the music
+
+**Live visuals** makes the lights react to the music in the room. See [Microphone](help:microphone).
+
 ## Pages of your own
 
 1. Press **New page**.

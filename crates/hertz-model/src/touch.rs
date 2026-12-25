@@ -177,7 +177,8 @@ impl Project {
             | Action::Redo
             | Action::Blind
             | Action::StopAll
-            | Action::PauseTimeline => true,
+            | Action::PauseTimeline
+            | Action::Visuals => true,
         }
     }
 }

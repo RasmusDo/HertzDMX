@@ -36,8 +36,8 @@ export function TouchPieces({ onAdd, onDrag, children }: { onAdd: (pieces: Piece
       one("Own colors", { type: "palette", palette: 0 }), ...palettes.map((p) => ({ ...one(p.name, { type: "palette", palette: p.id }), stripes: stripes(p.colours) }))] : [] }] },
     { name: "Presets", icon: Paintbrush, text: "Colors and positions", empty: "Presets you store under Control appear here.", lists: [{ title: "", entries: [...presets].sort((a, b) => a.page - b.page || a.slot - b.slot)
       .map((p) => ({ ...one(p.name, { type: "preset", preset: p.id, fixtures: [], groups: [] }), swatch: swatch(p) })) }] },
-    { name: "Buttons", icon: MousePointerClick, text: "Tempo, blackout, stop", lists: [{ title: "", entries: [
-      one("Tap tempo", { type: "tapTempo", master: 0 }), one("Blackout", { type: "blackout" }), one("Stop all", { type: "stopAll" }), one("Clear", { type: "clearProgrammer" }),
+    { name: "Buttons", icon: MousePointerClick, text: "Live visuals, tempo, blackout", lists: [{ title: "", entries: [
+      one("Live visuals", { type: "visuals" }), one("Tap tempo", { type: "tapTempo", master: 0 }), one("Blackout", { type: "blackout" }), one("Stop all", { type: "stopAll" }), one("Clear", { type: "clearProgrammer" }),
       one("Blind", { type: "blind" }), one("Pause timeline", { type: "pauseTimeline" }), ...controls.layers.map((l) => one(l.name, { type: "layer", layer: l.id })),
     ] }] },
     { name: "Timelines", icon: AudioLines, text: "Shows along music", empty: "Timelines you make under Control appear here.", lists: [{ title: "", entries: timelines.map((t) => one(t.name, { type: "timeline", timeline: t.id })) }] },

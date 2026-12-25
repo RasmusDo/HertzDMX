@@ -5,6 +5,7 @@ Hertz is new. These parts have only been tested on a computer. They may work, bu
 - Art-Net and sACN with real lights.
 - Zones, and testing channels while you adjust a light.
 - Following a DJ on a real player.
+- **Live visuals** with a real microphone in a loud room, and with real lights.
 - Real lasers.
 - Real MIDI controllers.
 - Downloading from GDTF Share with an account.
