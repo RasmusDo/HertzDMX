@@ -6,7 +6,7 @@ import { create } from "zustand";
 import { createQueue } from "./queue";
 import type { Category } from "./attributes";
 import { contentsOf } from "./contents";
-import type { AgentStatus, Attribute, Backup, ControlStatus, EffectTemplate, FixtureProfile, LiveFrame, Look, Planned, Scene, ShowUpdate, Snapshot, SoundStatus, StepPlace, SyncStatus } from "./types";
+import type { AgentStatus, Attribute, Backup, ControlStatus, EffectTemplate, FixtureProfile, LiveFrame, Look, MicrophoneStatus, Planned, Scene, ShowUpdate, Snapshot, SoundStatus, StepPlace, SyncStatus } from "./types";
 import { fixtureOf, without, zoneOf } from "./zones";
 
 /** Channels that the user corrects, on a light in the show or in the library. */
@@ -47,6 +47,7 @@ interface AppState {
   timeline: number | null;
   sound: SoundStatus;
   dj: SyncStatus;
+  microphone: MicrophoneStatus;
   agents: AgentStatus;
   /** Lights about to be added or moved, for the universe panel. */
   planned: Planned[];
@@ -58,7 +59,7 @@ interface AppState {
 
 export const useApp = create<AppState>(() => ({
   show: null, live: null, templates: [], controls: null, selection: [], scene: null, saving: null, saved: null, adjusting: null, changing: null, adding: null, pointed: null, order: null, editing: null, timeline: null, sound: { device: null, error: null },
-  dj: { state: "off", message: "", advice: null, following: null, decks: [] }, agents: { on: false, error: null, done: [] }, planned: [], path: null, recovered: null, error: null,
+  dj: { state: "off", message: "", advice: null, following: null, decks: [] }, microphone: { device: null, error: null }, agents: { on: false, error: null, done: [] }, planned: [], path: null, recovered: null, error: null,
 }));
 
 const set = useApp.setState;
@@ -170,9 +171,11 @@ export async function start() {
   await listen<ControlStatus>("control-changed", (event) => set({ controls: event.payload }));
   await listen<SoundStatus>("sound-changed", (event) => set({ sound: event.payload }));
   await listen<SyncStatus>("dj-changed", (event) => set({ dj: event.payload }));
+  // A page with only buttons has no other place to say why the lights do not react.
+  await listen<MicrophoneStatus>("microphone-changed", ({ payload }) => set({ microphone: payload, ...(payload.error && { error: payload.error }) }));
   await listen<AgentStatus>("agents-changed", (event) => set({ agents: event.payload }));
   set({ agents: await invoke<AgentStatus>("agent_status") });
-  set({ controls: await invoke<ControlStatus>("control_status"), sound: await invoke<SoundStatus>("sound_status"), dj: await invoke<SyncStatus>("dj_status") });
+  set({ controls: await invoke<ControlStatus>("control_status"), sound: await invoke<SoundStatus>("sound_status"), dj: await invoke<SyncStatus>("dj_status"), microphone: await invoke<MicrophoneStatus>("microphone_status") });
   set({ templates: await invoke<EffectTemplate[]>("effect_templates") });
   const first = await invoke<ShowUpdate>("snapshot");
   // A complete show that already arrived is newer than this one.

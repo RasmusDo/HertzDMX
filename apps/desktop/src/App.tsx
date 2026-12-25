@@ -15,6 +15,8 @@ import { LaserSwitch } from "./LaserSwitch";
 import { MapControl } from "./MapControl";
 import { PalettesDialog, PaletteTool } from "./ShowPalettes";
 import { Menu } from "./Menu";
+import { MicrophoneDialog, openMicrophone } from "./MicrophoneDialog";
+import { FOLLOWS, leaderOf } from "./music";
 import { OutputDialog } from "./OutputDialog";
 import { summarize } from "./outputs";
 import { SaveBar } from "./SaveBar";
@@ -110,6 +112,7 @@ function TopBar({ onOutputs, onDj, onAgents, onBackups, onAccent, onAbout, onLay
           { label: "Restore a backup", run: onBackups },
           { label: "DMX output settings", run: onOutputs },
           { label: "DJ sync settings", run: onDj },
+          { label: "Microphone settings", run: openMicrophone },
           { label: "AI agents", run: onAgents },
           { label: "Accent color", run: onAccent },
         ]} />
@@ -216,7 +219,7 @@ function Tempo({ onDj }: { onDj: () => void }) {
   const dj = useApp((s) => s.dj.state);
   const deck = useApp((s) => s.dj.following);
   const message = useApp((s) => s.dj.message);
-  const following = dj === "following";
+  const leader = useApp(leaderOf);
   const bpm = useApp((s) => Math.round((s.live?.beats.find((b) => b.master === 0)?.bpm ?? 120) * 10) / 10);
   const lit = useApp((s) => ((s.live?.beats.find((b) => b.master === 0)?.beat ?? 0) % 1) < 0.25);
   const [typed, setTyped] = useState<string | null>(null);
@@ -227,13 +230,14 @@ function Tempo({ onDj }: { onDj: () => void }) {
   };
   return (
     <div className="tempo">
-      <button className={`status ${STATES[dj]}`} aria-label="DJ sync" title={message || "Follow the beat of a DJ"} onClick={onDj}><i /><span>{following ? `Deck ${deck}` : "DJ sync"}</span></button>
-      <label title={following ? "The tempo follows the DJ" : "Tempo in beats per minute"}>
-        <input inputMode="decimal" aria-label="Tempo" disabled={following} value={typed ?? bpm} onFocus={(e) => e.target.select()}
+      {leader === "Mic" && <button className="status sending" title={FOLLOWS.Mic} aria-label="Microphone" onClick={openMicrophone}><i /><span>Mic</span></button>}
+      <button className={`status ${STATES[dj]}`} aria-label="DJ sync" title={message || "Follow the beat of a DJ"} onClick={onDj}><i /><span>{leader === "DJ" ? `Deck ${deck}` : "DJ sync"}</span></button>
+      <label title={leader ? FOLLOWS[leader] : "Tempo in beats per minute"}>
+        <input inputMode="decimal" aria-label="Tempo" disabled={!!leader} value={typed ?? bpm} onFocus={(e) => e.target.select()}
           onChange={(e) => setTyped(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
         BPM
       </label>
-      <button className={lit ? "lit" : ""} disabled={following} title="Press on each beat to set the tempo" onPointerDown={() => send({ type: "tapTempo" })}
+      <button className={lit ? "lit" : ""} disabled={!!leader} title="Press on each beat to set the tempo" onPointerDown={() => send({ type: "tapTempo" })}
         onKeyDown={(e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) send({ type: "tapTempo" }); }}>Tap</button>
     </div>
   );
@@ -291,13 +295,14 @@ export function App() {
       <ErrorBar />
       <div className="beside-help">
         {tab === "touch" ? <Touch /> : <Workspace key={tab} tab={tab} />}
-        {helpOpen && <Help dialogs={{ output: openOutputs, dj: openDj, agents: openAgents, backups: () => setBackupsOpen(true), layouts: () => setLayoutsOpen(true) }} />}
+        {helpOpen && <Help dialogs={{ output: openOutputs, dj: openDj, microphone: openMicrophone, agents: openAgents, backups: () => setBackupsOpen(true), layouts: () => setLayoutsOpen(true) }} />}
       </div>
       <SaveBar />
       <StatusBar onOutputs={openOutputs} onAgents={openAgents} />
       <ContextMenu />
       <MapControl />
       <PalettesDialog />
+      <MicrophoneDialog />
       <RecoveryDialog />
       {backupsOpen && <BackupsDialog onClose={() => setBackupsOpen(false)} />}
       {layoutsOpen && <LayoutsDialog onClose={() => setLayoutsOpen(false)} />}

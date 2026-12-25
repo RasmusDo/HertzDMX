@@ -10,7 +10,7 @@ export const SECTIONS: [name: string, pages: string[]][] = [
   ["Start here", ["first-show", "window"]],
   ["Setup", ["lights", "addresses", "stage", "output"]],
   ["Build a show", ["functions", "presets", "scenes", "effects", "masters", "autoscript", "timeline", "agents"]],
-  ["Run a show", ["touch", "mapping", "dj", "lasers"]],
+  ["Run a show", ["touch", "microphone", "mapping", "dj", "lasers"]],
   ["More", ["projects", "shortcuts", "problems", "untested"]],
 ];
 

@@ -11,6 +11,7 @@ mod random;
 mod rig;
 mod script;
 mod song;
+mod sound;
 mod toolkit;
 mod travel;
 
@@ -19,4 +20,5 @@ pub use preview::{preview, Preview};
 pub use rig::{LeftOut, Reason};
 pub use script::{script, Choices, Energy, Function, Made, Parts, Script, STROBE_LIMITS};
 pub use song::{along, in_show, Along, Part, Placed, Song};
+pub use sound::sound_rig;
 pub use travel::FASTEST_BPM;

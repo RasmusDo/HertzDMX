@@ -4,7 +4,10 @@ use crate::outputs::Open;
 use crate::playback::LiveScene;
 use crate::show::{Command, LiveEffect, LiveFixture, Show, Snapshot};
 use crate::timeline::LiveTimeline;
-use hertz_model::{DmxOutput, Look, OutputHealth, Project, SoundOutput, TempoSource, Universe};
+use crate::visuals::{LiveVisuals, ReadRig};
+use hertz_model::{
+    DmxOutput, Listener, Look, Music, OutputHealth, Project, SoundOutput, TempoSource, Universe,
+};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -40,11 +43,17 @@ pub struct LiveFrame {
     pub effects: Vec<LiveEffect>,
     pub beats: Vec<LiveBeat>,
     pub timelines: Vec<LiveTimeline>,
+    /// What the microphone hears. Empty while nothing listens.
+    pub music: Option<Music>,
+    /// The tempo that was found in it.
+    pub music_bpm: Option<f32>,
+    /// What the lights do with it, while they react to it.
+    pub visuals: Option<LiveVisuals>,
 }
 
 pub enum Event {
     Changed(Box<Snapshot>),
-    Frame(LiveFrame),
+    Frame(Box<LiveFrame>),
 }
 
 enum Message {
@@ -58,6 +67,7 @@ enum Message {
     CloseOutputs(Sender<()>),
     SetSound(Box<dyn SoundOutput>),
     SetTempoSource(Box<dyn TempoSource>),
+    SetListener(Box<dyn Listener>, ReadRig),
 }
 
 /// Handle to the running engine. The engine stops when every handle is dropped.
@@ -153,6 +163,12 @@ impl Engine {
         self.tell(Message::SetTempoSource(source))
     }
 
+    /// Hears the music in the room. The main tempo follows it while no tempo source has a beat, and
+    /// the lights that `read` finds can react to it.
+    pub fn set_listener(&self, listener: Box<dyn Listener>, read: ReadRig) -> Result<(), String> {
+        self.tell(Message::SetListener(listener, read))
+    }
+
     fn tell(&self, message: Message) -> Result<(), String> {
         self.messages
             .send(message)
@@ -168,13 +184,20 @@ impl Engine {
     }
 }
 
+/// What the show follows.
+#[derive(Default)]
+struct Sources {
+    sound: Option<Box<dyn SoundOutput>>,
+    tempo: Option<Box<dyn TempoSource>>,
+    listener: Option<Box<dyn Listener>>,
+}
+
 fn run(inbox: Receiver<Message>, events: Sender<Event>, preview_waiting: Arc<AtomicBool>) {
     ask_for_exact_timing();
     let mut show = Show::default();
     let mut outputs = Open::default();
     let mut left = Left::default();
-    let mut sound: Option<Box<dyn SoundOutput>> = None;
-    let mut tempo: Option<Box<dyn TempoSource>> = None;
+    let mut sources = Sources::default();
     let start = Instant::now();
     let mut next_frame = start;
     let mut frame = 0u32;
@@ -184,10 +207,10 @@ fn run(inbox: Receiver<Message>, events: Sender<Event>, preview_waiting: Arc<Ato
             match inbox.recv_timeout(wait) {
                 Ok(message) => {
                     show.advance(start.elapsed());
-                    if handle(message, &mut show, &mut outputs, &mut sound, &mut tempo) {
+                    if handle(message, &mut show, &mut outputs, &mut sources) {
                         let _ = events.send(Event::Changed(Box::new(show.snapshot())));
                     }
-                    if let Some(sound) = &mut sound {
+                    if let Some(sound) = &mut sources.sound {
                         show.follow_sound(&mut **sound);
                     }
                     continue;
@@ -198,10 +221,13 @@ fn run(inbox: Receiver<Message>, events: Sender<Event>, preview_waiting: Arc<Ato
         }
 
         show.advance(start.elapsed());
-        if let Some(tempo) = &mut tempo {
-            show.follow_tempo(tempo.follow());
-        }
-        if let Some(sound) = &mut sound {
+        let listener = sources.listener.as_mut();
+        let music = listener.and_then(|listener| listener.hear(show.wants_music()));
+        show.hear(music);
+        let outside = sources.tempo.as_mut().and_then(|tempo| tempo.follow());
+        // A DJ player knows its beat better than a microphone.
+        show.follow_tempo(outside.or(music.and_then(|music| music.beat)));
+        if let Some(sound) = &mut sources.sound {
             show.follow_sound(&mut **sound);
         }
         let mut rendered = show.render();
@@ -211,22 +237,25 @@ fn run(inbox: Receiver<Message>, events: Sender<Event>, preview_waiting: Arc<Ato
         if frame.is_multiple_of(PREVIEW_EVERY) && !preview_waiting.swap(true, Ordering::AcqRel) {
             let universes = rendered.universes.iter();
             let digits = |slots: &Universe| slots.iter().map(|s| char::from(b'0' + s)).collect();
-            let sources = rendered.sources.iter();
+            let marks = rendered.sources.iter();
             let statuses = outputs.current.iter().map(|output| OutputStatus {
                 label: output.label(),
                 universe: output.universe(),
                 health: output.status(),
             });
-            let _ = events.send(Event::Frame(LiveFrame {
+            let _ = events.send(Event::Frame(Box::new(LiveFrame {
                 fixtures: rendered.fixtures.clone(),
                 universes: universes.map(|(u, data)| (*u, data.to_vec())).collect(),
-                sources: sources.map(|(u, slots)| (*u, digits(slots))).collect(),
+                sources: marks.map(|(u, slots)| (*u, digits(slots))).collect(),
                 outputs: statuses.collect(),
                 scenes: rendered.scenes.clone(),
                 effects: rendered.effects.clone(),
                 beats: rendered.beats.clone(),
                 timelines: rendered.timelines.clone(),
-            }));
+                music,
+                music_bpm: music.and_then(|music| Some(music.beat?.bpm)),
+                visuals: rendered.visuals,
+            })));
         }
         frame = frame.wrapping_add(1);
 
@@ -258,13 +287,7 @@ fn ask_for_exact_timing() {
 fn ask_for_exact_timing() {}
 
 /// Returns true when the interface needs a new snapshot.
-fn handle(
-    message: Message,
-    show: &mut Show,
-    outputs: &mut Open,
-    sound: &mut Option<Box<dyn SoundOutput>>,
-    tempo: &mut Option<Box<dyn TempoSource>>,
-) -> bool {
+fn handle(message: Message, show: &mut Show, outputs: &mut Open, sources: &mut Sources) -> bool {
     match message {
         Message::Apply(command, reply) => {
             let result = show.apply(command);
@@ -283,7 +306,9 @@ fn handle(
             changed
         }
         Message::Load(new) => {
+            let read = show.rig_reader();
             *show = *new;
+            show.set_rig_reader(read);
             true
         }
         Message::MarkSaved(project) => {
@@ -307,11 +332,16 @@ fn handle(
             false
         }
         Message::SetSound(new) => {
-            *sound = Some(new);
+            sources.sound = Some(new);
             false
         }
         Message::SetTempoSource(new) => {
-            *tempo = Some(new);
+            sources.tempo = Some(new);
+            false
+        }
+        Message::SetListener(listener, read) => {
+            sources.listener = Some(listener);
+            show.set_rig_reader(Some(read));
             false
         }
     }

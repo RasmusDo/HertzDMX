@@ -5,6 +5,7 @@ mod autoscript;
 mod control;
 mod dj;
 mod fixtures;
+mod microphone;
 mod outputs;
 mod projects;
 mod sound;
@@ -164,6 +165,7 @@ fn main() {
             projects::start(app.handle(), engine.clone())?;
             sound::start(app.handle(), &engine)?;
             dj::start(app.handle(), &engine);
+            microphone::start(app.handle(), &engine);
             agents::start(app.handle(), engine.clone());
             app.manage(engine);
             Ok(())
@@ -229,6 +231,10 @@ fn main() {
             dj::dj_waveform,
             dj::dj_settings,
             dj::set_dj_settings,
+            microphone::microphone_status,
+            microphone::microphones,
+            microphone::microphone_settings,
+            microphone::set_microphone_settings,
             agents::agent_status,
             agents::agent_setup,
             agents::set_agent_settings

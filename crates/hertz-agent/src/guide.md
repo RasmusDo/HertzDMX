@@ -132,7 +132,7 @@ A page is a grid of 16 columns and 9 rows, with large buttons and faders for run
 ] }] }
 ```
 
-Actions with an id: `scene`, `nextStep`, `pauseScene`, `sceneLevel` (a fader) with `scene`; `palette` with `palette` (0 is off); `timeline` with `timeline`; `groupMaster`, `speed`, `tapTempo`, `syncBeat` with `master`; `preset` with `preset`, `fixtures` and `groups`; `level` (a fader) with `fixtures`, `groups` and `attribute`. Without one: `grandMaster`, `blackout`, `stopAll`, `pauseTimeline`, `clearProgrammer`, `blind`. `"button": "hold"` next to `action` keeps a button on only while it is pressed.
+Actions with an id: `scene`, `nextStep`, `pauseScene`, `sceneLevel` (a fader) with `scene`; `palette` with `palette` (0 is off); `timeline` with `timeline`; `groupMaster`, `speed`, `tapTempo`, `syncBeat` with `master`; `preset` with `preset`, `fixtures` and `groups`; `level` (a fader) with `fixtures`, `groups` and `attribute`. Without one: `grandMaster`, `blackout`, `stopAll`, `pauseTimeline`, `clearProgrammer`, `blind`, `visuals` (the lights react to the music that a microphone hears). `"button": "hold"` next to `action` keeps a button on only while it is pressed.
 
 ## Timelines
 

@@ -10,13 +10,14 @@ use crate::playback::{LiveScene, Player, Reach};
 use crate::recolour::Recolour;
 use crate::timeline::{LiveTimeline, Timelines};
 use crate::trial::Trial;
+use crate::visuals::{LiveVisuals, ReadRig, SoundRig, Visuals};
 use hertz_model::{
     fixture_of, is_among, next_id, zone_id, zone_of, Attribute, Channel, Clip, ClipId, ControlMap,
     Effect, EffectId, EffectKind, Fixture, FixtureId, FixtureProfile, Group, GroupId, Lane, LaneId,
-    LaserLimits, Look, Master, MasterId, MasterKind, MediaFile, Mode, Orientation, OutsideBeat,
-    Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Project, Scene, SceneId,
-    SceneSettings, SoundOutput, StepId, StepTiming, Time, TimelineId, TimelineSettings, TouchPage,
-    TouchPageId, Universe, Values, MAIN_MASTER, UNIVERSE_SIZE,
+    LaserLimits, Look, Master, MasterId, MasterKind, MediaFile, Mode, Music, Orientation,
+    OutsideBeat, Palette, PaletteId, Preset, PresetId, PresetKind, PresetUse, Project, Scene,
+    SceneId, SceneSettings, SoundOutput, StepId, StepTiming, Time, TimelineId, TimelineSettings,
+    TouchPage, TouchPageId, Universe, Values, MAIN_MASTER, UNIVERSE_SIZE,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -451,6 +452,11 @@ pub enum Command {
     ReleaseValues {
         key: u64,
     },
+    /// Lets the lights react to the music that the microphone hears. They go on top of the scenes
+    /// that run, and the programmer lets go of them.
+    SetVisuals {
+        on: bool,
+    },
     /// Keeps the programmer out of the output.
     SetBlind {
         on: bool,
@@ -519,6 +525,8 @@ pub struct Snapshot {
     pub programmer_presets: Vec<PresetUse>,
     pub programmer_effects: Vec<Effect>,
     pub blind: bool,
+    /// Whether the lights react to the music.
+    pub visuals: bool,
     /// The palette that is on.
     pub palette: Option<PaletteId>,
     /// What it does to the colours of each scene, as pairs of the old and the new one.
@@ -591,6 +599,8 @@ pub struct Rendered {
     pub effects: Vec<LiveEffect>,
     pub beats: Vec<LiveBeat>,
     pub timelines: Vec<LiveTimeline>,
+    /// Only while the lights react to the music.
+    pub visuals: Option<LiveVisuals>,
 }
 
 /// Values that move from what was on stage to what the show says now.
@@ -616,6 +626,10 @@ pub struct Show {
     clocks: Clocks,
     player: Player,
     timelines: Timelines,
+    visuals: Visuals,
+    read_rig: Option<ReadRig>,
+    /// What the microphone hears now.
+    music: Option<Music>,
     /// When each effect in the programmer started.
     origins: BTreeMap<EffectKey, Origin>,
     /// The start that repeating effects in the programmer shared last, for when undo returns them.
@@ -661,6 +675,9 @@ impl Show {
             clocks,
             player: Player::default(),
             timelines: Timelines::default(),
+            visuals: Visuals::default(),
+            read_rig: None,
+            music: None,
             origins: BTreeMap::new(),
             timeline: Origin::default(),
             fades: Vec::new(),
@@ -689,6 +706,10 @@ impl Show {
         let ms = self.clocks.advance(now);
         self.player.advance(&self.state.project, &self.clocks, ms);
         self.timelines.advance(&self.state.project, ms);
+        let bpm = self.clocks.beats_per_ms(MAIN_MASTER) * 60_000.0;
+        let beat = self.clocks.beat_position(MAIN_MASTER);
+        let music = self.music.unwrap_or_default();
+        self.visuals.advance(music, beat, bpm, ms);
         let (project, clocks) = (&self.state.project, &self.clocks);
         let recolour = self.recolour.as_ref();
         let known = Known {
@@ -707,6 +728,30 @@ impl Show {
     /// Lets the main tempo follow a beat from outside, or go on by itself. Call it for every frame.
     pub fn follow_tempo(&mut self, outside: Option<OutsideBeat>) {
         self.clocks.follow(outside);
+    }
+
+    /// What finds out which lights can react to the music, and what they can do.
+    pub fn set_rig_reader(&mut self, read: Option<ReadRig>) {
+        self.read_rig = read;
+    }
+
+    pub fn rig_reader(&self) -> Option<ReadRig> {
+        self.read_rig
+    }
+
+    /// Whether the lights need a microphone now.
+    pub fn wants_music(&self) -> bool {
+        self.visuals.is_on()
+    }
+
+    /// Tells what the microphone hears. Call it for every frame.
+    pub fn hear(&mut self, music: Option<Music>) {
+        self.music = music;
+    }
+
+    fn sound_rig(&self) -> SoundRig {
+        let read = self.read_rig;
+        read.map_or(SoundRig::default(), |read| read(&self.state.project))
     }
 
     /// Tells the sound player what to play and lets the timeline follow what is heard. Call it
@@ -732,6 +777,7 @@ impl Show {
             programmer_presets: self.state.programmer.presets.clone(),
             programmer_effects: self.state.programmer.effects.clone(),
             blind: self.blind,
+            visuals: self.visuals.is_on(),
             palette: self.recolour.as_ref().map(|r| r.palette().id),
             swaps: self
                 .recolour
@@ -858,6 +904,7 @@ impl Show {
             Command::StopAll => {
                 self.player.stop_all();
                 self.timelines.stop();
+                self.visuals.stop();
                 self.held_values.clear();
                 self.lasers = false;
             }
@@ -893,6 +940,8 @@ impl Show {
                     self.origins.insert(key, self.timeline.clone());
                 }
             }
+            Command::SetVisuals { on: true } => self.start_visuals()?,
+            Command::SetVisuals { on: false } => self.visuals.stop(),
             Command::SetBlind { on } => self.blind = on,
             Command::UsePalette { palette } => self.use_palette(palette)?,
             Command::SetGroupMaster { master, value } => {
@@ -1032,10 +1081,37 @@ impl Show {
         Ok(())
     }
 
+    fn start_visuals(&mut self) -> Result<(), String> {
+        let rig = self.sound_rig();
+        if rig.lights.is_empty() {
+            return Err("Add lights that can be dimmed or mix colors first.".into());
+        }
+        let (on_stage, before) = (self.compose(true).0, self.compose(false).0);
+        let start = self.player.next_start();
+        self.visuals.start(rig, start);
+        let look = self.visuals.render(&resting(&self.state.project), None);
+        let reach = look.into_iter();
+        let reach = reach.map(|(id, values)| (id, values.into_keys().collect()));
+        let mut next = self.state.clone();
+        next.let_go(&reach.collect());
+        if self.blind || next.programmer == self.state.programmer {
+            return Ok(());
+        }
+        self.visuals.show_in_full();
+        self.remember(next, None);
+        self.fade_from(on_stage, &before, Time::Ms(500.0));
+        Ok(())
+    }
+
     /// The only way to change the state, so that nothing old is kept. Returns the state before.
     fn replace(&mut self, next: State) -> State {
         self.casts.forget();
-        std::mem::replace(&mut self.state, next)
+        let before = std::mem::replace(&mut self.state, next);
+        let (old, new) = (&before.project, &self.state.project);
+        if self.visuals.shows() && (old.fixtures != new.fixtures || old.profiles != new.profiles) {
+            self.visuals.set_rig(self.sound_rig());
+        }
+        before
     }
 
     /// Puts a changed state in place, with the old one in the history.
@@ -1277,11 +1353,24 @@ impl Show {
             casts: &self.casts,
         };
         let mut next = 0;
-        for (started, timeline) in self.timelines.running() {
+        let timelines = self.timelines.running();
+        let mut above: Vec<_> = timelines.map(|(started, t)| (started, Some(t))).collect();
+        if self.visuals.shows() {
+            above.push((self.visuals.started, None));
+            above.sort_by_key(|(started, _)| *started);
+        }
+        for (started, timeline) in above {
             let earlier = next..started;
             self.player
                 .render(&mut frame, &mut sources, known, clocks, recolour, earlier);
-            timeline.render(&mut frame, &mut sources, known, recolour);
+            match timeline {
+                Some(timeline) => timeline.render(&mut frame, &mut sources, known, recolour),
+                None => {
+                    let look = self.visuals.render(&frame, self.palette_colours());
+                    mark(&mut sources, &look, Source::Scene);
+                    cover(&mut frame, look, self.visuals.level());
+                }
+            }
             next = started;
         }
         let later = next..u64::MAX;
@@ -1310,6 +1399,12 @@ impl Show {
             }
         }
         (frame, sources)
+    }
+
+    /// The colours of the palette that is on.
+    fn palette_colours(&self) -> Option<&[Rgb]> {
+        let recolour = self.recolour.as_ref();
+        recolour.map(|recolour| &recolour.palette().colours[..])
     }
 
     fn live_effects(&self) -> Vec<LiveEffect> {
@@ -1348,6 +1443,7 @@ impl Show {
             effects: self.live_effects(),
             beats: self.clocks.live(),
             timelines: self.timelines.live(),
+            visuals: self.visuals.live(self.palette_colours()),
             ..Rendered::default()
         };
         let mut lasers = Vec::new();
@@ -1845,6 +1941,7 @@ impl State {
             | Command::PlayEffectsFrom { .. }
             | Command::HoldValues { .. }
             | Command::ReleaseValues { .. }
+            | Command::SetVisuals { .. }
             | Command::SetBlind { .. }
             | Command::UsePalette { .. }
             | Command::SetGroupMaster { .. }
