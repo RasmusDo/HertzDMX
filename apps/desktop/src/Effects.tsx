@@ -293,7 +293,7 @@ function TrackRows({ work, track, current, open, onOpen, block, bpm }: { work: W
 function NewTrack({ work, lights }: { work: Work; lights: number[] }) {
   const { over, drop } = useDrop(work, undefined);
   const element = useRef<HTMLDivElement>(null);
-  useEffect(() => element.current?.scrollIntoView({ block: "nearest" }), [lights]);
+  useEffect(() => { element.current?.scrollIntoView({ block: "nearest" }); }, [lights]);
   const { project } = work;
   return (
     <div ref={element} className="beat-track current new" role="group" aria-label="New track">
