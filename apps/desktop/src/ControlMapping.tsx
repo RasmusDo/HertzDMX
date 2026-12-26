@@ -76,6 +76,7 @@ function Row({ map, mapping }: { map: ControlMap; mapping: Mapping }) {
           <option value="level" disabled={action.type !== "level" && !selection.length}>Level of the selected lights</option>
           <option value="clearProgrammer">Clear programmer</option>
           <option value="blind">Blind</option>
+          <option value="visuals">Live visuals</option>
           <option value="undo">Undo</option>
           <option value="redo">Redo</option>
           <optgroup label="Tempo and speed">

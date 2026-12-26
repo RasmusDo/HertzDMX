@@ -383,6 +383,26 @@ export interface SoundStatus {
   error: string | null;
 }
 
+export interface MicrophoneSettings {
+  /** Listens all the time, and not only while the lights react to the music. */
+  on: boolean;
+  /** null for the one the system uses. */
+  device: string | null;
+  /** The most flashes in a second when the music drops. 0 is none. */
+  flashes: number;
+}
+
+export interface MicrophoneDevice {
+  id: string;
+  name: string;
+}
+
+export interface MicrophoneStatus {
+  /** null while nothing listens. */
+  device: string | null;
+  error: string | null;
+}
+
 export interface SyncSettings {
   /** While this is off, Hertz stays invisible to the players. */
   on: boolean;
@@ -555,6 +575,8 @@ export interface Snapshot {
   programmerPresets: PresetUse[];
   programmerEffects: Effect[];
   blind: boolean;
+  /** Whether the lights react to the music. */
+  visuals: boolean;
   /** The palette that is on. */
   palette: number | null;
   /** What it does to the colors of each scene, as pairs of the old and the new one. */
@@ -586,7 +608,7 @@ export type Control =
   | { type: "midi"; device: string; address: MidiAddress; kind: { type: "button" | "fader" | "encoder"; steps?: string } };
 
 export type Action =
-  | { type: "blackout" | "grandMaster" | "clearProgrammer" | "undo" | "redo" | "blind" | "stopAll" | "pauseTimeline" }
+  | { type: "blackout" | "grandMaster" | "clearProgrammer" | "undo" | "redo" | "blind" | "stopAll" | "pauseTimeline" | "visuals" }
   | { type: "level"; fixtures: number[]; groups: number[]; attribute: Attribute }
   | { type: "preset"; preset: number; fixtures: number[]; groups: number[] }
   | { type: "scene" | "nextStep" | "pauseScene" | "sceneLevel"; scene: number }
@@ -650,6 +672,27 @@ export interface LiveFrame {
   effects: { effect: number; cycles: number; /** Only for random effects: how far each light or zone is along the curve. 1 waits for its turn. */ places: number[]; /** Only for effects with `during`: how many beats of the loop have passed. */ beat: number | null }[];
   /** `beat` counts up, and its fraction is how far into the beat it is. */
   beats: { master: number; bpm: number; beat: number }[];
+  /** null while nothing listens. */
+  music: Music | null;
+  /** The tempo that was found in it. */
+  musicBpm: number | null;
+  /** Only while the lights react to the music. */
+  visuals: { look: SoundLook; colours: [number, number, number][] } | null;
+}
+
+export type MusicPart = "quiet" | "calm" | "groove" | "build" | "drop";
+export type SoundLook = "rest" | "waves" | "pulse" | "sides" | "run" | "meter" | "rise" | "burst";
+
+/** What a microphone hears. The levels go from 0 to 1. */
+export interface Music {
+  part: MusicPart;
+  energy: number;
+  level: number;
+  bass: number;
+  mid: number;
+  high: number;
+  /** Counts up with every song that begins. */
+  songs: number;
 }
 
 export interface OutputStatus {
@@ -818,6 +861,7 @@ export type Command =
   | { type: "holdValues"; key: number; fixtures: number[]; values: Values }
   | { type: "releaseValues"; key: number }
   | { type: "setBlind"; on: boolean }
+  | { type: "setVisuals"; on: boolean }
   /** null gives scenes their own colors back. */
   | { type: "usePalette"; palette: number | null }
   | { type: "setGroupMaster"; master: number; value: number }

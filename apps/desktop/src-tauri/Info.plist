@@ -4,5 +4,7 @@
 <dict>
   <key>NSLocalNetworkUsageDescription</key>
   <string>Hertz controls lights over your network.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Hertz listens to the music so that the lights can follow it. Nothing is recorded.</string>
 </dict>
 </plist>

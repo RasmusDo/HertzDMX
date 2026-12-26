@@ -2,7 +2,9 @@ import { Eraser, Moon, OctagonX, Palette, Pencil, Plus, Timer, Waves } from "luc
 import type { CSSProperties, ReactNode } from "react";
 import { create } from "zustand";
 import { LaserSwitch } from "./LaserSwitch";
+import { LiveVisuals } from "./LiveVisuals";
 import { MappedTo, openMapMenu } from "./MapControl";
+import { FOLLOWS, leaderOf } from "./music";
 import { stripes } from "./palettes";
 import { applyPreset, swatch } from "./Presets";
 import { SceneBoard } from "./SceneBoard";
@@ -51,6 +53,7 @@ function Overview({ show, editing }: { show: Snapshot; editing: boolean }) {
   return (
     <div className="touch">
       <Palettes show={show} />
+      <LiveVisuals />
       <SceneBoard large editing={editing} />
       <Faders show={show} />
       <div className="touch-stage"><StageView touch /></div>
@@ -117,7 +120,7 @@ function Faders({ show }: { show: Snapshot }) {
   const speeds = masters.filter((m) => m.kind.type === "speed");
   const lit = useApp((s) => ((s.live?.beats.find((b) => b.master === 0)?.beat ?? 0) % 1) < 0.25);
   const bpm = useApp((s) => Math.round((s.live?.beats.find((b) => b.master === 0)?.bpm ?? 120) * 10) / 10);
-  const following = useApp((s) => s.dj.state === "following");
+  const leader = useApp(leaderOf);
   const flash = (master?: number) => ({
     on: { type: "holdMaster", master, value: 1 } satisfies Command,
     off: { type: "holdMaster", master, value: null } satisfies Command,
@@ -135,8 +138,8 @@ function Faders({ show }: { show: Snapshot }) {
         ))}
       </div>
       <div className="touch-keys">
-        <Mappable name="Tap" action={{ type: "tapTempo", master: 0 }}><button className={lit ? "lit" : ""} disabled={following} title={following ? "The tempo follows the DJ" : undefined} onPointerDown={(e) => { if (isMainButton(e)) send({ type: "tapTempo" }); }}
-          onKeyDown={(e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) send({ type: "tapTempo" }); }}><Timer size={18} />{following ? "DJ" : "Tap"} {bpm}</button></Mappable>
+        <Mappable name="Tap" action={{ type: "tapTempo", master: 0 }}><button className={lit ? "lit" : ""} disabled={!!leader} title={leader ? FOLLOWS[leader] : undefined} onPointerDown={(e) => { if (isMainButton(e)) send({ type: "tapTempo" }); }}
+          onKeyDown={(e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) send({ type: "tapTempo" }); }}><Timer size={18} />{leader ?? "Tap"} {bpm}</button></Mappable>
         <LaserSwitch className="" size={18} />
         <Mappable name="Blackout" action={{ type: "blackout" }}><button className="stop" aria-pressed={show.blackout} onClick={() => send({ type: "setBlackout", on: !show.blackout })}><Moon size={18} />Blackout</button></Mappable>
         <Mappable name="Stop all" action={{ type: "stopAll" }}><button onClick={() => send({ type: "stopAll" })}><OctagonX size={18} />Stop all</button></Mappable>

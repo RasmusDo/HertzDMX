@@ -198,6 +198,8 @@ pub enum Action {
     },
     /// Pauses whichever timeline is playing, and carries on.
     PauseTimeline,
+    /// Lets the lights react to the music that the microphone hears.
+    Visuals,
     GroupMaster {
         master: MasterId,
     },
@@ -341,6 +343,7 @@ impl Action {
             | Self::PauseScene { .. }
             | Self::Timeline { .. }
             | Self::PauseTimeline
+            | Self::Visuals
             | Self::Palette { .. }
             | Self::Layer { .. } => ActionShape::Switch,
             Self::GrandMaster

@@ -687,7 +687,7 @@ pub fn turn_on(look: &mut Look, light: &Light) {
 }
 
 /// Lights at full, with nothing left of a strobe below.
-fn full(light: &Light) -> Values {
+pub fn full(light: &Light) -> Values {
     let mut values = Values::from([(Attribute::Dimmer, 1.0)]);
     if light.has(Attribute::Shutter) {
         values.insert(Attribute::Shutter, 1.0);

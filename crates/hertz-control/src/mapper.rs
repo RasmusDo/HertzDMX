@@ -474,6 +474,7 @@ impl Mapper {
         match action {
             Action::Blackout => switch(show.blackout),
             Action::Blind => switch(show.blind),
+            Action::Visuals => switch(show.visuals),
             Action::Palette { palette } => switch(show.palette.unwrap_or(0) == *palette),
             Action::Layer { layer } => switch(self.layers.contains(layer)),
             Action::Preset {
@@ -564,6 +565,7 @@ impl Mapper {
         Some(match action {
             Action::Blackout => Command::SetBlackout { on },
             Action::Blind => Command::SetBlind { on },
+            Action::Visuals => Command::SetVisuals { on },
             // Letting go of a button must not switch off a palette that came after it.
             Action::Palette { palette } if !on && stage.show.palette.unwrap_or(0) != *palette => {
                 return None

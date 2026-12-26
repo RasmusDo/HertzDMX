@@ -1,11 +1,14 @@
-//! Plays the sound of timelines, draws waveforms, measures loudness and finds the tempo.
+//! Plays the sound of timelines, draws waveforms, measures loudness and finds the tempo. Also listens
+//! to the music in the room through a microphone.
 //!
 //! Three threads take part. The mixer thread reads files and works ahead a little. The thread of
 //! the sound card takes what is ready and never waits. The engine asks what can be heard at this
 //! moment, and never waits either.
 
 mod decode;
+mod ear;
 mod loudness;
+mod microphone;
 mod mixer;
 mod player;
 mod resample;
@@ -16,6 +19,7 @@ mod testing;
 mod waveform;
 
 pub use loudness::{Loudness, Power};
+pub use microphone::{Hearing, Microphone, MicrophoneDevice, MicrophoneSettings, MicrophoneStatus};
 pub use player::{Sound, SoundDevice, SoundPlayer, SoundSettings, SoundStatus};
 pub use tempo::Beat;
 pub use waveform::{Waveform, Waveforms, PEAKS_PER_SECOND};

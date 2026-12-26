@@ -7,6 +7,7 @@ mod find_zones;
 mod laser;
 mod look;
 mod media;
+mod music;
 mod output;
 mod pattern;
 mod profile;
@@ -21,6 +22,7 @@ pub use effect::*;
 pub use laser::*;
 pub use look::*;
 pub use media::*;
+pub use music::*;
 pub use output::*;
 pub use pattern::*;
 pub use profile::*;
@@ -38,7 +40,7 @@ pub const MAX_UNIVERSE: u16 = 256;
 /// Raise this in every build that saves something new, even when old projects still open. An older
 /// Hertz would otherwise open the project, drop what it does not know and lose it on the next save.
 /// Each new version needs an upgrade step in `hertz-project`.
-pub const PROJECT_VERSION: u32 = 11;
+pub const PROJECT_VERSION: u32 = 12;
 
 /// The smallest and largest that a light can be drawn, so that it can always be seen and clicked.
 pub const STAGE_SIZES: std::ops::RangeInclusive<f32> = 0.5..=4.0;

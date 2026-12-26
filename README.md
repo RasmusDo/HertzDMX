@@ -76,6 +76,7 @@ Press `F1` for the manual. It starts with **Your first show**, which you can fol
 - Autoscript for the lights you select: movement, dimmer, strobe or color, with buttons for all of it on a Touch page.
 - Send up to 256 universes over Art-Net and sACN, 40 times a second, with a status for every output.
 - Follow the beat of a DJ on CDJs or an XDJ-AZ over PRO DJ LINK.
+- Live visuals: listen to the music through a microphone, find its tempo, and pick effects for calm parts, build-ups and drops.
 - Let Claude or another AI app build scenes, presets and Touch pages in the open project over MCP, while you watch.
 
 **Files and backups**
@@ -96,6 +97,7 @@ in this repository, in [`apps/desktop/src/help/pages`](apps/desktop/src/help/pag
   each output means.
 - [Autoscript](apps/desktop/src/help/pages/autoscript.md) — looks made from your lights and where they stand, also along a
   song.
+- [Live visuals](apps/desktop/src/help/pages/microphone.md) — lights that react to the music in the room.
 - [Follow a DJ](apps/desktop/src/help/pages/dj.md) — CDJs and the XDJ-AZ over PRO DJ LINK.
 - [Build with an AI agent](apps/desktop/src/help/pages/agents.md) — connect an AI app over MCP, and what it can and cannot do.
 - [Lasers](apps/desktop/src/help/pages/lasers.md) — safety, limits, and when a laser gives no light.
@@ -162,7 +164,7 @@ in `apps/desktop` `npm test` and `npm run build`.
 | `crates/hertz-fixtures` | Fixture library, imports and GDTF Share |
 | `crates/hertz-engine` | Owns the show, plays scenes and effects and renders DMX on its own thread |
 | `crates/hertz-autoscript` | Makes looks from the lights and where they stand |
-| `crates/hertz-audio` | Plays the sound of timelines, draws waveforms, measures loudness and finds the tempo |
+| `crates/hertz-audio` | Plays the sound of timelines, draws waveforms, measures loudness, finds the tempo and listens to a microphone |
 | `crates/hertz-output` | Art-Net and sACN |
 | `crates/hertz-control` | MIDI controllers and keyboard: learning, mappings, layers and controller lights |
 | `crates/hertz-sync` | Follows DJ players over PRO DJ LINK |

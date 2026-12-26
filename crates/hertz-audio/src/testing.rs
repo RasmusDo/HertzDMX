@@ -51,3 +51,45 @@ pub fn difference(a: &[Frame], b: &[Frame]) -> f32 {
     let error = power(&mut pairs.map(|(a, b)| a - b));
     10.0 * (error / power(&mut b.iter().flatten().copied())).log10()
 }
+
+/// Noise that is the same every time.
+pub fn noise(i: u32) -> f64 {
+    let mixed = i.wrapping_mul(2_654_435_761);
+    let mixed = (mixed ^ (mixed >> 15)).wrapping_mul(2_246_822_519);
+    f64::from(mixed ^ (mixed >> 13)) / f64::from(u32::MAX) * 2.0 - 1.0
+}
+
+/// What one instrument does: its hits within a bar in quarters of a beat, and the parts of
+/// eight bars in which it plays.
+pub struct Drum(
+    pub &'static [u32],
+    pub &'static [u32],
+    pub fn(f64, u32) -> f64,
+);
+
+pub fn kick(t: f64, _: u32) -> f64 {
+    (TAU * 55.0 * t).sin() * (-t * 18.0).exp()
+}
+pub fn snare(t: f64, i: u32) -> f64 {
+    noise(i) * (-t * 25.0).exp() * 0.5
+}
+pub fn hat(t: f64, i: u32) -> f64 {
+    (noise(i) - noise(i.wrapping_sub(1))) * (-t * 60.0).exp() * 0.2
+}
+pub fn bass(t: f64, _: u32) -> f64 {
+    (TAU * 80.0 * t).sin() * (-t * 6.0).exp() * 0.4
+}
+
+pub const HOUSE: &[Drum] = &[
+    Drum(&[0, 4, 8, 12], &[0, 1, 3], kick),
+    Drum(&[4, 12], &[1, 3], snare),
+    Drum(&[2, 6, 10, 14], &[1, 2, 3], hat),
+    Drum(&[2, 3, 6, 7, 10, 11, 14, 15], &[2, 3], bass),
+];
+/// The kick is not on every beat.
+pub const BREAKS: &[Drum] = &[
+    Drum(&[0, 10], &[0, 1, 3], kick),
+    Drum(&[4, 12], &[0, 1, 3], snare),
+    Drum(&[0, 2, 4, 6, 8, 10, 12, 14], &[1, 2, 3], hat),
+    Drum(&[0, 6, 8], &[1, 3], bass),
+];
