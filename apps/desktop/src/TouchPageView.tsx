@@ -1,5 +1,6 @@
 import { type CSSProperties, useEffect, useRef } from "react";
 import { MappedTo, openMapMenu } from "./MapControl";
+import { FOLLOWS, leaderOf } from "./music";
 import { stripes } from "./palettes";
 import { swatch } from "./Presets";
 import { StageView } from "./StageView";
@@ -57,7 +58,7 @@ function Level({ action, name, tint, tall }: { action: Action; name: string; tin
 function Press({ action, hold, name, tint }: { action: Action; hold: boolean; name: string; tint?: CSSProperties }) {
   const value = useApp((s) => valueOf(action, s));
   const beat = useApp((s) => action.type === "tapTempo" && ((s.live?.beats.find((b) => b.master === action.master)?.beat ?? 0) % 1) < 0.25);
-  const following = useApp((s) => action.type === "tapTempo" && action.master === 0 && s.dj.state === "following");
+  const leader = useApp((s) => (action.type === "tapTempo" && action.master === 0 ? leaderOf(s) : null));
   const color = useApp((s) => {
     const preset = action.type === "preset" && s.show?.project.presets.find((p) => p.id === action.preset);
     return preset ? swatch(preset) : undefined;
@@ -84,8 +85,8 @@ function Press({ action, hold, name, tint }: { action: Action; hold: boolean; na
   const on = !!value;
   const className = ["touch-press", tint && "tinted", on && "on", beat && "lit", (action.type === "blackout") && "danger"].filter(Boolean).join(" ");
   return (
-    <button className={className} style={{ ...tint, ...(color && { "--swatch": color }) } as CSSProperties} disabled={value === null || following} aria-pressed={on}
-      title={value === null ? reasonOff(action) : following ? "The tempo follows the DJ" : undefined}
+    <button className={className} style={{ ...tint, ...(color && { "--swatch": color }) } as CSSProperties} disabled={value === null || !!leader} aria-pressed={on}
+      title={value === null ? reasonOff(action) : leader ? FOLLOWS[leader] : undefined}
       onPointerDown={early ? (e) => { if (!isMainButton(e)) return; if (hold) { e.currentTarget.setPointerCapture(e.pointerId); press(); } else perform(action, 1, 0); } : undefined}
       onLostPointerCapture={hold ? letGo : undefined} onBlur={hold ? letGo : undefined}
       onKeyDown={early ? (e) => { if (isKey(e.key) && !e.repeat) { if (hold) press(); else perform(action, 1, 0); } } : undefined}

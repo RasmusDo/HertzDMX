@@ -9,12 +9,12 @@ use std::iter::zip;
 use std::ops::Range;
 use std::path::Path;
 
-const SLICES_PER_SECOND: u64 = 100;
+pub(crate) const SLICES_PER_SECOND: u64 = 100;
 /// The rest of a long mix may have another tempo, and its start is what the bars count from.
 const LONGEST_SECONDS: u64 = 300;
 /// Splits the sound into kick and bass, drums and voices, and everything bright.
 const SPLITS_HZ: [f64; 3] = [150.0, 800.0, 4000.0];
-const BANDS: usize = SPLITS_HZ.len() + 1;
+pub(crate) const BANDS: usize = SPLITS_HZ.len() + 1;
 /// Kicks mark the beat more often than hats do.
 const WEIGHTS: [f64; BANDS] = [2.0, 1.0, 1.0, 1.0];
 /// Twice the slowest is a little more than the fastest, so that every song has a tempo in between.
@@ -43,7 +43,7 @@ const STEADY: usize = 4;
 /// Places to either side that belong to the same hit.
 const REACH: usize = 3;
 
-type Bands = [f64; BANDS];
+pub(crate) type Bands = [f64; BANDS];
 
 /// A tempo and the first time that a bar begins. That can be just before the start of the file.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -61,36 +61,69 @@ impl Beat {
     }
 }
 
+/// Splits sound into bands and adds up their power in every slice of time.
+pub(crate) struct Slicer {
+    filters: [LowPass; SPLITS_HZ.len()],
+    rate: u64,
+    count: u64,
+    sums: Bands,
+}
+
+impl Slicer {
+    pub fn new(rate: u32) -> Self {
+        let hz = f64::from(rate);
+        Self {
+            filters: SPLITS_HZ.map(|split| LowPass::new(split.min(hz * 0.4), hz)),
+            rate: rate.into(),
+            count: 0,
+            sums: [0.0; BANDS],
+        }
+    }
+
+    pub fn rate(&self) -> u32 {
+        self.rate as u32
+    }
+
+    /// Returns the power in every band at the end of a slice.
+    pub fn next(&mut self, sample: f64) -> Option<Bands> {
+        let mut below = 0.0;
+        for (sum, filter) in self.sums.iter_mut().zip(&mut self.filters) {
+            let next = filter.next(sample);
+            *sum += (next - below).powi(2);
+            below = next;
+        }
+        self.sums[BANDS - 1] += (sample - below).powi(2);
+        self.count += 1;
+        let slice = |count: u64| count * SLICES_PER_SECOND / self.rate;
+        (slice(self.count) != slice(self.count - 1)).then(|| std::mem::take(&mut self.sums))
+    }
+}
+
 /// The power in every band.
 fn slices(path: &Path) -> Result<Vec<Bands>, AudioError> {
     let mut reader = Reader::open(path)?;
-    let rate = u64::from(reader.rate());
-    let mut filters = SPLITS_HZ.map(|hz| LowPass::new(hz.min(rate as f64 * 0.4), rate as f64));
+    let mut slicer = Slicer::new(reader.rate());
+    let longest = LONGEST_SECONDS * u64::from(reader.rate());
     let mut slices = Vec::new();
-    let (mut count, mut sums) = (0u64, [0.0; BANDS]);
     while let Some(frames) = reader.next() {
-        for [left, right] in frames {
-            let sample = f64::from(left + right) / 2.0;
-            let mut below = 0.0;
-            for (i, filter) in filters.iter_mut().enumerate() {
-                let next = filter.next(sample);
-                sums[i] += (next - below).powi(2);
-                below = next;
-            }
-            sums[BANDS - 1] += (sample - below).powi(2);
-            count += 1;
-            if count * SLICES_PER_SECOND / rate != (count - 1) * SLICES_PER_SECOND / rate {
-                slices.push(std::mem::take(&mut sums));
-            }
-        }
-        if count >= LONGEST_SECONDS * rate {
+        let samples = frames.iter().map(|[l, r]| f64::from(l + r) / 2.0);
+        slices.extend(samples.filter_map(|sample| slicer.next(sample)));
+        if slicer.count >= longest {
             break;
         }
     }
-    if count == 0 {
+    if slicer.count == 0 {
         return Err(AudioError::Empty);
     }
     Ok(slices)
+}
+
+/// The tempo of a short piece of music, and the seconds from its start at which a beat can fall.
+/// There are two when the music hits as hard between the beats.
+pub(crate) fn beat_in(slices: &[Bands]) -> Option<(f64, Vec<f64>)> {
+    let hits = hits(&loudness(slices)?);
+    let bpm = tempo(&hits)?;
+    Some((bpm, beats(&hits, 60.0 / bpm)?))
 }
 
 fn find(slices: &[Bands]) -> Option<Beat> {
@@ -328,47 +361,9 @@ fn first_bar(loud: &[Bands], beats: &[f64], beat: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{data, wav};
+    use crate::testing::{data, noise, snare, wav, Drum, BREAKS, HOUSE};
 
     const RATE: u32 = 11_025;
-
-    /// Noise that is the same every time.
-    fn noise(i: u32) -> f64 {
-        let mixed = i.wrapping_mul(2_654_435_761);
-        let mixed = (mixed ^ (mixed >> 15)).wrapping_mul(2_246_822_519);
-        f64::from(mixed ^ (mixed >> 13)) / f64::from(u32::MAX) * 2.0 - 1.0
-    }
-
-    /// What one instrument does: its hits within a bar in quarters of a beat, and the parts of
-    /// eight bars in which it plays.
-    struct Drum(&'static [u32], &'static [u32], fn(f64, u32) -> f64);
-
-    fn kick(t: f64, _: u32) -> f64 {
-        (TAU * 55.0 * t).sin() * (-t * 18.0).exp()
-    }
-    fn snare(t: f64, i: u32) -> f64 {
-        noise(i) * (-t * 25.0).exp() * 0.5
-    }
-    fn hat(t: f64, i: u32) -> f64 {
-        (noise(i) - noise(i.wrapping_sub(1))) * (-t * 60.0).exp() * 0.2
-    }
-    fn bass(t: f64, _: u32) -> f64 {
-        (TAU * 80.0 * t).sin() * (-t * 6.0).exp() * 0.4
-    }
-
-    const HOUSE: &[Drum] = &[
-        Drum(&[0, 4, 8, 12], &[0, 1, 3], kick),
-        Drum(&[4, 12], &[1, 3], snare),
-        Drum(&[2, 6, 10, 14], &[1, 2, 3], hat),
-        Drum(&[2, 3, 6, 7, 10, 11, 14, 15], &[2, 3], bass),
-    ];
-    /// The kick is not on every beat.
-    const BREAKS: &[Drum] = &[
-        Drum(&[0, 10], &[0, 1, 3], kick),
-        Drum(&[4, 12], &[0, 1, 3], snare),
-        Drum(&[0, 2, 4, 6, 8, 10, 12, 14], &[1, 2, 3], hat),
-        Drum(&[0, 6, 8], &[1, 3], bass),
-    ];
 
     fn beat_of(seconds: u32, sound: impl Fn(u32) -> f64) -> Option<Beat> {
         let folder = tempfile::tempdir().unwrap();

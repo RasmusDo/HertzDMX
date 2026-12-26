@@ -27,6 +27,7 @@ export function valueOf(action: Action, now: Now): number | null {
   switch (action.type) {
     case "blackout": return Number(show.blackout);
     case "blind": return Number(show.blind);
+    case "visuals": return Number(show.visuals);
     case "palette": return Number((show.palette ?? 0) === action.palette);
     case "layer": return Number(controls?.layers.includes(action.layer) ?? false);
     case "preset": {
@@ -73,6 +74,7 @@ export function perform(action: Action, value: number, gesture: number, held = f
     case "halfTempo": return send({ type: "scaleTempo", master: action.master, factor: 0.5 });
     case "blackout": return send({ type: "setBlackout", on });
     case "blind": return send({ type: "setBlind", on });
+    case "visuals": return send({ type: "setVisuals", on });
     // Letting go of a button must not switch off a palette that came after it.
     case "palette": return on || valueOf(action, now) ? send({ type: "usePalette", palette: (on && action.palette) || null }) : undefined;
     case "layer": return void invoke("set_control_layer", { layer: action.layer, on }).catch(showError);
@@ -108,7 +110,7 @@ export const reasonOff = (action: Action) => (action.type === "preset" ? "Select
   : action.type === "pauseTimeline" ? "No timeline is playing" : "Start the scene first");
 
 const NAMES: Partial<Record<Action["type"], string>> = {
-  blackout: "Blackout", grandMaster: "Grand", clearProgrammer: "Clear", blind: "Blind", stopAll: "Stop all", pauseTimeline: "Pause timeline",
+  blackout: "Blackout", grandMaster: "Grand", clearProgrammer: "Clear", blind: "Blind", visuals: "Live visuals", stopAll: "Stop all", pauseTimeline: "Pause timeline",
   tapTempo: "Tap", syncBeat: "Sync beat", doubleTempo: "Tempo x2", halfTempo: "Tempo ÷2", speed: "Speed", undo: "Undo", redo: "Redo",
 };
 

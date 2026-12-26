@@ -18,7 +18,8 @@ const MAX_STEERING: f64 = 0.5;
 /// A quarter of the outside tempo is one beat per bar. Slower than that, it would be unclear in
 /// which bar the beat falls.
 const SCALE: std::ops::RangeInclusive<f32> = 0.25..=4.0;
-const FOLLOWING: &str = "The tempo follows the DJ. Turn off DJ sync to set it yourself.";
+const FOLLOWING: &str =
+    "The tempo follows the music. Turn off DJ sync or the microphone to set it yourself.";
 
 #[derive(Debug, Clone)]
 struct Beat {
@@ -204,7 +205,7 @@ impl Clocks {
         self.beat(id).pace()
     }
 
-    /// Lets the main tempo follow a DJ. Instead of jumping, the beat runs a little faster or
+    /// Lets the main tempo follow a DJ or a microphone. Instead of jumping, the beat runs a little faster or
     /// slower until it matches, which takes about two beats at most. Without an outside beat, the
     /// last tempo goes on.
     pub fn follow(&mut self, outside: Option<OutsideBeat>) {
@@ -267,7 +268,7 @@ impl Clocks {
         }
         let scale = beat.scale * factor;
         if !SCALE.contains(&scale) || scale.log2().fract() != 0.0 {
-            return Err("A tempo that follows the DJ goes from a quarter to four times.".into());
+            return Err("A tempo that follows the music goes from a quarter to four times.".into());
         }
         beat.scale = scale;
         Ok(())

@@ -95,7 +95,7 @@ export function actionValue(action: Action) {
   return action.type;
 }
 
-const SWITCHES: Action["type"][] = ["blackout", "blind", "palette", "preset", "scene", "pauseScene", "timeline", "pauseTimeline", "layer"];
+const SWITCHES: Action["type"][] = ["blackout", "blind", "palette", "preset", "scene", "pauseScene", "timeline", "pauseTimeline", "layer", "visuals"];
 const LEVELS: Action["type"][] = ["grandMaster", "level", "sceneLevel", "groupMaster", "speed"];
 
 /** What kind of control suits an action, as in `Action::shape` in hertz-model. */
